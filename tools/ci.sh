@@ -7282,15 +7282,15 @@ PY
   else bad "studio with an icon left on this clone: $a | --icon open exit $rc: $b | --icon quit exit $rc2"; fi
   # a stand-in preview: what it is handed, its projects/ made a link to this clone's films
   mkdir -p "$t/preview/bin" "$t/preview/tools/desk" "$t/preview/projects"; : > "$t/preview/tools/desk/studio.py"; printf 'the preview\n' > "$t/preview/projects/README.md"
-  printf '#!/bin/sh\nprintf "%%s\\n" "$OVH_PROJECTS" "$@" > "%s/called"\n' "$t" > "$t/preview/bin/vh"; chmod +x "$t/preview/bin/vh"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$OVH_CORE" "$OVH_PROJECTS" "$@" > "%s/called"\n' "$t" > "$t/preview/bin/vh"; chmod +x "$t/preview/bin/vh"
   "${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio one > /dev/null 2>"$t/err"; rc=$?
   "${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio --icon open > /dev/null 2>&1; rc2=$?; b=$(tr '\n' '|' < "$t/called")
   if [ $rc = 0 ] && [ -L "$t/preview/projects" ] && [ "$(cd "$t/preview/projects" && pwd -P)" = "$(cd "$t/films" && pwd -P)" ] && [ $rc2 = 0 ] \
-     && [ "$b" = "$t/films|studio|--icon|open|" ] && grep -q 'still opens this folder' "$t/err"
-  then ok "studio: a film is handed to the preview by its full path with \$OVH_PROJECTS set; its projects/ becomes a link to this clone's films; an old launcher's --icon goes on to it"
+     && [ "$b" = "$(cd "$ROOT" && pwd -P)|$t/films|studio|--icon|open|" ] && grep -q 'still opens this folder' "$t/err"
+  then ok "studio: a film is handed to the preview by its full path with \$OVH_CORE and \$OVH_PROJECTS set; its projects/ becomes a link to this clone's films; an old launcher's --icon goes on to it"
   else bad "studio with a stand-in preview (exit $rc, $rc2): called $b; projects/ $(ls -ld "$t/preview/projects" 2>&1)"; fi
   a=$("${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio one >/dev/null 2>&1; tr '\n' '|' < "$t/called")
-  [ "$a" = "$t/films|studio|$t/films/2026-01-01-one|" ] && ok "studio <film>: the stand-in got this clone's films and the film's full path" || bad "studio <film>: the stand-in got $a"
+  [ "$a" = "$(cd "$ROOT" && pwd -P)|$t/films|studio|$t/films/2026-01-01-one|" ] && ok "studio <film>: the stand-in got this clone, its films and the film's full path" || bad "studio <film>: the stand-in got $a"
   # a preview that keeps films of its own: left as it is, and said
   rm "$t/preview/projects"; mkdir -p "$t/preview/projects/2026-02-02-made-there"; printf '# BRIEF\n' > "$t/preview/projects/2026-02-02-made-there/BRIEF.md"
   "${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio one >/dev/null 2>"$t/err"; rc=$?
@@ -7322,6 +7322,17 @@ sys.exit(0 if d["core"] == cff and d["format"] == json.load(open(f"{root}/tools/
          and d["commands"] == json.load(open(f"{root}/tools/commands.json"))["version"] else 1)
 PY
   then ok "version --json: the release from CITATION.cff, the project format and the command table's versions"; else bad "version --json: $a"; fi
+  # the names Studio still imports from here (docs/project-format.md, 过渡期): every module on the list imports, every name is there
+  if a=$(cd "$ROOT" && python3 - <<'PY' 2>&1
+import importlib, re, sys
+sys.path.insert(0, "tools")
+s = open("docs/project-format.md", encoding="utf-8").read()
+rows = re.findall(r"^\| `([a-z_.]+)` \| (.+?) \| [^|]+ \|$", s[s.index("## 过渡期"):], re.M)
+gone = [f"{m}.{n}" for m, names in rows for n in re.findall(r"`([A-Za-z_][A-Za-z0-9_]*)`", names) if not hasattr(importlib.import_module(m), n)]
+print(f"{len(rows)} modules, {sum(len(re.findall('`', x)) // 2 for _, x in rows)} names" if len(rows) >= 10 and not gone else f"rows {len(rows)}; gone: {gone}")
+sys.exit(0 if len(rows) >= 10 and not gone else 1)
+PY
+  ); then ok "the names Studio imports from here (docs/project-format.md, 过渡期): $a, each there"; else bad "Studio's import list (docs/project-format.md, 过渡期): $a"; fi
   rm -rf "$t"
 }
 projects_checks() {   # bin/vh projects and a project's identity: what bin/vh new writes, what a read leaves alone, --assign, a moved

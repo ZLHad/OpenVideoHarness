@@ -20,7 +20,8 @@ film by its full path, so the film stays where it is.
 Where Studio is looked for, the first that has it: $OVH_STUDIO (a Studio checkout of your own: one with a bin/vh, never
 this clone); the checkout the OVH Studio icon opens; the preview folder. The icon and the preview count when their
 bin/vh runs tools/desk/studio.py, as v0.10.0's does. A Studio's own `bin/vh studio <full path of a film>` opens that
-film, which is all this command asks of it; it is run with $OVH_PROJECTS set to where this clone keeps its films.
+film, which is all this command asks of it; it is run with $OVH_PROJECTS set to where this clone keeps its films and
+$OVH_CORE to this clone, so a Studio that works with a Core apart from it (the private Studio repository) works with this one.
 
 The films: the preview's projects/ folder is made a link to where this clone keeps its films ($OVH_PROJECTS, else
 projects/), at --install and each time this opens the preview. So the preview's Studio lists this clone's films, a film
@@ -265,13 +266,14 @@ def install(as_json=False):
 
 
 def _hand_over(st, args):
-    """exec the Studio found: its bin/vh studio with args, $OVH_PROJECTS set to this clone's films; the preview's
-    projects/ linked to them first."""
+    """exec the Studio found: its bin/vh studio with args, $OVH_PROJECTS set to this clone's films and $OVH_CORE to this
+    clone; the preview's projects/ linked to them first."""
     if _same(st["studio"], preview_dir()):
         r = link_projects(st["studio"])
         if r["state"] == "own_films":
             _say(f"studio: {st['note']}")
     os.environ["OVH_PROJECTS"] = str(projects_base())
+    os.environ["OVH_CORE"] = str(ROOT)
     vh = str(Path(st["studio"]) / "bin" / "vh")
     os.execv(vh, [vh, "studio"] + args)
 

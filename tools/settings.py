@@ -30,7 +30,8 @@ is written):
    "studio_theme": "darkfield" | "prism" | "bridge",   Studio's look (absent: darkfield)
    "agent_default": "claude" | "codex" | "dsh"}       the agent a new chat in Studio starts with (absent: the first one set up)
   ("agent_picks" is taken for the models and efforts picked in Studio, should they move here from picks.json.)
-In-process (Studio): update(patch: dict) -> dict and set_mirror(mode, why=None) -> dict; load() reads, path() says where;
+In-process (Studio): update(patch: dict) -> dict, set_mirror(mode, why=None) -> dict and set_studio(name, value) -> dict;
+load() reads, path() says where;
 env_changes(environ) -> {NAME: value, or None to take it out}: what a long-lived process (Studio's server) applies to its own
 environment after a change, so the agents it starts next follow it (bin/vh itself works it out again on every run).
 Every write goes through update(patch): under a lock (settings.json.lock), it reads the file as it is now, sets the keys
@@ -163,6 +164,12 @@ def studio(d=None):
     return {k: d.get(k) if d.get(k) in ok else None for k, ok in STUDIO.items()}
 
 
+def set_studio(name, value):
+    """One of Studio's settings (None: back to Studio's default) → the settings as kept. ValueError for any other name or
+    value. Studio's settings page calls it (docs/project-format.md, 过渡期)."""
+    if name not in STUDIO or value is not None and value not in STUDIO[name]:
+        raise ValueError(f"{name}={value!r}: not one of Studio's settings")
+    return update({name: value})
 
 
 
