@@ -508,13 +508,14 @@ act_project() { # act_project <command> <args…>: into ACT_PROJ, the project th
 }
 act_start() { act_project "$@"; [ -z "$ACT_PROJ" ] || act_begin "$ACT_PROJ" "$@"; }   # act_start <command> <args…>
 act_agent() { # ACT_AGENT: the nearest ancestor that is an agent program (claude, codex …, or node/bun running one), as
-  # ,"agent":{"pid":…,"start":<epoch seconds>}; nothing when there is none or no ps (ACT_AGENT_PID, ACT_AGENT_START too).
+  # ,"agent":{"pid":…,"start":<epoch seconds>} (and "studio":true under OVH_STUDIO_AGENT=1, which Studio gives the agents it
+  # starts); nothing when there is none or no ps (ACT_AGENT_PID, ACT_AGENT_START too).
   # Studio reads it: while that agent lives, the film has an agent open on it (tools/standing.py). A few ps calls, only for
   # a run no other bin/vh started
   ACT_AGENT="" ACT_AGENT_PID="" ACT_AGENT_START=""
   [ "${OVH_ACTIVITY_AGENT:-1}" != 0 ] || return 0   # 0: do not look (checks that need runs with no agent of their own)
   command -v ps >/dev/null 2>&1 || return 0
-  local p=$PPID i=0 pp c b e d=0 h m s w re='^(claude|codex|dsh|opencode|gemini|aider|cursor-agent|goose|amp|qwen)$'
+  local p=$PPID i=0 pp c b e d=0 h m s w st="" re='^(claude|codex|dsh|opencode|gemini|aider|cursor-agent|goose|amp|qwen)$'
   while [ "${p:-0}" -gt 1 ] 2>/dev/null && [ $i -lt 12 ]; do
     read -r pp c <<EOF_PS
 $(LC_ALL=C ps -o ppid= -o comm= -p "$p" 2>/dev/null)
@@ -531,7 +532,8 @@ EOF_T
       [ -n "$s" ] || { s=$m; m=$h; h=0; }
       case "$d$h$m$s" in ""|*[!0-9]*) return 0 ;; esac
       act_now; ACT_AGENT_START=$(( ${ACT_NOW%.*} - (((10#$d * 24 + 10#$h) * 60 + 10#$m) * 60 + 10#$s) ))
-      ACT_AGENT_PID=$p ACT_AGENT=",\"agent\":{\"pid\":$p,\"start\":$ACT_AGENT_START}"; return 0
+      [ "${OVH_STUDIO_AGENT:-}" != 1 ] || st=',"studio":true'   # an agent Studio's own column started says so (docs/project-format.md)
+      ACT_AGENT_PID=$p ACT_AGENT=",\"agent\":{\"pid\":$p,\"start\":$ACT_AGENT_START$st}"; return 0
     fi
     p=$pp; i=$((i + 1))
   done
@@ -897,7 +899,7 @@ PY
   [ "$type:$res" = recap:landscape ] || [ "$type" != recap ] || echo "              its pages stay 16:9, and the film goes through edit.json at $wh (video-types/11-photo-recap.md)"
   echo "   watch on : $watch · ${outres:-1080p}  (text-size floor and readability check: playbook/03 §4)"
   [ -n "$styles" ] && echo "   style ref: $(printf '%s\n' $styles | sed 's|^|styles/|' | paste -sd, - | sed 's/,/, /g') (copies in style-refs/; references, not rules: note in DECISIONS.md what each lends)"
-  [ -n "$fromdir" ] && echo "   from     : $(rel "$fromdir"): its BRIEF's spec (not its budget, effort or director)$([ -n "$style" ] || printf ', style'), outline skeleton,$([ -n "$style" ] || printf ' STYLE.md,') recipes and sound (series.json); the content left behind"
+  [ -n "$fromdir" ] && echo "   from     : $(rel "$fromdir"): its BRIEF's spec (not its length, budget, effort or director)$([ -n "$style" ] || printf ', style'), outline skeleton,$([ -n "$style" ] || printf ' STYLE.md,') recipes and sound (series.json); the content left behind"
   [ -n "$fromsaid" ] && printf '%s\n' "$fromsaid"
   echo "   effort   : $eff  (bin/vh effort $eff shows what that means)"
   echo "   review in: ${lang:-zh}  (the review pages' language: --lang en for an English-speaking user)"
@@ -1134,7 +1136,7 @@ cmd_style() { # style library: styles/<preset>/{STYLE.md,tokens.json,swatch.js,m
 
 cmd_hf_init() { # HyperFrames 0.8.x `init` installs skills GLOBALLY (~/.claude/skills) unless HYPERFRAMES_SKIP_SKILLS=1
   [ $# -gt 0 ] || { cmd_usage hf-init >&2; return 2; }
-  local dir=$1 res=${2:-landscape} tmp f b font="" h=""
+  local dir=$1 res=${2:-landscape} tmp f b font="" h="" dur=""
   local frame=$res   # as given, for the messages (res becomes the preset)
   case "$res" in   # the composition's frame; HyperFrames renders 4K from it with render --resolution 4k
     landscape|16:9) res=landscape ;; portrait|9:16) res=portrait ;; square|1:1) res=square ;;
@@ -1191,6 +1193,11 @@ PY
     "") echo "$c_wa the scaffold's font was not rewritten: give each font in index.html a local() @font-face before rendering, or the render fetches it from Google Fonts" ;;
   esac
   grep -lE 'https?://(cdn\.|unpkg\.com|cdnjs\.)' "$dir"/*.html 2>/dev/null | sed "s#^#$c_wa still loads from a CDN (vendor it before rendering): #" || true
+  # the scaffold's root has a placeholder length (10 s in HyperFrames 0.8): what comes after it is cut, captions too (11-22)
+  if [ "$font" != own ]; then
+    dur=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import readcheck; d = readcheck.composition_duration(sys.argv[2]); print(f"{d:g}" if d else "")' "$ROOT/tools" "$dir/index.html" 2>/dev/null) || dur=""
+    [ -z "$dur" ] || echo "$c_wa index.html's root is the scaffold's ${dur} s (data-duration): set it, and the clips', to the film's length, or what comes later is cut (bin/vh captions leaves out the cards after it)"
+  fi
   echo "$c_ok HyperFrames scaffolded into ${dir#$ROOT/} (index.html, hyperframes.json …). Always prefix npx hyperframes with HYPERFRAMES_SKIP_SKILLS=1."
 }
 project_of() { # nearest ancestor of $1 that contains BRIEF.md (a project), else empty

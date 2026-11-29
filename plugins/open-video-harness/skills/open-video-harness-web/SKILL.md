@@ -15,7 +15,9 @@ clone this file is in; otherwise locate it as the `open-video-harness` skill say
 
 ## 1. Is the browser there
 
-`bin/vh web` defaults to the installed Chrome/Chromium and the workbench's existing CDP transport, with Node 22.
+`bin/vh web` defaults to the installed Chrome/Chromium and the workbench's existing CDP transport, with Node 22. It runs
+headless, in the background: no window opens in front of the person, so prefer it to a browser of your own for reading and
+screenshots.
 `CHROME_PATH` selects a browser; otherwise the same lookup as the film tools is used. Each capture uses a fresh temporary
 profile, a small subprocess environment and Chrome's sandbox. These measures are not OS isolation. If no browser is
 available, read the page another way and keep its URL and retrieval date in NOTES.md; making a film does not require this tool.
@@ -45,7 +47,8 @@ remain readable. Chrome's screenshot and HTML share one navigation. Every fetch,
   many help centres and stores do. Fetch it again with `--dump html` and `--grep` the fact: grep decodes HTML
   entities and JSON's `\uXXXX` and `\/` first, so the words are found as they read. Keep the pattern short; a
   long alternation is slower to read than two greps.
-- **A page that needs clicks, a login or a consent banner**: use the agent's available browser tools and keep the source
+- **A page that needs clicks, a login or a consent banner**: use the agent's available browser tools (they may open a
+  window in front of the person: say so before you do) and keep the source
   from that session. A later `web fetch` starts a new session and does not inherit its login or clicks. State that difference
   next to the fact instead of treating the new page as the same evidence. Markdown is a simple DOM conversion, not an article extractor.
 - **Private/local destinations** (localhost, 192.168.x): Chrome rejects them using best-effort host/DNS checks on HTTP(S)

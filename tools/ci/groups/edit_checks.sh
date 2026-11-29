@@ -163,23 +163,27 @@ PY
   if [ "$rc:$rc2:$rc3" = 0:2:0 ] && printf '%s' "$a" | grep -q 'S03 moved −0.100 s (−3 frames) (audio/timeline.zh.json changed); S02 is shorter by 0.100 s (3 frames)' \
      && printf '%s' "$b" | grep -q 'S03 moved −0.100 s (another take of the narration)' && printf '%s' "$b" | grep -q 'S02.c1 moved −0.075 s' \
      && printf '%s' "$c" | grep -q 'the edit list changed in S02, S03' && [ ! -e "$p/out/s5.mp4" ] && printf '%s' "$d" | grep -q "frames: 68 (the film: 68) ✓" \
-     && python3 - "$p" <<'PY'
+     && python3 - "$p" "$p/why.txt" <<'PY'
 import json, re, subprocess, sys
 p = sys.argv[1]
 md5 = lambda f: [l.split(",")[-1].strip() for l in subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "framemd5", "-"], capture_output=True, text=True).stdout.splitlines() if l and not l.startswith("#")]   # noqa: E731
 a, b = md5(p + "/out/film.mp4"), md5(p + "/out/fresh.mp4")
-same = a == b
+same, psnr = a == b, None
 if not same and len(a) == len(b):
     r = subprocess.run(["ffmpeg", "-v", "info", "-i", p + "/out/film.mp4", "-i", p + "/out/fresh.mp4", "-lavfi", "psnr", "-f", "null", "-"], capture_output=True, text=True).stderr
     m = re.findall(r"min:(inf|[\d.]+)", r)
+    psnr = m[-1] if m else None
     same = bool(m) and (m[-1] == "inf" or float(m[-1]) >= 45)
 side = json.load(open(p + "/out/film.mp4.render.json"))
 runs = {r["entry"]: (r["frames"], [c["frames"] for c in r["chunks"]]) for r in side["runs"]}
-ok = same and len(a) == 68 and runs["S02"] == ([9, 21], [[9, 19], [19, 21]]) and runs["S03"][0] == [21, 39] and runs["S05"][1] == [[45, 54]]
+ok = same and len(a) == 68 and runs.get("S02") == ([9, 21], [[9, 19], [19, 21]]) and (runs.get("S03") or [None])[0] == [21, 39] and (runs.get("S05") or [None, None])[1] == [[45, 54]]
+# what failed, for the line below (on GitHub's macOS runner, 11-24, this failed with every command's exit as wanted)
+open(sys.argv[2], "w", encoding="utf-8").write(f"patched vs fresh: {len(a)} and {len(b)} frames (want 68), "
+    + ("the same frames" if a == b else f"min PSNR {psnr} (want 45 or more)") + f"; runs S02 {runs.get('S02')}, S03 {runs.get('S03')}, S05 {runs.get('S05')}")
 sys.exit(0 if ok else 1)
 PY
   then ok "a new take moves the entries (build and cues say by how much); patch refuses an entry away from what changed, puts back the one that moved: the frames a whole render makes, the sidecar's runs the edit list's now"
-  else bad "edit list after a new take (cues $rc, patch S05 $rc2, patch S03 $rc3): $(printf '%s' "$a" | tail -c 300) | $(printf '%s' "$b" | tail -c 300) | $(printf '%s' "$c$d" | tail -c 500)"; fi
+  else bad "edit list after a new take (cues $rc, patch S05 $rc2, patch S03 $rc3): $(cat "$p/why.txt" 2>/dev/null || echo "a step before the frame comparison failed") | $(printf '%s' "$a" | tail -c 300) | $(printf '%s' "$b" | tail -c 300) | $(printf '%s' "$c$d" | tail -c 500)"; fi
   # determinism by runs (on two: a page on its own clock, an image with a push); frames at a time and into an entry; the
   # shot tools find the entries with no shots.json (storyboard's tiles from the film)
   cp -R "$p" "$t/d3" && rm -rf "$t/d3/out" && python3 -c 'import json, sys; f = sys.argv[1]; d = json.load(open(f)); E = d["tracks"][0]["entries"]

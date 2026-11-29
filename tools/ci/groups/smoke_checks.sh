@@ -593,8 +593,10 @@ PY
   else skip "tts --resume and the key" "no ffmpeg"; fi
   # Ctrl-C (to the process group, as a terminal sends it) while a command runs through uv run ends bin/vh by SIGINT (130
   # to a shell; the caller sees the Ctrl-C), even when uv itself exits 2 ("Failed to get PID of child process", the race
-  # when its Python has just exited): a fake uv that does exactly that, under each command that goes through uv
-  printf '#!/bin/sh\ntrap '"'"'echo "error: Failed to get PID of child process" >&2; exit 2'"'"' INT\n: > "$UVMARK"\nwhile :; do sleep 0.05; done\n' > "$t/uv"
+  # when its Python has just exited): a fake uv that does exactly that, under each command that goes through uv. It waits
+  # on a background sleep (a trapped signal ends a wait at once; a loop of short sleeps could outlive it on a slow runner),
+  # and the Ctrl-C goes only once it has started: sent earlier, it reached bin/vh before uv did and the check hung (11-29)
+  printf '#!/bin/sh\np=""\ntrap '"'"'kill "$p" 2>/dev/null; echo "error: Failed to get PID of child process" >&2; exit 2'"'"' INT\nsleep 60 &\np=$!\n: > "$UVMARK"\nwait "$p"\n' > "$t/uv"
   if a=$(python3 - "$t" "$VH_BASH" "$ROOT/bin/vh" <<'PY'
 import os, signal, subprocess, sys, time
 t, sh, vh = sys.argv[1:]
@@ -608,9 +610,11 @@ bad = []
 for r in runs:
     if os.path.exists(mark): os.remove(mark)
     p = subprocess.Popen([sh, vh, *r], start_new_session=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for _ in range(500):
+    for _ in range(3000):   # up to 60 s for uv to start: a slow runner took over 10 s
         if os.path.exists(mark) or p.poll() is not None: break
         time.sleep(0.02)
+    if not os.path.exists(mark) and p.poll() is None:
+        os.killpg(p.pid, signal.SIGKILL); p.wait(); bad.append(f"{' '.join(r[:2])} never reached uv in 60 s"); continue
     try: os.killpg(p.pid, signal.SIGINT)
     except OSError: pass
     try: rc = p.wait(timeout=20)

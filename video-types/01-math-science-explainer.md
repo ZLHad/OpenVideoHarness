@@ -29,7 +29,8 @@
 6. **逐个场景搭建**：
    - 先用 `manim -ql` 快速渲染；报错按 ScopeRefine 的顺序修（`playbook/06-research-mechanisms.md`）；
    - 渲染后先打印所有对象的包围盒，检查有没有重叠，再看联系表（网格和包围盒审计的现成实现：`showcase/03-math-fourier/scenes/style.py`）；
-   - 最终用 `-qh --fps 30` 出片（`-qh` 默认 60fps，`-qk` 是 4K60）。
+   - 最终用 `-qh --fps 30` 出片（`-qh` 默认 60fps，`-qk` 是 4K60）；每段 `run_time` 和 `wait` 取 1/30 s 的整数倍，各段的帧数才加得出整片的帧数，和配音对得上；
+   - 进 mux 之前照 `engines/README.md` 的"出片前转成 BT.709"转一遍色彩：Manim 按 BT.601 编码，不转的话 `bin/vh check` 报色彩警告。
 7. **写代码前先过一遍 Manim CE 最常见的崩溃原因**，比如 `MathTex` 里不要写 `$`、`Transform` 之后要换成 `ReplacementTransform`。完整清单是 `references/community-skills.md` 第 1 节"01 数学 / 科学讲解"里那份 3b1b 式讲解 skill 开头的 Gotchas。
 
 ## 审美要点

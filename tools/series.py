@@ -6,10 +6,12 @@ usage: python3 tools/series.py carry <from-project> <new-project> [--given aspec
 
   carried   BRIEF.md: the Spec lines that stay the same from one episode to the next (assets, output, watch on, pace,
             resolution, review language, platform, language and narration, deliverables) and the Style and Text
-            rules sections as the earlier project has them; the Outline's rows with their # 标签 and 时间 kept and
-            their content emptied (the episode's skeleton and its proportions); Process as it is. The lines this
-            command set from an option given now (--given) stay as given; when the frames differ, Output keeps the new
-            size (its fps and length come over) and Watch on stays; the Engine and Type doc lines are the new project's.
+            rules sections as the earlier project has them; the Outline's rows with their # and 标签 kept and the
+            rest emptied, 时间 and 小节 too (the episode's skeleton; its times are each film's own); Process as it is.
+            Output keeps the earlier frame and rate, its length the template's placeholder (a 33:31 episode says
+            nothing about how long the next one runs; the line printed names it). The lines this command set from an
+            option given now (--given) stay as given; when the frames differ, Output keeps the new size and Watch on
+            stays; the Engine and Type doc lines are the new project's.
             STYLE.md and style-refs/ as they are, unless --style was given now (style): then the Style section,
             STYLE.md and style-refs/ are the new project's. The recipes the storyboard names (the 配方 and 转场出
             columns, those in recipes/) and the components its files use (components/<name>, a folder with a
@@ -22,8 +24,8 @@ usage: python3 tools/series.py carry <from-project> <new-project> [--given aspec
             in the lines printed and in DECISIONS.md, to be written into the BRIEF if the person keeps them
   left      Content (concept, specifics, spine, motif, source material) and Acceptance as the template has them; the
             storyboard's shots, NOTES, REVIEW, the audio and the assets; the earlier project is only read
-Printed (bin/vh new shows them): a line for each of Budget, Effort and Director not carried, one for Assets when it
-came over with a value of its own, one for a --style given now. --json: series.json's record instead.
+Printed (bin/vh new shows them): a line for each of Budget, Effort and Director not carried, one for the earlier
+length left behind, one for Assets when it came over with a value of its own, one for a --style given now. --json: series.json's record instead.
 series.json: {"v": 1, "from", "at", "brief": [the Spec keys carried], "held": [{"key", "was", "now"}: not carried],
 "outline": rows, "style": bool, "style_refs", "recipes", "components", "sfx": {name: count}, "unknown": [names in the
 storyboard that are no recipe], "said": [the lines printed]}.
@@ -67,7 +69,7 @@ def spec_lines(lines):
 
 
 def size_of(line):
-    m = re.search(r"(\d{3,4})x(\d{3,4})", line or "")
+    m = re.search(r"(\d{3,4})\s*[x×]\s*(\d{3,4})", line or "")
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
@@ -81,8 +83,30 @@ def value(line):
     return re.sub(r"<!--.*?-->", "", parts[1]).strip() or None if len(parts) == 2 else None
 
 
+def output_line(old, new):
+    """The Output line an episode starts with: the earlier one's frame (unless the new line has a frame of its own, as an
+    --aspect given now makes it) and rate, and the new line's length, the template's placeholder: each film has its own."""
+    out, wo = new, size_of(value(old))
+    if wo and not size_of(new):
+        out = re.sub(r"\{W\}x\{H\}|\d{3,4}\s*[x×]\s*\d{3,4}", f"{wo[0]}x{wo[1]}", out, count=1)
+    fps = re.search(r"(\d+(?:\.\d+)?)\s*fps", value(old) or "")   # not a number in its <!-- comment -->
+    if fps:
+        out = re.sub(r"(?:\{fps\}|\d+(?:\.\d+)?)\s*fps", f"{fps.group(1)} fps", out, count=1)
+    return out
+
+
+def length_of(line):
+    """What an Output line says besides its frame, resolution and rate (its length, as written, wherever it stands), or None
+    when that is a placeholder or nothing."""
+    rest = re.sub(r"\{W\}x\{H\}|\d{3,4}\s*[x×]\s*\d{3,4}|\b\d{3,4}p\b|\b[48]k\b|(?:\{fps\}|\d+(?:\.\d+)?)\s*fps", "", value(line) or "", flags=re.I)
+    rest = re.sub(r"\s*[,;，；@·]\s*(?=[,;，；@·]|$)", "", rest)   # the separators those leave
+    rest = re.sub(r"^[\s,;，；@·]+|[\s,;，；@·]+$", "", rest)
+    return None if not rest or "{" in rest else rest
+
+
 def skeleton_outline(lines):
-    """The Outline table's rows with # 标签 时间 kept, the other cells emptied; (lines, rows kept)."""
+    """The Outline table's rows with # and 标签 kept, the other cells emptied (时间 and 小节 too: each film's own);
+    (lines, rows kept)."""
     out, header, n = [], None, 0
     for line in lines:
         if line.startswith("|") and header is None:
@@ -94,7 +118,7 @@ def skeleton_outline(lines):
             if set("".join(cells)) <= set("-: "):
                 out.append(line)
                 continue
-            keep = [c if h in ("#", "标签", "时间", "小节") else "{…}" for h, c in zip(header, cells)]
+            keep = [c if h in ("#", "标签") else "{…}" for h, c in zip(header, cells)]
             out.append("| " + " | ".join(keep) + " |")
             n += 1
             continue
@@ -185,11 +209,7 @@ def carry(src, dst, given):
                 m = re.match(r"- ([^:：]+?)\s*[:：]", line)
                 k = m.group(1) if m else None
                 if k in CARRIED and k in from_spec and k not in locked and not placeholder(from_spec[k]):
-                    if k == "Output" and size_of(line) and size_of(from_spec[k]) != size_of(line):
-                        w, hh = size_of(line)
-                        new.append(re.sub(r"\d{3,4}x\d{3,4}", f"{w}x{hh}", from_spec[k], count=1))
-                    else:
-                        new.append(from_spec[k])
+                    new.append(output_line(from_spec[k], line) if k == "Output" else from_spec[k])
                     carried.append(k)
                 else:
                     new.append(line)
@@ -207,6 +227,10 @@ def carry(src, dst, given):
             if k in from_spec and k not in locked and not placeholder(from_spec[k]) and value(from_spec[k]) != value(new_spec.get(k))]
     said = [f"   not kept : {x['key']} {x['was']} (the last episode's): this one has {x['now']}. {WHY_HELD[x['key']].capitalize()}:"
             f" to keep it, write it into the BRIEF" for x in held]
+    length = length_of(from_spec.get("Output"))
+    if length:
+        said.append(f"   not kept : the length {length} (the last episode's Output line) and the outline's times: this"
+                    f" episode's own go into the BRIEF")
     if "Assets" in carried and value(from_spec["Assets"]) != value(new_spec.get("Assets")):
         said.append(f"   carried  : Assets {value(from_spec['Assets'])} (the last episode's licence policy; the BRIEF's Assets line)")
     style = (src / "STYLE.md").is_file() and not own_style
@@ -239,7 +263,7 @@ def carry(src, dst, given):
     sbp.write_text(text[:first] + "\n" + line + text[first:].lstrip("\n"), encoding="utf-8")
     what = "、".join(x for x in ("BRIEF 骨架", "STYLE" if style or refs else "", "配方和声音分类") if x)
     note = (f"上一集的 {'、'.join(x['key'] + ' ' + x['was'] for x in held)} 没有带过来：预算、档位和导演模式每支片子由人定，要沿用就写进 BRIEF。"
-            if held else "")
+            if held else "") + (f"片长（上一集 {length}）和大纲的时间每支片子自己定。" if length else "")
     dp = dst / "DECISIONS.md"
     dp.write_text(dp.read_text(encoding="utf-8").rstrip("\n") + f"\n\n- {time.strftime('%Y-%m-%d')} 沿用 `{src.name}` 的 {what}（`bin/vh new --from`，见 series.json）；内容全部重写。{note}\n",
                   encoding="utf-8")

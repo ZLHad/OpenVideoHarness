@@ -369,4 +369,4 @@ App 的页面测试另外 import 这里的 `tools/textcheck/browser.mjs`（Node�
 
 `review.stage_for` 和 `settings.set_studio` 这里自己不用，留着就是给客户端的。私有名字（下划线开头）是客户端先借用的，改掉之前这里不改它们的名字和意思。
 
-反过来也有一处：`tools/standing.py` 的 `in_studio` 判断一个 agent 是不是 Studio 自己那一列起的，靠的是它的父进程里有没有 `tools/desk/desk.py`，所以 Studio 要在 `tools/desk/` 下运行才认得出来；要换一种认法，就让 Studio 给它起的 agent 设一个环境变量，这里认那个变量。
+反过来也有一处：`tools/standing.py` 的 `in_studio` 判断一个 agent 是不是 Studio 自己那一列起的。Studio 给它起的 agent 设环境变量 `OVH_STUDIO_AGENT=1`，`bin/vh` 记一次运行时把它记进那次运行的 `agent`（`"studio": true`），这里先认它。还没设这个变量的 Studio，照旧靠 agent 的父进程里有没有 `tools/desk/desk.py` 来认（这样的 Studio 要在 `tools/desk/` 下运行），这条老认法再留一个版本。

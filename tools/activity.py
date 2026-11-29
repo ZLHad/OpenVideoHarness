@@ -466,8 +466,8 @@ def _ps(pid, fields):
 
 def agent_of(pid):
     """The nearest ancestor of process pid that is an agent program (claude, codex …, or a runtime running one): {pid,
-    start} with ps's lstart, or None (none, no ps, or OVH_ACTIVITY_AGENT=0). What bin/vh's act_agent records for a run,
-    done from Python."""
+    start} with ps's lstart, and "studio": True under OVH_STUDIO_AGENT=1 (Studio starts its column's agents with it), or None
+    (none, no ps, or OVH_ACTIVITY_AGENT=0). What bin/vh's act_agent records for a run, done from Python."""
     if os.environ.get("OVH_ACTIVITY_AGENT") == "0":
         return None
     try:
@@ -483,7 +483,7 @@ def agent_of(pid):
             name = next((os.path.basename(w) for w in _ps(p, "command=").split() if AGENT_PROGRAMS.match(os.path.basename(w))), name)
         if steps and AGENT_PROGRAMS.match(name):
             t = started(p)
-            return {"pid": p, "start": int(t) if t is not None else None}
+            return {"pid": p, "start": int(t) if t is not None else None, **({"studio": True} if os.environ.get("OVH_STUDIO_AGENT") == "1" else {})}
         p, steps = int(out[0]), steps + 1
     return None
 

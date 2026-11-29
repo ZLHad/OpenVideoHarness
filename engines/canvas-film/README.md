@@ -91,6 +91,7 @@ const CHAPTERS = [{ at: 0, title: "挂在字上" }, { at: "@b1", title: "翻一�
   | `blot` | 1.2 s | 墨从几处晕开，软边，晕到的地方露出新画面 |
 
 - 章节进度条（顶上）：每章一格，宽度按章名；当前一章随进度填满，章名一直显示；每章开头约 3 s 显示全部章名（章名太多、一行放不下时，只显示当前一章）。显示的时段由 `FILM.bar = { from, to }` 定，默认从第一章到片尾。
+- 翻页里要露出章名时，翻页的长度按章名的读时定：`["turn", 秒数]` 写成章名读得完的长度（`bin/vh readcheck` 怎么算，这里就怎么给），片头和第一章的位置也跟着它算，别各写一个固定的秒数；第一支长片的一处翻页只给了 2 s，章名读不完。
 - 改章名：源头是 `src/50-shots.js` 的章节表（剪辑表的片子，`edit.json` 写了 `chapters` 就是它）。翻页、进度条和 `bin/vh cues --chapters` 都从 `window.film.chapters` 读，改这一处就够。分章配音时旁白那边常有自己的一份（`audio/` 下的章节 json、时间轴里的章节），定一份当源头，其余用脚本生成，别手改几处。文档靠手改：SCRIPT、STORYBOARD、BRIEF 的 Outline、PACKAGING，`grep` 一遍旧名字；`bin/vh cues <项目> --chapters` 重出章节表贴回 PACKAGING。进度条上的字变了，每章开头都显示全部章名，往往等于整片重渲，定稿前算这笔账。
 
 ### 用同一份镜头表生成分镜和节奏图
@@ -139,7 +140,7 @@ const COVERS = [
 ];
 ```
 
-- `at` 和镜头的一样写成 cue：改了开场、重配一句，封面跟着取到同一个画面，不会过期。`bin/vh cues` 把它列成 `cover.A.at`。
+- `at` 和镜头的一样写成 cue：改了开场、重配一句，封面跟着取到同一个画面，不会过期。`bin/vh cues` 把它列成 `cover.A.at`。它只收秒数或 cue 字符串：项目自己的帮手返回一个函数时（比如 `AI.end("…", 1.6)`），写成 getter：`get at() { return AI.end("…", 1.6)(); }`。
 - `cam: { z, x, y }`：只在这张封面上生效的机位微调，绕画面中心放大 z 倍，再挪 x、y 像素，给标题让出地方。挪动不能超过放大留出的余量（横向 (z − 1) × 960，纵向 (z − 1) × 540），超了 `ready` 会报出来，免得露出画面的边。
 - `title: { text: [行…], size: [每行字号] 或一个数, x, y（第一行的基线）, align, color, band, gap, family, weight }`：默认用 `"Film Heavy"` 画（`family: "heavy"`、`weight: 900`），这一档是各系统最粗的中文黑体，带深色描边和一条压暗的底；`band: false` 不要底。`family` 也可以写 `sans`、`serif` 或一串 CSS 字体名（字体要在 `film.html` 里声明）。章节条和字幕默认不上封面，要的话写 `bar: true`、`caption: true`。
 - 多种颜色：`color` 可以写一个，也可以每行一个（`color: ["#F4F1EA", PAL.amber]`）；一行里要分段配色，这一行写成一串 run：`["改一个字，", { text: "镜头", color: PAL.amber }, "跟着走"]`，没写颜色的 run 用这一行的颜色。先描完整行的边、再填字，前一段的描边不会压到后一段的字上。只写字符串的旧写法照旧，画出来和以前一样。

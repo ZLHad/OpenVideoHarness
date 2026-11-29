@@ -42,6 +42,7 @@ new_checks() {   # bin/vh new: how a type may be written; a scaffold that fails 
   then ok "new recap --aspect: another frame works: Output and Watch on follow, it says pages stay 16:9 and the film goes through edit.json, edit init takes the size, the next episode keeps it"
   else bad "new recap --aspect ($rc/$rc2/$rc3/$r4/$r5/$r6): $a | $b | $c | $x"; fi
   # bin/vh new on a name that is there says where to go on; bin/vh check on a name several projects match says that, not "no such video"
+  OVH_PROJECTS="$t/l" vh new long ll >/dev/null 2>&1   # a name is the day's: if midnight passed since the first one, this makes today's
   a=$(OVH_PROJECTS="$t/l" vh new long ll 2>&1 >/dev/null); rc=$?
   mkdir -p "$t/dup/2026-01-01-dup" "$t/dup/2026-01-02-dup"; b=$(OVH_PROJECTS="$t/dup" vh check dup 2>&1); rc2=$?; c=$(OVH_PROJECTS="$t/dup" vh check nosuchone 2>&1); rc3=$?
   if [ "$rc:$rc2:$rc3" = 1:2:2 ] && case "$a" in *"already exists"*"bin/vh status "*"hf-init"*) true ;; *) false ;; esac && case "$b" in *"several projects match: 2026-01-01-dup 2026-01-02-dup"*) true ;; *) false ;; esac && case "$c" in *"no such video: nosuchone"*) true ;; *) false ;; esac

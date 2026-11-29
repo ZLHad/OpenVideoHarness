@@ -317,8 +317,11 @@ def program_of(agent):
 
 
 def in_studio(agent):
-    """Is this agent program one Studio's own column started (it runs under a desk server: tools/desk/desk.py among its
-    parents)? None when that cannot be told."""
+    """Is this agent program one Studio's own column started? Studio starts them with OVH_STUDIO_AGENT=1, and bin/vh records
+    it with the run's agent ("studio": true). A Studio that does not set it yet: a desk server (tools/desk/desk.py) among
+    the agent's parents, kept for one version (docs/project-format.md). None when that cannot be told."""
+    if isinstance(agent, dict) and agent.get("studio") is True:
+        return True
     try:
         import activity
         p = int(agent["pid"])
