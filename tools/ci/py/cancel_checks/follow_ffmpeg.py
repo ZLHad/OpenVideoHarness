@@ -1,4 +1,4 @@
-import os, sys
+import sys
 sys.path.insert(0, "tools")
 import activity
 t = sys.argv[1]

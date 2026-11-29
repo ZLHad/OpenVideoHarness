@@ -1,4 +1,4 @@
-import hashlib, json, os, sys
+import hashlib, json, sys
 a, b, p = json.loads(sys.argv[1]), json.loads(sys.argv[2]), sys.argv[3]
 s = a["snapshot"]
 ok = a["version"] == 1 and a["saved"] is True and s["id"] == "s1" and s["note"] == "第一次" and b["saved"] is False and b["snapshot"] is None

@@ -1,4 +1,4 @@
-import json, os, shutil, subprocess, sys
+import json, os, subprocess, sys
 sh, root, t = sys.argv[1:]
 sys.path.insert(0, f"{root}/tools")
 import schemalite

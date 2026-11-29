@@ -1,4 +1,4 @@
-import json, subprocess, sys
+import json, sys
 t = sys.argv[1]
 sys.path.insert(0, "tools"); import styles
 shell = open("styles/_swatch/index.html", encoding="utf-8").read()

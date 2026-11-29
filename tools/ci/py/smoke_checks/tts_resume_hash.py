@@ -1,4 +1,4 @@
-import json, os, sys
+import os, sys
 sys.path.insert(0, os.path.join(os.environ["ROOT"], "tools/audio")); import tts
 from pathlib import Path
 vo, proj = Path("audio/vo/zh"), Path(".")

@@ -107,7 +107,7 @@ if g.returncode == 0:
         bad.append(f"the store in a project's git: {c.returncode}")
 # what looks like a key: the file left out by name, its text nowhere in the store; a --note filtered in the index, the log's note and its start line
 key = "sk-ant-api03-SECRETVALUE1234567890abcdefgh"
-p = mk(); write(f"{p}/NOTES.md", f"the key {key}\n"); write(f"{p}/STYLE.md", f"GEMINI_API_KEY=AQ1234567890abcdefgh12\n"); write(f"{p}/BRIEF.md", "# BRIEF\nsk-learn and hf_cache_dir are no keys, nor is 0123456789abcdef0123456789abcdef\n")
+p = mk(); write(f"{p}/NOTES.md", f"the key {key}\n"); write(f"{p}/STYLE.md", "GEMINI_API_KEY=AQ1234567890abcdefgh12\n"); write(f"{p}/BRIEF.md", "# BRIEF\nsk-learn and hf_cache_dir are no keys, nor is 0123456789abcdef0123456789abcdef\n")
 r = V("history", "save", p, "--note", f"token {key}", "--json"); d = J(r)
 why = {x["path"]: x["why"] for x in d.get("skipped", [])}
 if r.returncode != 0 or "holds what looks like a key" not in why.get("NOTES.md", "") or "holds what looks like a key" not in why.get("STYLE.md", "") or "BRIEF.md" in why or "BRIEF.md" not in d["snapshot"]["changed"] or d["snapshot"]["note"] != "token …":

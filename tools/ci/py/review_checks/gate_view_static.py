@@ -1,4 +1,4 @@
-import os, re, sys
+import re, sys
 sys.path.insert(0, "tools")
 import review
 root, rc, err = sys.argv[1], sys.argv[2], sys.argv[3]

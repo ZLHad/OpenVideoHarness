@@ -1,6 +1,6 @@
 import sys
 import numpy as np
-sys.path.insert(0, "tools/audio"); import music, instruments as ins
+sys.path.insert(0, "tools/audio"); import music; ins = music.ins   # music adds its own voices to ins.INSTR as it loads
 R = lambda *k: np.random.default_rng([7, *k]); bad = []
 for name, sp in sorted(ins.INSTR.items()):
     for d in (0.12, 0.5):

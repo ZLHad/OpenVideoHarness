@@ -52,7 +52,7 @@ left = [f for f in os.listdir(f"{p}/audio/vo/zh") if f.startswith(".")]
 del os.environ["STOP2"]; half.clear(); sys.argv = ["tts.py", p, "--provider", "edge", "--voice", "x", "--lang", "zh", "--resume"]
 try:
     tts.main()
-except SystemExit as e:
+except SystemExit:
     pass
 resumed = list(half)
 if code2 != 130 or line2 or left or len(resumed) != 2 or "第二句" not in resumed[0]:

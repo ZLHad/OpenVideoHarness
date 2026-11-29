@@ -1,4 +1,4 @@
-import re, subprocess, sys
+import subprocess, sys
 p, W, H = sys.argv[1], 160, 90
 md5 = lambda f: [l.split(",")[-1].strip() for l in subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "framemd5", "-"], capture_output=True, text=True).stdout.splitlines() if l and not l.startswith("#")]   # noqa: E731
 a, b = md5(p + "/out/edit.mp4"), md5(p + "/out/fresh.mp4")

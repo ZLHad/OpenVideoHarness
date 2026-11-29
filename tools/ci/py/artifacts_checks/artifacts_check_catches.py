@@ -1,4 +1,4 @@
-import copy, json, sys
+import copy, sys
 sys.path.insert(0, "tools")
 import artifacts as A
 t = A.table()
