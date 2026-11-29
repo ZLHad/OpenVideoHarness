@@ -13,7 +13,8 @@
 # What the check cannot see: a tool that runs another through a name it builds (tools/film/$tool.mjs in bin/vh) or
 # through bin/vh <command> from inside Python; a file read by a path that never spells its name.
 # The groups on the "always" line run whatever changed: they are cheap, and they read the whole tree.
-# tools/ci.sh and tools/ci-shards.txt are read for what changed in them (tools/ci_select.py says how), not by name.
+# tools/ci.sh, the files it sources (tools/ci/lib.sh, tools/ci/groups/*.sh) and tools/ci-shards.txt are read for what
+# changed in them (tools/ci_select.py says how), not by name.
 # A full run before a push is still the rule (CONTRIBUTING.md); this table is for the runs while you work.
 
 always                      static_checks doc_checks readpath_report
@@ -25,6 +26,7 @@ tools/changes.py            plumbing_checks
 tools/land.py               land_checks
 tools/ci_select.py          plumbing_checks
 tools/ci-paths.txt          plumbing_checks
+tools/ci/py/keyreads.py
 .github/**
 
 # pages people read (a tool that names one of them puts its groups here)

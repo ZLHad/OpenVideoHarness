@@ -21,7 +21,7 @@ Where Studio is looked for, the first that has it: $OVH_STUDIO (a Studio checkou
 this clone); the checkout the OVH Studio icon opens; the preview folder. The icon and the preview count when their
 bin/vh runs tools/desk/studio.py, as v0.10.0's does. A Studio's own `bin/vh studio <full path of a film>` opens that
 film, which is all this command asks of it; it is run with $OVH_PROJECTS set to where this clone keeps its films and
-$OVH_CORE to this clone, so a Studio that works with a Core apart from it (the private Studio repository) works with this one.
+$OVH_CORE to this clone, so a Studio that works with a Core apart from it works with this one.
 
 The films: the preview's projects/ folder is made a link to where this clone keeps its films ($OVH_PROJECTS, else
 projects/), at --install and each time this opens the preview. So the preview's Studio lists this clone's films, a film

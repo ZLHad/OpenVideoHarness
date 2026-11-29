@@ -1,25 +1,32 @@
 """Which groups of tools/ci.sh a change needs: tools/ci.sh --changed [base] runs them (stdlib only, and bash).
 
 usage: python3 tools/ci_select.py [base] [--why]   the groups, one a line, in the order of the group table
-       python3 tools/ci_select.py --check          tools/ci-paths.txt and tools/ci.sh's functions against the repo
+       python3 tools/ci_select.py --check          tools/ci-paths.txt and tools/ci.sh's files against the repo
        python3 tools/ci_select.py --suggest        each line of tools/ci-paths.txt as --check says it must be
 
 The change is what differs between HEAD's merge base with base (origin/main unless given) and the working tree, files
 not yet added to git included. Each changed path runs the groups of every line of tools/ci-paths.txt it matches, and
 the table's "always" groups run whatever changed. A path that no line matches runs every group, and so does a line
-that names ALL: when in doubt, more. Two files are read for what changed inside them, not by their name:
-  - tools/ci.sh: a change inside a group's function runs that group; inside a helper, the groups that call it; in a
-    comment just above a function, that function's groups; anywhere else (the top, the dispatch) every group;
+that names ALL: when in doubt, more. Some files are read for what changed inside them, not by their name:
+  - tools/ci.sh and the files it sources, tools/ci/lib.sh (the helpers) and tools/ci/groups/<group>.sh (a group each,
+    with the helpers only it calls): read as one script (class Virtual: their lines in the order bash reads them,
+    each known by its file and line). A change inside a group's function runs that group; inside a helper, the groups
+    that call it; in a comment just above a function, that function's groups; anywhere else (tools/ci.sh's top, its
+    dispatch) every group. A file taken out, or one tools/ci.sh does not source, runs every group; a new one is a
+    change of all its lines;
   - tools/ci-shards.txt: a group it adds runs; a change to the seconds runs nothing more.
 The group table is tools/ci-shards.txt, or OVH_CI_SHARDS when tools/ci.sh runs another; OVH_CI_PATHS another path table
 (tools/ci.sh's own checks use both). --why says on stderr, for each path, what it runs.
 --check: each group the path table names is a group of tools/ci-shards.txt; each pattern matches a file git tracks;
-bash finds every group's function in tools/ci.sh, a line inside each one maps to that group alone, and the dispatch
-maps to every group. And each narrow line covers what its files reach (class Reach): from each file, what imports it or
-names it in code (a .py file's strings but its docstrings; a script's lines but its comments), and on from those;
-then the bin/vh commands that name any of them (bash says where bin/vh's functions start; a function goes to the case
-arms that call it, a line at the top outside an arm to every command) and the groups that run those commands, and the
-groups whose lines in tools/ci.sh name any of them (its dispatch left out: it only picks the groups). A file is named by
+each group is defined in its own tools/ci/groups/<group>.sh and nowhere else, no function is defined twice, each file
+there is a group's, and tools/ci/lib.sh and the group files hold only functions and comments (sourcing them only
+defines); bash finds every group's function in that one script, a line inside each one maps to that group alone, and
+the dispatch maps to every group. And each narrow line covers what its files reach (class Reach): from each file, what
+imports it or names it in code (a .py file's strings but its docstrings; a script's lines but its comments; tools/ci.sh's
+files are not among these), and on from those; then the bin/vh commands that name any of them (bash says where bin/vh's
+functions start; a function goes to the case arms that call it, a line at the top outside an arm to every command) and
+the groups that run those commands, and the groups whose lines in tools/ci.sh's files name any of them (its dispatch
+left out: it only picks the groups). A file is named by
 its name when no other file has it, else by its folder and name, or by its name from its own folder; a line's other
 files by its folder (folder/, or the string "folder") or, for one file at the top, by its name. A line that misses a
 group it reaches fails, and so does one that reaches every group. Not seen: a name built at run time (bin/vh's
@@ -32,6 +39,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CI = "tools/ci.sh"
+CI_LIB = "tools/ci/lib.sh"
+CI_GROUPS = "tools/ci/groups"
 SHARDS = "tools/ci-shards.txt"
 PATHS = "tools/ci-paths.txt"
 ALL = "ALL"
@@ -97,6 +106,75 @@ def path_table(path):
 
 
 # ---- tools/ci.sh: which function a line is in, and which groups that means ----
+
+def is_ci(path):
+    """Whether path is one of the files tools/ci.sh is read from: itself, tools/ci/lib.sh, a tools/ci/groups/*.sh."""
+    return path in (CI, CI_LIB) or (path.startswith(CI_GROUPS + "/") and path.endswith(".sh") and "/" not in path[len(CI_GROUPS) + 1:])
+
+
+class Virtual:
+    """tools/ci.sh as bash reads it, one script: its own lines, with tools/ci/lib.sh's after the line that sources it and
+    the group files' (tools/ci/groups/*.sh, by name) after the line that sources them. A file it does not source is not
+    in it. lines[v - 1] is line v; place[v - 1] the (file, line) it came from; of[file] the lines a file's lines are."""
+
+    def __init__(self, root=ROOT):
+        root = Path(root)
+        self.lines, self.place, self.of, self.start = [], [], {}, {}
+        own = self.read(root, CI)
+        code = [re.sub(r"(^|\s)#.*$", "", x) for x in own or []]
+        at_lib = next((i for i, x in enumerate(code, 1) if CI_LIB in x), None)
+        at_groups = next((i for i, x in enumerate(code, 1) if CI_GROUPS + "/" in x), None)
+        groups = sorted(p.relative_to(root).as_posix() for p in (root / CI_GROUPS).glob("*.sh") if p.is_file())
+        for n, x in enumerate(own or [], 1):
+            self.add(CI, n, x)
+            if n == at_lib:
+                self.add_file(root, CI_LIB)
+            if n == at_groups:
+                for g in groups:
+                    self.add_file(root, g)
+        self.files = list(self.of)
+        self.text = "\n".join(self.lines) + "\n"
+
+    @staticmethod
+    def read(root, rel):
+        try:
+            text = (root / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+        return text[:-1].split("\n") if text.endswith("\n") else text.split("\n") if text else []
+
+    def add(self, rel, n, x):
+        self.start.setdefault(rel, len(self.lines) + 1)
+        self.of.setdefault(rel, []).append(len(self.lines) + 1)
+        self.lines.append(x)
+        self.place.append((rel, n))
+
+    def add_file(self, root, rel):
+        self.start.setdefault(rel, len(self.lines) + 1)
+        self.of.setdefault(rel, [])
+        for n, x in enumerate(self.read(root, rel) or [], 1):
+            self.add(rel, n, x)
+
+    def line(self, rel, n):
+        """The line of the script that line n of file rel is; n = 0 the one just above its first, past its end the one
+        just below its last."""
+        vs = self.of[rel]
+        if not vs:
+            return self.start[rel] - (1 if n < 1 else 0)
+        return vs[0] - 1 if n < 1 else vs[-1] + 1 if n > len(vs) else vs[n - 1]
+
+    def runs(self, rel, a, b):
+        """Lines a to b of file rel as runs of the script's lines, each one stretch (tools/ci.sh's lines around the ones
+        it sources are two)."""
+        vs = [self.line(rel, n) for n in range(a, b + 1)]
+        out = []
+        for v in vs:
+            if out and v == out[-1][1] + 1:
+                out[-1][1] = v
+            else:
+                out.append([v, v])
+        return out
+
 
 def functions(text, cut=None, what=CI):
     """{name: (first, last)} line numbers of a bash script's functions. bash says where each starts (extdebug), sourcing
@@ -205,12 +283,16 @@ class Script:
         return {ALL}
 
 
-def ci_hunks(base):
-    """[(first, last, removed)] of each change to tools/ci.sh in the working tree's lines; a pure deletion is (n + 1, n)
-    for the lines n and n + 1 it lay between. removed: what the lines it takes out were, "code" when any is more than a
-    comment or a blank, else "comment" when any is a comment, else "blank" (or nothing taken out)."""
+def ci_hunks(base, path=CI):
+    """[(first, last, removed)] of each change to path (tools/ci.sh or a file it sources) in the working tree's lines; a
+    pure deletion is (n + 1, n) for the lines n and n + 1 it lay between. removed: what the lines it takes out were,
+    "code" when any is more than a comment or a blank, else "comment" when any is a comment, else "blank" (or nothing
+    taken out). A file base does not have (new, added to git or not) is one change, all of it."""
+    if subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", f"{base}:{path}"], capture_output=True).returncode:
+        n = len(Virtual.read(ROOT, path) or [])
+        return [[1, n, "blank"]] if n else []
     out = []
-    for line in git("diff", "-U0", "--no-color", "--no-ext-diff", base, "--", CI).splitlines():
+    for line in git("diff", "-U0", "--no-color", "--no-ext-diff", base, "--", path).splitlines():
         m = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", line)
         if m:
             c, d = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
@@ -234,17 +316,25 @@ def select(base, why):
     always, rows = path_table(os.environ.get("OVH_CI_PATHS") or ROOT / PATHS)
     # -z: names as they are (git quotes one with a space or a non-ASCII letter otherwise)
     changed = {x for x in git("diff", "--name-only", "--no-renames", "-z", mb).split("\0") + git("ls-files", "-z", "--others", "--exclude-standard").split("\0") if x}
-    say, chosen = [], set(always)
+    say, chosen, script = [], set(always), None
     for p in sorted(changed):
-        if p == CI:
-            if not (ROOT / CI).is_file():
+        if is_ci(p):
+            if script is None:
+                virtual = Virtual()
+                script = Script(virtual.text, groups)
+            if not (ROOT / p).is_file():
                 runs = [("deleted", {ALL})]
+            elif p not in virtual.of:
+                runs = [(f"not sourced by {CI}", {ALL})]
             else:
-                script = Script((ROOT / CI).read_text(encoding="utf-8"), groups)
                 runs = []
-                for a, b, removed in ci_hunks(mb):
+                for a, b, removed in ci_hunks(mb, p):
                     where = f"lines {a}-{b}" if b > a else f"line {a}" if b == a else f"between lines {b} and {a}"
-                    runs.append((where, script.of_hunk(a, b, removed)))
+                    if b < a:
+                        g = script.of_hunk(virtual.line(p, a), virtual.line(p, b), removed)
+                    else:
+                        g = set().union(*(script.of_hunk(x, y, removed) for x, y in virtual.runs(p, a, b)))
+                    runs.append((where, g))
             for where, g in runs:
                 chosen |= g
                 say.append((f"{p}, {where}", g, ""))
@@ -413,7 +503,7 @@ class Reach:
         self.files = names
         self.code, self.imports = {}, {}
         for f in names:
-            if f.endswith(CODE) and f != CI:
+            if f.endswith(CODE) and not is_ci(f):
                 try:
                     self.code[f], self.imports[f] = code_text(f, (ROOT / f).read_text(encoding="utf-8"))
                 except (OSError, UnicodeDecodeError):
@@ -427,9 +517,9 @@ class Reach:
             if f.endswith(".py"):
                 stems[Path(f).stem] = stems.get(Path(f).stem, 0) + 1
         self.unique_stem = {n for n, c in stems.items() if c == 1}
-        self.ci = Script((ROOT / CI).read_text(encoding="utf-8"), groups)
-        # tools/ci.sh's own lines, but its comments and its dispatch (from usage= on: it picks which groups run, the
-        # groups' code is above it)
+        self.ci = Script(Virtual().text, groups)
+        # tools/ci.sh's lines (with the files it sources), but their comments and its dispatch (from usage= on: it picks
+        # which groups run, the groups' code is above it)
         disp = next((i for i, x in enumerate(self.ci.lines) if x.startswith("usage=")), len(self.ci.lines))
         self.ci_code = ["" if x.lstrip().startswith("#") or i >= disp else x for i, x in enumerate(self.ci.lines)]
         self.ci_text = "\n".join(self.ci_code)
@@ -539,6 +629,34 @@ def suggest():
     return 0
 
 
+def layout(virtual, script, groups):
+    """What tools/ci.sh's files break of their layout: each group of the table defined in its own tools/ci/groups/
+    <group>.sh and nowhere else, no function defined twice (bash keeps the last), each file there a group's, and
+    tools/ci/lib.sh and the group files nothing but functions and comments (sourcing them only defines)."""
+    out = []
+    where = lambda v: "%s:%d" % virtual.place[v - 1]
+    for g in groups:
+        f = f"{CI_GROUPS}/{g}.sh"
+        if f not in virtual.of:
+            out.append(f"{f}: no such file (each group of {SHARDS} is a file of {CI_GROUPS}/ named after it)")
+        elif g in script.fns and virtual.place[script.fns[g][0] - 1][0] != f:
+            out.append(f"{f} does not define {g}: {where(script.fns[g][0])} does")
+    defs = {}
+    for v, x in enumerate(virtual.lines, 1):
+        m = re.match(r"(?:function\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(\)", x)
+        if m and m.group(1) in script.fns:
+            defs.setdefault(m.group(1), []).append(v)
+    out += [f"{name} is defined {len(vs)} times ({', '.join(where(v) for v in vs)}): bash keeps the last"
+            for name, vs in defs.items() if len(vs) > 1]
+    out += [f"{f}: no group of {SHARDS} is named so" for f in virtual.files
+            if f.startswith(CI_GROUPS + "/") and f[len(CI_GROUPS) + 1:-3] not in groups]
+    for v, x in enumerate(virtual.lines, 1):
+        f = virtual.place[v - 1][0]
+        if f != CI and x.strip() and not x.lstrip().startswith("#") and not script.at(v):
+            out.append(f"{where(v)}: code outside a function ({CI_LIB} and the group files only define functions)")
+    return out
+
+
 def check():
     problems = []
     groups = table_groups(ROOT / SHARDS)
@@ -559,8 +677,9 @@ def check():
         miss = [g for g in groups if g in got and g not in gs and g not in always]
         if miss:
             problems.append(f"{PATHS}: {pat} also reaches {', '.join(miss)} (" + "; ".join(f"{g}: {got[g]}" for g in miss[:3]) + ")")
-    text = (ROOT / CI).read_text(encoding="utf-8")
-    script = Script(text, groups)
+    virtual = Virtual()
+    script = Script(virtual.text, groups)
+    problems += layout(virtual, script, groups)
     for g in groups:
         if g not in script.fns:
             problems.append(f"{CI}: bash finds no function {g}")

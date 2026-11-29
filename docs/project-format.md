@@ -329,7 +329,7 @@ JSON 的格式：
 
 ## 把片子交给客户端：`bin/vh studio`
 
-`bin/vh studio [<项目>]` 找到这台机器上装着的 Studio，把片子的完整路径交给它，片子留在原处（`tools/studio_link.py`）。按这个顺序找：`$OVH_STUDIO`（自己的 Studio 目录，开发私库时用：有 `bin/vh` 就算，这个仓库自己不算），OVH Studio 图标打开的那个目录，体验版目录（`$OVH_STUDIO_PREVIEW_DIR`，否则 `~/OpenVideoHarness-Studio-Preview`）。后两个要像 v0.10.0 那样带着 `tools/desk/studio.py` 才算。交过去时 `$OVH_PROJECTS` 设成这个仓库放片子的地方，Studio 新建的片子也落在这里；`$OVH_CORE` 设成这个仓库，只放 App 的 Studio（私库）就用交给它片子的这个 Core。
+`bin/vh studio [<项目>]` 找到这台机器上装着的 Studio，把片子的完整路径交给它，片子留在原处（`tools/studio_link.py`）。按这个顺序找：`$OVH_STUDIO`（指定一个 Studio 目录：有 `bin/vh` 就算，这个仓库自己不算），OVH Studio 图标打开的那个目录，体验版目录（`$OVH_STUDIO_PREVIEW_DIR`，否则 `~/OpenVideoHarness-Studio-Preview`）。后两个要像 v0.10.0 那样带着 `tools/desk/studio.py` 才算。交过去时 `$OVH_PROJECTS` 设成这个仓库放片子的地方，Studio 新建的片子也落在这里；`$OVH_CORE` 设成这个仓库，自己不带 Core 的 Studio 就用交给它片子的这个 Core。
 
 体验版的 `projects/` 文件夹会变成一个指向这里片子目录的链接（`--install` 时，和每次从这里打开体验版时），所以体验版的 Studio 列出的就是这里的片子，以后新做的片子不用再做什么就出现在那边。体验版里已经有自己的片子时，`projects/` 不动，`--where` 和 `bin/vh doctor` 说是哪几支、该挪到哪。`bin/vh studio --where --json` 说找到的是哪一个、图标指向哪里；`bin/vh studio --install` 装 v0.10.0 体验版，图标原来开着另一个带 Studio 的目录时不去动它。v0.10.0 的小启动器图标在这个仓库里跑 `bin/vh studio --icon open|alive|quit`，也照样交给找到的 Studio。
 
@@ -344,9 +344,9 @@ JSON 的格式：
 
 v0.10.0 体验版 import 它自己那份 `tools/`，这里改 Python 模块碰不到它。两边真正共享的是**片子的文件夹**：体验版的 Studio 用它自己的 v0.10.0 `bin/vh` 读写片子，agent 用这里的 `bin/vh` 读写同一支片子。所以这一篇写下的文件格式，就是两边的接口；改一类文件的写法之前，先想 v0.10.0 读到它会怎样（读的一方放过不认识的字段，这一条两边都守）。
 
-私库里的 Studio 只放 App，不带 Core 的拷贝：它的 `bin/vh` 只管 `studio` 和 `desk`，别的命令交给它找到的 Core（`$OVH_CORE`，否则它记下的上一个，否则旁边的 `../OpenVideoHarness`，否则 `~/OpenVideoHarness`），App 本身还在 `tools/desk/`，所以上面"把片子交给客户端"的找法和 v0.10.0 的图标都照样认它。它目前还直接 import 这里的一些 Python 模块，**只限下面这张白名单**。白名单上的名字改名、改参数、改返回的形状，当成接口变更：在 `changes/` 里写一条，并在私库同步改。白名单只减不加：要新的数据，先加一条命令或一个 `--json` 字段，App 改用它，再从表里删掉对应的名字。
+不带 Core 拷贝的 Studio：它的 `bin/vh` 只管 `studio` 和 `desk`，别的命令交给它找到的 Core（`$OVH_CORE`，否则它记下的上一个，否则旁边的 `../OpenVideoHarness`，否则 `~/OpenVideoHarness`）；它本身在 `tools/desk/`，所以上面"把片子交给客户端"的找法和 v0.10.0 的图标都照样认它。这样的客户端还直接 import 这里的一些 Python 模块，**只限下面这张白名单**。白名单上的名字改名、改参数、改返回的形状，当成接口变更，在 `changes/` 里写一条。白名单只减不加：要新的数据，先加一条命令或一个 `--json` 字段，客户端改用它，再从表里删掉对应的名字。
 
-| 模块 | App 用到的名字 | 谁在用 |
+| 模块 | 客户端用到的名字 | 谁在用 |
 |---|---|---|
 | `activity` | `read` `runs` `note` `event` `exiting` `agent_of` `agent_alive` `AGENT_PROGRAMS` `RUNTIMES`；私有的 `_alive` `_ps` | 反馈、agent 锁、启动 |
 | `assets.ledger` | `sha256_file` | 复审记录 |
@@ -367,6 +367,6 @@ v0.10.0 体验版 import 它自己那份 `tools/`，这里改 Python 模块碰�
 
 App 的页面测试另外 import 这里的 `tools/textcheck/browser.mjs`（Node，`launchTab`：无头 Chrome 开一页），同样当成名单上的一项。
 
-`review.stage_for` 和 `settings.set_studio` 这里自己不用，留着就是给 App 的。私有名字（下划线开头）是 App 先借用的，改掉之前这里不改它们的名字和意思。
+`review.stage_for` 和 `settings.set_studio` 这里自己不用，留着就是给客户端的。私有名字（下划线开头）是客户端先借用的，改掉之前这里不改它们的名字和意思。
 
-反过来也有一处：`tools/standing.py` 的 `in_studio` 判断一个 agent 是不是 Studio 自己那一列起的，靠的是它的父进程里有没有 `tools/desk/desk.py`。私库保留了这个目录，所以照样认得；以后 App 换目录时，改成 Studio 给它起的 agent 设一个环境变量，这里认那个变量。
+反过来也有一处：`tools/standing.py` 的 `in_studio` 判断一个 agent 是不是 Studio 自己那一列起的，靠的是它的父进程里有没有 `tools/desk/desk.py`，所以 Studio 要在 `tools/desk/` 下运行才认得出来；要换一种认法，就让 Studio 给它起的 agent 设一个环境变量，这里认那个变量。

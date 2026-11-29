@@ -7,6 +7,7 @@ usage: python3 tools/commands.py help                         bin/vh -h: every u
        python3 tools/commands.py unknown <word>               bin/vh's message for a command it does not have (exit 2)
        python3 tools/commands.py claude-line [--write FILE]   the names for CLAUDE.md's 命令行 line; --write puts them in
                                                               (bin/vh sync-agents does, then writes AGENTS.md)
+       python3 tools/commands.py claude-line --check FILE     exit 1 when that line is not the table's (writes nothing)
        python3 tools/commands.py check                        the table against its rules and playbook/01 (tools/ci.sh)
 
 The table: {"version": 1, "stages": [{"id", "name", "note"?}], "commands": [{"name", "summary", "when", "stages", "reads",
@@ -152,8 +153,9 @@ def claude_names(t):
     return " · ".join(c["name"] for c in ordered(t))
 
 
-def write_claude(path, t):
-    """Put the names in CLAUDE.md's one 命令行： line, after the colon; the rest of the file stays as it is."""
+def write_claude(path, t, check=False):
+    """Put the names in CLAUDE.md's one 命令行： line, after the colon; the rest of the file stays as it is. check: write
+    nothing, only say whether it would change. → True when the line is (or was) not the table's."""
     p = Path(path)
     s = p.read_text(encoding="utf-8")
     hits = re.findall(r"^.*命令行：.*$", s, re.M)
@@ -161,7 +163,7 @@ def write_claude(path, t):
         sys.exit(f"{p}: {len(hits)} lines with 命令行：, not one")
     line = hits[0]
     new = line[:line.index("命令行：") + len("命令行：")] + claude_names(t)
-    if new != line:
+    if new != line and not check:
         p.write_text(s.replace(line, new, 1), encoding="utf-8")
     return new != line
 
@@ -286,6 +288,10 @@ def main(argv):
             changed = write_claude(rest[1], t)
             print(f"CLAUDE.md's 命令行 line {'rewritten from' if changed else 'already matches'} tools/commands.json ({len(t['commands'])} commands)")
             return 0
+        if rest[:1] == ["--check"] and len(rest) == 2:
+            stale = write_claude(rest[1], t, check=True)
+            print(f"CLAUDE.md's 命令行 line {'is not' if stale else 'is'} tools/commands.json's ({len(t['commands'])} commands)")
+            return 1 if stale else 0
         print(claude_names(t)); return 0
     if what == "check":
         bad = problems(t)
