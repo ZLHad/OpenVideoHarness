@@ -9,38 +9,12 @@ model3d_checks() {   # bin/vh model3d check (tools/model3d) on a model written o
   a=$(vh model3d check "$t/box.glb" --json 2>/dev/null); rc=$?
   b=$(vh model3d check "$t/box.glb" --tier prop --max-faces 10 --max-texture 2 --json 2>/dev/null); rc2=$?
   c=$(vh model3d check "$t/big.glb" 2>&1); rc3=$?
-  if [ "$rc:$rc2:$rc3" = "0:1:0" ] && python3 - "$a" "$b" "$c" <<'PY'
-import json, sys
-a, b = json.loads(sys.argv[1]), json.loads(sys.argv[2]); c = sys.argv[3]; bad = []
-k = a["counts"]
-if (k["triangles"], k["vertices"], k["meshes"], k["materials"], k["skins"], k["joints"], k["animations"]) != (20, 32, 1, 1, 1, 2, 2): bad.append(f"counts {k}")
-if [(x["format"], x["width"], x["height"], x["where"], x["used_by"]) for x in a["textures"]] != [("png", 4, 4, "embedded", ["Paint.baseColor"])]: bad.append(f"textures {a['textures']}")
-if [(x["name"], x["duration"]) for x in a["animations"]] != [("bend", 1.0), ("lift", 2.0)]: bad.append(f"clips {a['animations']}")
-if a["skins"][0]["joint_names"] != ["Root", "Tip"]: bad.append(f"skins {a['skins']}")
-if a["bbox"]["size"] != [0.5, 2.0, 0.5] or a["origin"] != "base centre" or a["tallest"] != "y" or a["verdict"] != "pass" or a["tier"] != "hero": bad.append(f"box {a['bbox']} {a['origin']} {a['tallest']}")
-if sorted(f["kind"] for f in b["findings"] if f["severity"] == "fail") != ["model3d.faces", "model3d.texture"] or b["limits"] != {"faces": 10, "texture": 2} or b["exit"] != 1: bad.append(f"over the limits: {b['findings']}")
-if "200.00 m across" not in c or "glTF is metres" not in c: bad.append(f"a model 100 times its size: {c[-300:]}")
-sys.exit("\n".join(bad) if bad else 0)
-PY
+  if [ "$rc:$rc2:$rc3" = "0:1:0" ] && python3 "$ROOT/tools/ci/py/model3d_checks/model3d_test_model.py" "$a" "$b" "$c" </dev/null
   then ok "model3d check: the test model's triangles, vertices, texture (size, format, use), joints, clips and lengths, box in metres, origin and up; --tier prop with --max-faces and --max-texture fails it (exit 1); 100 times its size is said"
   else bad "model3d check ($rc, $rc2, $rc3): $(printf '%s' "$a" | tail -c 300) | $(printf '%s' "$b" | tail -c 300) | $(printf '%s' "$c" | tail -c 300)"; fi
   # what the Three.js layer cannot load fails (Draco required, an image not beside a .gltf); two clips of one name warn; a
   # file that is no glTF is a failed check (1), a usage error 2 (no file, a bad tier, gen: not here yet)
-  python3 - "$t" <<'PY'
-import base64, json, sys
-sys.path.insert(0, "tools/model3d")
-import fixture, glb
-t = sys.argv[1]
-g, blob = fixture.build()
-g["extensionsUsed"] = g["extensionsRequired"] = ["KHR_draco_mesh_compression"]
-g["animations"][1]["name"] = "bend"
-glb.write_glb(f"{t}/draco.glb", g, blob)
-g, blob = fixture.build()
-g["buffers"] = [{"byteLength": len(blob), "uri": "data:application/octet-stream;base64," + base64.b64encode(blob).decode()}]
-g["images"] = [{"uri": "textures/checker.png"}]
-open(f"{t}/lost.gltf", "w").write(json.dumps(g))
-open(f"{t}/not.glb", "w").write("hello")
-PY
+  python3 "$ROOT/tools/ci/py/model3d_checks/model3d_load_failures.py" "$t" </dev/null
   a=$(vh model3d check "$t/draco.glb" 2>&1); rc=$?
   b=$(vh model3d check "$t/lost.gltf" 2>&1); rc2=$?
   c=$(vh model3d check "$t/not.glb" 2>&1); rc3=$?
@@ -54,52 +28,7 @@ PY
   # one of 10^12 zeros (no list of them is made), a node its own child, sparse indices past the count, a skinned
   # primitive without JOINTS_0 (three turns its skinning off); weights past a vertex's first four warn (three drops
   # them); Draco listed only as used fails (three's loader stops at it); bytes after the GLB header's length warn
-  if python3 - "$VH_BASH|$ROOT/bin/vh" "$t" <<'PY'
-import json, struct, subprocess, sys
-sys.path.insert(0, "tools/model3d")
-import fixture, glb
-vh, t = sys.argv[1].split("|"), sys.argv[2]
-def zeros(g, b):
-    g["accessors"].append({"componentType": 5126, "type": "SCALAR", "count": 10**12})
-    g["animations"][0]["samplers"][0]["input"] = len(g["accessors"]) - 1
-def sparse(g, b):   # its indices read from the positions' floats: far past the 32 there are
-    a = g["accessors"][0]; a.pop("min"); a.pop("max")
-    a["sparse"] = {"count": 3, "indices": {"bufferView": 0, "componentType": 5125}, "values": {"bufferView": 0}}
-def five(g, b):   # JOINTS_1 / WEIGHTS_1: every vertex a fifth bone, weight 0.2
-    n, b = 32, bytearray(b) + bytes(-len(b) % 4)
-    for data, comp, typ in ((bytes([1, 0, 0, 0]) * n, 5121, "VEC4"), (struct.pack("<4f", 0.2, 0, 0, 0) * n, 5126, "VEC4")):
-        g["bufferViews"].append({"buffer": 0, "byteOffset": len(b), "byteLength": len(data)}); b += data
-        g["accessors"].append({"bufferView": len(g["bufferViews"]) - 1, "componentType": comp, "count": n, "type": typ})
-    at = g["meshes"][0]["primitives"][0]["attributes"]; at["JOINTS_1"], at["WEIGHTS_1"] = len(g["accessors"]) - 2, len(g["accessors"]) - 1
-    g["buffers"][0]["byteLength"] = len(b)
-    return bytes(b)
-cases = {   # name: (what is broken, the exit, words of the finding)
-    "node": (lambda g, b: g["nodes"].__setitem__(0, 5), 1, "nodes[0] is a number, not an object"),
-    "loop": (lambda g, b: g["nodes"][3].update(children=[3]), 1, "nodes 3 (Rig) → 3 (Rig): each the child of the one before, a loop"),
-    "sparse": (sparse, 1, "is past its 32 elements"),
-    "view": (lambda g, b: g["bufferViews"][0].update(byteLength=10**9), 1, "bytes past the end of buffers[0]"),
-    "vec9": (lambda g, b: g["accessors"][0].update(type="VEC9"), 1, 'type "VEC9": glTF'),
-    "zeros": (zeros, 1, "1,000,000,000,000 elements and no bufferView"),
-    "noskin": (lambda g, b: g["meshes"][0]["primitives"][0]["attributes"].pop("JOINTS_0"), 1, "have no JOINTS_0 and WEIGHTS_0: three turns skinning off"),
-    "five": (five, 0, "32 of 32 vertices weighted to more than four bones (JOINTS_1 and on): three reads the first four"),
-    "used": (lambda g, b: g.update(extensionsUsed=["KHR_draco_mesh_compression"]), 1, "lists KHR_draco_mesh_compression as used"),
-    "tail": (lambda g, b: None, 0, "7 bytes after the")}
-bad = []
-for name, (change, want, words) in cases.items():
-    g, blob = fixture.build(); out = change(g, blob); blob = out if isinstance(out, bytes) else blob   # a change that adds data gives the new blob
-    glb.write_glb(f"{t}/{name}.glb", g, blob)
-    if name == "tail":
-        open(f"{t}/tail.glb", "ab").write(b"\0" * 7)
-    r = subprocess.run([*vh, "model3d", "check", f"{t}/{name}.glb", "--json"], capture_output=True, text=True, timeout=60)
-    try:
-        rep = json.loads(r.stdout)
-    except ValueError:
-        rep = {}
-    said = " | ".join(f["message"] for f in rep.get("findings", []))
-    if r.returncode != want or rep.get("exit") != want or words not in said or "Traceback" in r.stderr:
-        bad.append(f"{name}: exit {r.returncode} (want {want}): {said[:200] or r.stderr[-200:]}")
-sys.exit("\n".join(bad) if bad else 0)
-PY
+  if python3 "$ROOT/tools/ci/py/model3d_checks/model3d_malformed.py" "$VH_BASH|$ROOT/bin/vh" "$t" </dev/null
   then ok "model3d check: a part that points outside the file or is not glTF's (a node that is a number, a bufferView past its buffer, type VEC9, 10^12 zeros, a node its own child, sparse indices past the count) fails naming it, the --json report all the same; a skinned primitive without JOINTS_0 fails, weights past four bones warn; Draco listed only as used fails; bytes after the GLB's length warn"
   else bad "model3d check on models whose parts point outside them"; fi
   # --blender (tools/model3d/blender_qa.py in Blender; CI has none): without one it is skipped and said, and the rest of
@@ -119,20 +48,7 @@ SH
   a=$(BLENDER="$t/none" vh model3d check "$t/box.glb" --blender 2>&1); rc=$?
   b=$(OVH_CI_LEAK=1 BLENDER="$t/blender" vh model3d check "$t/faulty.glb" --blender --json 2>/dev/null); rc2=$?
   c=$(vh model3d check "$t/faulty.glb" --json 2>/dev/null); rc3=$?
-  if [ "$rc:$rc2:$rc3" = "0:1:1" ] && python3 - "$a" "$b" "$c" <<'PY'
-import json, sys
-a, b, c = sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3]); bad = []
-if "--blender checks did not run: BLENDER is" not in a or "within hero" not in a: bad.append(f"no Blender: {a[-300:]}")
-kinds = sorted((f["kind"], f["severity"]) for f in b["findings"] if f["kind"] in ("model3d.zfighting", "model3d.normals", "model3d.hidden", "model3d.blender"))
-if kinds != [("model3d.blender", "info"), ("model3d.hidden", "warn"), ("model3d.normals", "fail"), ("model3d.zfighting", "fail")]: bad.append(f"the stand-in's findings: {kinds}")
-home = next((f["message"] for f in b["findings"] if f["message"].startswith("not checked: home ")), "")
-if "/vh-model3d-" not in home or b["blender"].get("error"): bad.append(f"Blender's environment: {home} {b['blender'].get('error')}")
-w = (c["meshes"][0].get("weights") or [{}])[0]
-sums = [f for f in c["findings"] if "do not sum to 1" in f["message"]]
-if (w.get("verts"), w.get("unweighted"), w.get("not_one")) != (36, 1, 8) or {f["kind"] for f in c["findings"] if f["severity"] == "fail"} != {"model3d.weights"} \
-   or [f["severity"] for f in sums] != ["warn"]: bad.append(f"weights {w} {c['findings']}")
-sys.exit("\n".join(bad) if bad else 0)
-PY
+  if [ "$rc:$rc2:$rc3" = "0:1:1" ] && python3 "$ROOT/tools/ci/py/model3d_checks/model3d_blender.py" "$a" "$b" "$c" </dev/null
   then ok "model3d check --blender: skipped and said without Blender, the rest standing; a stand-in's report becomes findings (z-fighting and inward faces fail, back to back warns) and gets none of our environment; weights read from the file (all 0 fails, a sum not 1 warns)"
   else bad "model3d check --blender ($rc, $rc2, $rc3): $(printf '%s' "$a" | tail -c 300) | $(printf '%s' "$b" | tail -c 300)"; fi
   # macOS: the sandbox Blender runs in, tried by a stand-in from inside it: writing beside itself (outside its scratch
@@ -162,15 +78,7 @@ except OSError: pass' "$t/port" & lp=$!
       *) bad "the --blender sandbox ($rc): $(printf '%s' "$a" | tail -c 400)" ;; esac
   fi
   # three.js as the npm package has it: each file the layer carries, byte for byte as its NOTICE lists it
-  if python3 - <<'PY'
-import hashlib, pathlib, re, sys
-d = pathlib.Path("engines/canvas-film/three")
-rows = re.findall(r"^\| `([^`]+)` \| `[^`]+` \| `([0-9a-f]{64})` \|$", (d / "NOTICE.md").read_text(encoding="utf-8"), re.M)
-have = sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file() and p.parts[len(d.parts)] in ("build", "addons"))
-bad = [f for f, h in rows if hashlib.sha256((d / f).read_bytes()).hexdigest() != h] if rows else ["no rows"]
-bad += [f"{f}: not in NOTICE.md" for f in have if f not in dict(rows)]
-sys.exit(" ".join(bad) if bad else 0)
-PY
+  if python3 "$ROOT/tools/ci/py/model3d_checks/three_notice.py" </dev/null
   then ok "three.js in engines/canvas-film/three: every file in build/ and addons/ is the package's, as NOTICE.md lists it (sha256)"
   else bad "engines/canvas-film/three: files and NOTICE.md's sha256 differ"; fi
   # new --three: the layer and three.js in the project (not without --engine canvas-film); doctor holds three/ to the engine's

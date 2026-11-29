@@ -8,16 +8,7 @@ status_checks() {
   local t p q a b c d e k rc rc2
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
   OVH_PROJECTS="$t" vh new math st >/dev/null 2>&1; p=$(ls -d "$t"/*-st)
-  cat > "$t/st.py" <<'PY'
-import json, subprocess, sys
-vh, p, want = sys.argv[1:4]
-d = json.loads(subprocess.run([*vh.split("|"), "status", p, "--json"], capture_output=True, text=True).stdout)
-got = " ".join(f"{s['id']}:{s['state']}" for s in d["stations"]) + f" | {d['waiting_on']}"
-print(got if got == want else f"{got}  (want {want})")
-for k in sys.argv[4:]:   # extra checks: a python expression over d
-    if not eval(k, {"d": d}):
-        print(f"not: {k}")
-PY
+  cp "$ROOT/tools/ci/py/status_checks/status_stations.py" "$t/st.py"
   st() { python3 "$t/st.py" "$VH_BASH|$ROOT/bin/vh" "$@"; }
   a=$(st "$p" "1:in_progress 3:not_started deliver:not_started | agent" 'd["version"] == 1 and d["project"]["effort"] == "standard" and d["project"]["type"] == "01-math-science-explainer"' \
     'd["review"]["current"] is None and d["renders"] == [] and d["check"] is None and d["open"] == {"review_items": [], "facts_to_verify": []}' \
@@ -29,19 +20,7 @@ PY
   # a page out (the page channel): waiting for the person; a desk submission: waiting for the agent, until handed over and recorded
   mkdir -p "$p/out/review" && cp tools/fixtures/review/zh/out/review/gate-1.json "$p/out/review/" && : > "$p/SCRIPT.md" && vh gate "$p" 1 --page >/dev/null 2>&1
   a=$(st "$p" "1:waiting_person 2:not_started 3:not_started deliver:not_started | person" 'd["stations"][0]["page"] == "out/review/gate-1.html" and d["review"]["current"] == "1"')
-  python3 - "$p" <<'PY'
-import json, sys
-from pathlib import Path
-
-project = Path(sys.argv[1])
-record = project / "out/review/feedback/1-20261128-120000.json"
-record.parent.mkdir()
-record.write_text(json.dumps({"round": "1", "lang": "zh", "submitted_at": "2026-11-28T12:00:00+08:00",
-                              "decisions": {"look": "L2"}, "items": [{"target": "range:3-4.5",
-                              "status": "change", "text": "这里太快", "t": 3, "t1": 4.5}]}))
-with (project / "REVIEW.md").open("a", encoding="utf-8") as f:
-    f.write(f'\n## 审阅台反馈 · 关卡 1 · 2026-11-28\n- 反馈原件：`{record.relative_to(project)}`\n- 原话：“这里太快”\n- 定了：　改了：\n')
-PY
+  python3 "$ROOT/tools/ci/py/status_checks/feedback_record_written.py" "$p" </dev/null
   b=$(st "$p" "1:waiting_agent 2:not_started 3:not_started deliver:not_started | agent" 'd["stations"][0]["feedback"]["pending"] == 1' \
     '"saved submission" in d["next_step"]["do"] and d["next_step"]["commands"] == []' \
     '[(i["target"], i["label"]) for i in d["open"]["review_items"]] == [("range:3-4.5", "片段 0:03.0–0:04.5")]')
@@ -105,18 +84,7 @@ PY
   # before the delivery record (no render in its log) whose gate ③ is waived went out once its LESSONS.md was written, on the
   # day NOTES.md finalised it; with LESSONS.md still the template, or with a render in its log (its own records then say), not
   OVH_PROJECTS="$t" vh new math legacy >/dev/null 2>&1; q=$(ls -d "$t"/*-legacy)
-  python3 - "$q" <<'PY'
-import re, sys
-from pathlib import Path
-q = Path(sys.argv[1])
-r = (q / "REVIEW.md").read_text(encoding="utf-8")
-r = r.replace("## 关卡 ① 立意和大纲\n", "## 关卡 ① 立意和大纲\n- 原话：“用 A”\n- 定了：立意 A\n", 1)
-r += "\n## 授权：之后不再停（2026-10-04）\n- 用户授权跳过（2026-10-04）。原话：“之后你自己做完”\n"
-(q / "REVIEW.md").write_text(r, encoding="utf-8")
-d = (q / "DECISIONS.md").read_text(encoding="utf-8")
-(q / "DECISIONS.md").write_text(re.sub(r"(\| concept 立意 \|[^|\n]*\|)[^|\n]*\|", r"\1 已定（关卡 ①） |", d, count=1), encoding="utf-8")
-(q / "NOTES.md").write_text((q / "NOTES.md").read_text(encoding="utf-8") + "\n[定稿 · out/final.mp4]（2026-10-04）\n- 正式画质渲完，检查通过\n", encoding="utf-8")
-PY
+  python3 "$ROOT/tools/ci/py/status_checks/stop_waiver.py" "$q" </dev/null
   a=$(st "$q" "1:done 2:skipped 3:skipped deliver:in_progress | agent")
   printf '\n## 这一支片子\n- 一个形状贯穿全片时，在两种轮廓之间插值，比叠化更像长出来。\n' >> "$q/LESSONS.md"
   b=$(st "$q" "1:done 2:skipped 3:skipped deliver:done | nobody" 'd["stations"][-1]["delivered"] == {"date": "2026-10-04", "films": ["out/final.mp4"]}' '"LESSONS.md is written" in d["stations"][-1]["note"]' 'd["next_step"]["who"] == "nobody"')
@@ -128,20 +96,7 @@ PY
   # a check record keeps the film's size and mtime_ns, and a film that differs from them in either is not the one checked:
   # a film put back with an old modification time (cp -p, rsync -a, bin/vh versions use) is older than the record all the
   # same, which the time alone calls current. A record without the two (made before) goes by the film's time, as it did
-  cat > "$t/ck.py" <<'PY'
-import json, os, sys, time
-q, what, a, b = sys.argv[1:5]
-film, rec = q + "/out/final.mp4", q + "/out/check/final.check.json"
-if what == "film":   # film <bytes> <modified: seconds from now | rec: the recorded mtime_ns>
-    open(film, "wb").write(a.encode())
-    ns = json.load(open(rec))["mtime_ns"] if b == "rec" else int((time.time() + float(b)) * 1e9)
-    os.utime(film, ns=(ns, ns))
-else:                # record <fields | none> <made: seconds from now>
-    r = {"version": 1, "video": "out/final.mp4", "t": time.time() + float(b), "verdict": "pass", "exit": 0, "counts": {"fail": 0, "warn": 0, "info": 0}, "findings": []}
-    if a == "fields":
-        s = os.stat(film); r.update(size=s.st_size, mtime_ns=s.st_mtime_ns)
-    json.dump(r, open(rec, "w"))
-PY
+  cp "$ROOT/tools/ci/py/status_checks/check_record_times.py" "$t/ck.py"
   OVH_PROJECTS="$t" vh new math ck --effort quick >/dev/null 2>&1; q=$(ls -d "$t"/*-ck); mkdir -p "$q/out/check"
   python3 "$t/ck.py" "$q" film 'film one' -100 && python3 "$t/ck.py" "$q" record fields 5
   a=$(st "$q" "1:skipped 2:skipped 3:skipped deliver:done | nobody" 'd["check"]["stale"] is False')
@@ -162,17 +117,7 @@ PY
   # gate ②: read from the section that names its page (the template's), whatever the dates; a section without the 页面
   # line is read by date, and the note says so (older than the page: not counted)
   OVH_PROJECTS="$t" vh new math s2 >/dev/null 2>&1; q=$(ls -d "$t"/*-s2)
-  python3 - "$q" <<'PY'
-import os, sys, time
-p = sys.argv[1]
-f = p + "/REVIEW.md"; s = open(f, encoding="utf-8").read()
-s = s.replace('- 原话："……"', '- 原话："选 B"', 1).replace("- 定了：{…}　改了：{…}", "- 定了：B　改了：无", 1)
-i = s.index("## 关卡 ② 分镜")
-open(f, "w", encoding="utf-8").write(s[:i] + s[i:].replace("- 原话：\n", '- 原话："分镜可以"\n', 1).replace("- 定了：　改了：", "- 定了：通过　改了：无", 1))
-os.makedirs(p + "/out/review", exist_ok=True)
-for n in ("gate-2.json", "gate-2.html"): open(p + "/out/review/" + n, "w").write("{}")
-os.utime(f, (time.time() - 100,) * 2)   # REVIEW.md older than the page
-PY
+  python3 "$ROOT/tools/ci/py/status_checks/review_two_gates.py" "$q" </dev/null
   a=$(st "$q" "1:done 2:done 3:in_progress deliver:not_started | agent" 'd["stations"][1]["record"]["from"] == "page" and d["stations"][1]["note"] is None')
   python3 -c 'import os, sys, time; f = sys.argv[1] + "/REVIEW.md"; s = open(f, encoding="utf-8").read(); open(f, "w", encoding="utf-8").write(s.replace("- 页面：`out/review/gate-2.html`（{日期}）\n", "", 1)); os.utime(f, (time.time() - 100,) * 2)' "$q"
   b=$(st "$q" "1:done 2:waiting_person 3:not_started deliver:not_started | person" 'd["stations"][1]["record"]["from"] == "stop_older" and "not counted" in d["stations"][1]["note"]')
@@ -217,28 +162,10 @@ sys.exit(0 if d("hook=own, stop=E1, stop=E3") == d("stop=E1,E3") == d("stop = e1
 next_step_checks() {
   local t=$1 p q a b c d e f
   # ns <project> <expression over n, c, r>…: prints what does not hold, and a crash too (these checks pass on empty output)
-  cat > "$t/ns.py" <<'PY'
-import json, subprocess, sys
-vh, p = sys.argv[1:3]
-try:
-    n = json.loads(subprocess.run([*vh.split("|"), "status", p, "--json"], capture_output=True, text=True).stdout)["next_step"]
-    env = {"n": n, "c": " | ".join(n["commands"]), "r": " | ".join(n["read"])}
-    for k in sys.argv[3:]:
-        if not eval(k, env):
-            print(f"not {k}: {json.dumps(n, ensure_ascii=False)[:600]}")
-except Exception as e:
-    print(f"could not check {sys.argv[3:]} on {p}: {type(e).__name__}: {e}")
-PY
+  cp "$ROOT/tools/ci/py/status_checks/next_step_holds.py" "$t/ns.py"
   ns() { python3 "$t/ns.py" "$VH_BASH|$ROOT/bin/vh" "$@"; }
   a=$(ns "$t/no-such" 'True'); case "$a" in *"could not check"*) ok "status next: a check that crashes says so, so it fails" ;; *) bad "status next: a crash in the check passes: '$a'" ;; esac
-  a=$(python3 - <<'PY'
-import sys
-sys.path.insert(0, "tools")
-import know, status
-bad = [t for t in status.READS if (know.show(t)[1] is None if "#" in t else know.show(t)[0] is None)]
-print("; ".join(bad))
-PY
-)
+  a=$(python3 "$ROOT/tools/ci/py/status_checks/next_step_sections.py" </dev/null)
   [ -z "$a" ] && ok "status: every section the next step sends an agent to is there for bin/vh know --show" || bad "status, sections to read that are not there: $a"
   # a new standard project: BRIEF's placeholders counted, the gate ① commands; the skeleton's own count; the page out is the person's
   OVH_PROJECTS="$t" vh new math ns >/dev/null 2>&1; p=$(ls -d "$t"/*-ns); stops_line "$p" "1, 2, 3"
@@ -248,17 +175,7 @@ PY
   b=$(vh status "$p"); c=$(printf '%s\n' "$b" | grep -c '^next: agent — ')
   vh gate "$p" 1 --init >/dev/null 2>&1
   d=$(ns "$p" '"placeholders left" in n["do"]' '"--init" not in c and c.endswith(" 1")')
-  python3 - "$p/out/review/gate-1.json" <<'PY'
-import json, sys
-f = sys.argv[1]
-def fill(x):
-    if isinstance(x, dict): return {k: fill(v) for k, v in x.items()}
-    if isinstance(x, list): return [fill(v) for v in x]
-    return "填好了" if isinstance(x, str) and x.startswith("{") else x
-d = fill(json.load(open(f, encoding="utf-8"))); d.pop("assets", None); d["decisions"][0]["recommend"] = "A"
-for o in d["decisions"][0]["options"]: o.pop("frame", None)   # a card's frame is a path: filled with words, a missing file
-json.dump(d, open(f, "w", encoding="utf-8"), ensure_ascii=False)
-PY
+  python3 "$ROOT/tools/ci/py/status_checks/next_step_gate1.py" "$p/out/review/gate-1.json" </dev/null
   e=$(ns "$p" '"send the page" in n["do"] and "--init" not in c')
   vh gate "$p" 1 --page >/dev/null 2>&1
   f=$(ns "$p" 'n["who"] == "person"' '"stop here" in n["do"]' 'n["commands"] == []')
@@ -266,23 +183,11 @@ PY
   if [ -z "$a$d$e$f" ] && [ "$c" = 1 ]; then ok "status next: gate ① names BRIEF's placeholders, --init and what to read; a skeleton says how many are left; a filled one says send it; a page out is the person's"
   else bad "status next through gate ①: $a | ${c} next line(s) in: $b | $d | $e | $f"; fi
   # gate ① decided: gate ②'s files and commands; gate ② decided: no film, a draft to check, one that failed, one that passed
-  python3 - "$p" <<'PY'
-import sys
-p = sys.argv[1]
-f = p + "/REVIEW.md"; s = open(f, encoding="utf-8").read()
-s = s.replace('- 原话："……"', '- 原话："选 A"', 1).replace("- 定了：{…}　改了：{…}", "- 定了：A　改了：无", 1)
-open(f, "w", encoding="utf-8").write(s)
-PY
+  python3 "$ROOT/tools/ci/py/status_checks/review_gate1_decided.py" "$p" </dev/null
   a=$(ns "$p" 'n["who"] == "agent"' '"STORYBOARD.md (" in n["do"]' '"bin/vh storyboard" in c and "bin/vh rhythm" in c and "2 --init" in c' '"playbook/01-pipeline.md#animatic" in r and "#长片" not in r')
   python3 -c 'import sys; f = sys.argv[1] + "/BRIEF.md"; s = open(f, encoding="utf-8").read(); open(f, "w", encoding="utf-8").write(s.replace("30 fps, exactly {N}s ({frames} frames)", "30 fps, exactly 600s (18000 frames)", 1))' "$p"
   a="$a$(ns "$p" '"playbook/01-pipeline.md#长片" in r and "playbook/09-narrative.md#5." in r')"
-  python3 - "$p" <<'PY'
-import sys
-p = sys.argv[1]
-f = p + "/REVIEW.md"; s = open(f, encoding="utf-8").read()
-i = s.index("## 关卡 ② 分镜")
-open(f, "w", encoding="utf-8").write(s[:i] + s[i:].replace("- 原话：\n", '- 原话："分镜可以"\n', 1).replace("- 定了：　改了：", "- 定了：通过　改了：无", 1))
-PY
+  python3 "$ROOT/tools/ci/py/status_checks/review_gate2_decided.py" "$p" </dev/null
   b=$(ns "$p" '"render a draft" in n["do"]' '"bin/vh frames" not in c and "uv init" in c and "manim -ql -s" in c and "manim -ql scene.py" in c' '"各引擎的取帧命令" in r and "engines/README.md#Manim CE" in r')
   : > "$p/pyproject.toml"; b="$b$(ns "$p" '"uv init" not in c and "manim -ql -s" in c')"
   # the first picture sends an agent to the rest of playbook/02, audio QA when there is sound; a stop with no decision on record to
@@ -290,20 +195,7 @@ PY
   # entry has a #, the others are read whole, and the human line says so
   b="$b$(ns "$p" '"确定性" in r and "静默失败" in r and "色彩标签" in r and "事实核查" in r and "已知的坑" in r' '"音频 QA" not in r')"
   : > "$p/audio/script.txt"; b="$b$(ns "$p" '"音频 QA" in r')"; rm -f "$p/audio/script.txt"
-  a="$a$(python3 - "$p" <<'PY'
-import sys
-from pathlib import Path
-sys.path.insert(0, "tools")
-import status
-p = Path(sys.argv[1]); f = p / "STYLE.md"; was = f.read_text(encoding="utf-8"); n = status.unfilled(p)["STYLE.md"]
-f.write_text(was + "\n```css\n.bar { fill: #e33 }\n.x { color: red }\n```\nInline `{a}` and .y {fill: #111}, {\"a\": 1}, {}, ${HOME}, {none}.\n", encoding="utf-8")
-m = status.unfilled(p)["STYLE.md"]
-f.write_text(was + "\n- {what goes here}\n", encoding="utf-8")
-k = status.unfilled(p)["STYLE.md"]
-f.write_text(was, encoding="utf-8")
-print("" if m == n and k == n + 1 else f"unfilled: {n}, with code and values {m}, with a blank {k}")
-PY
-)"
+  a="$a$(python3 "$ROOT/tools/ci/py/status_checks/style_unfilled.py" "$p" </dev/null)"
   mkdir -p "$p/out/check"; : > "$p/out/draft.mp4"
   c=$(ns "$p" '"check out/draft.mp4" in n["do"]' '"bin/vh check" in c and "bin/vh sheet" in c')
   printf '{"version": 1, "video": "out/draft.mp4", "t": %s, "verdict": "fail", "exit": 1, "counts": {"fail": 1}, "findings": [{"severity": "fail", "message": "the frame size is wrong"}]}\n' "$(($(date +%s) + 5))" > "$p/out/check/draft.check.json"
@@ -395,12 +287,7 @@ PY
   OVH_PROJECTS="$t" vh new math ns2 >/dev/null 2>&1; d=$(ls -d "$t"/*-ns2); dirline "$d" "voice=own, hook=own, packaging=own, rest=delegate"; stops_line "$d" "1, 2, 3"
   a=$(st "$d" "1:in_progress E1:not_started 2:not_started 3:not_started deliver:not_started | agent")
   b=$(ns "$d" 'n["do"].startswith("the Director line keeps voice (at 检查点 E1 脚本), hook (at 关卡 ① 立意和大纲), packaging (at 关卡 ③ 初版)")' '"concept cards that really differ" in n["do"]' 'r.startswith("playbook/01-pipeline.md#导演模式")')
-  python3 - "$d" <<'PY'
-import sys
-p = sys.argv[1]
-f = p + "/REVIEW.md"; s = open(f, encoding="utf-8").read()
-open(f, "w", encoding="utf-8").write(s.replace('- 原话："……"', '- 原话："选 A"', 1).replace("- 定了：{…}　改了：{…}", "- 定了：A　改了：无", 1))
-PY
+  python3 "$ROOT/tools/ci/py/status_checks/review_gate1_director.py" "$d" </dev/null
   c=$(st "$d" "1:done E1:in_progress 2:not_started 3:not_started deliver:not_started | agent")
   e=$(ns "$d" 'n["do"].startswith("the Director line keeps voice (at 检查点 E1 脚本), packaging (at 关卡 ③ 初版)")' '"prepare 检查点 E1 脚本 for voice" in n["do"]' '"E1 --init" in c' '"#导演模式" in r')
   python3 -c 'import sys; f = sys.argv[1] + "/DECISIONS.md"; s = open(f, encoding="utf-8").read(); open(f, "w", encoding="utf-8").write(s.replace("| voice 配音 | | |", "| voice 配音 | own | 已定：Charon |", 1))' "$d"

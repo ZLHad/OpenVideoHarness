@@ -12,68 +12,14 @@ digest_checks() {   # bin/vh ref digest and look (tools/scout/digest.py) on a ma
   if ! command -v ffmpeg >/dev/null 2>&1; then skip "ref digest and look" "no ffmpeg"; rm -rf "$t"; return; fi
   OVH_PROJECTS="$t" vh new short digest >/dev/null 2>&1; p=$(ls -d "$t"/*-digest); tr="$p/research/digest/talk/transcript.md"
   ffmpeg -v error -f lavfi -i "testsrc2=s=320x180:r=10:d=150" -f lavfi -i "sine=f=440:d=150" -c:v libx264 -preset ultrafast -g 10 -c:a aac -shortest "$p/talk.mp4"
-  python3 - "$p/talk.srt" "$t/rolling.vtt" <<'PY'
-import sys
-ts = lambda t, sep: f"{int(t // 3600):02d}:{int(t // 60 % 60):02d}:{int(t % 60):02d}{sep}{int(round(t % 1 * 1000)):03d}"
-said = ["我们先从一个问题开始。", "为什么天空是蓝的？", "光在大气里会散射。", "短波长的蓝光散得更多。", "所以白天看上去是蓝色。", "傍晚光走的路更长。"]
-open(sys.argv[1], "w", encoding="utf-8").write("\n".join(f"{i + 1}\n{ts(i * 5 + 0.5, ',')} --> {ts(i * 5 + 3.7, ',')}\n{said[i % 6]}\n" for i in range(30)))
-# a rolling automatic caption as YouTube writes one: each cue repeats the line before it, with word timings in tags
-cues, prev = ["WEBVTT", "Kind: captions", "Language: en", ""], " "
-for i in range(30):
-    new = f"line {i} of the talk"
-    tagged = new.replace(" ", f"<{ts(i * 5 + 1, '.')}><c> ", 1) + "</c>"
-    cues += [f"{ts(i * 5, '.')} --> {ts(i * 5 + 4.99, '.')} align:start position:0%", prev, tagged, "",
-             f"{ts(i * 5 + 4.99, '.')} --> {ts(i * 5 + 5, '.')} align:start position:0%", new, " ", ""]
-    prev = new
-open(sys.argv[2], "w", encoding="utf-8").write("\n".join(cues))
-PY
+  python3 "$ROOT/tools/ci/py/digest_checks/subtitle_fixtures.py" "$p/talk.srt" "$t/rolling.vtt" </dev/null
   # 1 · the subtitles beside the file, three chunks of 60 s; then lines of the agent's own, a run again from the cache
   a=$(vh ref digest "$p" talk.mp4 --chunk 60 2>&1); rc=$?
-  python3 - "$tr" <<'PY'
-import sys
-f = sys.argv[1]; s = open(f, encoding="utf-8").read()
-s = s.replace("## 2 · 01:00–02:00\n\n", "## 2 · 01:00–02:00\n\n- [01:20] **画面** 彩条测试图，右下角一个计时器\n  右上角的字跟着动\n- [00:50](x) **屏幕字** 「TEST」\n- [01:05] **口播** 一行冒充工具的口播，下一次运行就不在了\n", 1)
-s = s.replace("\n\n## 3 · ", "\n本段要点：散射让天空变蓝（没有标签的一行）\n\n## 3 · ", 1)
-s = s.replace("\n\n## 1 · ", "\n\n一句话：这支讲天空为什么是蓝的\n- 注意：我自己记的一条\n# 我的笔记标题\n\n## 1 · ", 1)
-s = s.replace("\n\n## 2 · ", "\n## 我的小结：开场\n\n## 2 · ", 1)
-open(f, "w", encoding="utf-8").write(s)
-PY
+  python3 "$ROOT/tools/ci/py/digest_checks/digest_own_lines.py" "$tr" </dev/null
   b=$(vh ref digest "$p" talk --chunk 60 2>&1); rc2=$?
   c=$(vh ref look "$p" talk 1:10-1:30,140-150 2>&1); rc3=$?
   d=$(vh ref look "$p" nosuch 0-10 2>&1; vh ref look "$p" talk 200-210 2>&1; vh ref list "$p" 2>&1); rc4=$?
-  if [ "$rc:$rc2:$rc3" = 0:0:0 ] && python3 - "$p" <<'PY'
-import json, re, sys
-from pathlib import Path
-p = Path(sys.argv[1]); d = p / "research/digest/talk"
-plan, said = json.loads((d / "plan.json").read_text(encoding="utf-8")), json.loads((d / "said.json").read_text(encoding="utf-8"))
-tr = (d / "transcript.md").read_text(encoding="utf-8")
-refs = json.loads((p / "research/refs.json").read_text(encoding="utf-8"))
-ok = [r["id"] for r in refs["assets"]] == ["talk"] and plan["chunks"] == [[0.0, 60], [60, 120], [120, 150.0]]
-ok = ok and len(said["cues"]) == 30 and said["cues"][0] == {"start": 0.5, "end": 3.7, "text": "我们先从一个问题开始。"}
-ok = ok and sorted(x.name for x in (d / "chunks").iterdir()) == ["001.json", "002.json", "003.json"]
-heads = re.findall(r"(?m)^## .*$", tr)
-ok = ok and heads == ["## 1 · 00:00–01:00", "## 我的小结：开场", "## 2 · 01:00–02:00", "## 3 · 02:00–02:30"]   # a heading of one's own kept
-ok = ok and "- [00:00](../../../talk.mp4#t=0) **口播** 我们先从一个问题开始。为什么天空是蓝的？光在大气里会散射。" in tr   # CJK joined with no space
-ok = ok and tr.count("冒充") == 1 and tr.count("**画面** 彩条") == 1 and "  右上角的字跟着动" in tr   # a said line by hand kept
-for mine in ("一句话：这支讲", "- 注意：我自己记的一条", "# 我的笔记标题"):   # head lines, the tool's prefixes or not
-    ok = ok and tr.count(mine) == 1 and tr.index(mine) < tr.index("## 1 ·")
-ok = ok and bool(plan["written"]) and bool(plan["head"]) and "- 注意：我自己记的一条" not in plan["head"]
-ok = ok and tr.count("本段要点：散射") == 1 and tr.index("[01:45]") < tr.index("本段要点：散射") < tr.index("## 3 ·")   # after the line it followed
-ok = ok and tr.count("一句话：这支讲") == 1 and tr.index("一句话：这支讲") < tr.index("## 1 ·")   # the head keeps it
-sec2 = tr.split("## 2 ·")[1].split("## 3 ·")[0]; sec1 = tr.split("## 2 ·")[0]
-ok = ok and "**屏幕字** 「TEST」" in sec1 and "彩条测试图" in sec2
-lines = sec2.splitlines()
-at = lambda s: next(i for i, l in enumerate(lines) if s in l)
-ok = ok and at("[01:00]") < at("**看帧**") < at("[01:15]") < at("**画面**") < at("[01:30]")   # sorted by time
-ok = ok and "[01:10–01:30](../../../talk.mp4#t=70) **看帧** 25 帧，每 0.8 s · [联系表](look/00070-00090/sheet.jpg)" in tr
-lk = d / "look/00070-00090"
-frames = sorted(x.name for x in lk.glob("t*.jpg"))
-ok = ok and len(frames) == 25 and frames[0] == "t00070.40.jpg" and (lk / "sheet.jpg").stat().st_size > 0
-ok = ok and json.loads((lk / "captions.json").read_text(encoding="utf-8"))["t00070.40.jpg"] == "01:10.4"
-ok = ok and len(list((d / "look/00140-00150").glob("t*.jpg"))) == 20
-ok = ok and [x["dir"] for x in plan["looks"]] == ["look/00070-00090", "look/00140-00150"]
-sys.exit(0 if ok else 1)
-PY
+  if [ "$rc:$rc2:$rc3" = 0:0:0 ] && python3 "$ROOT/tools/ci/py/digest_checks/digest_and_look.py" "$p" </dev/null
   then case "$a|$b|$d" in *"✓ talk · video"*"3 chunks (3 made, 0 from the cache)"*"文件旁边的字幕（talk.srt）"*"|"*"3 chunks (0 made, 3 from the cache)"*"6 of yours kept"*"1 line tagged 口播 or 看帧 the tool did not write"*"|"*"no transcript for nosuch"*"past the video's end (02:30)"*"transcript: research/digest/talk/transcript.md"*)
       ok "ref digest and look: subtitles beside a file read into three 60 s chunks, the said lines timed and linked; the agent's own lines (with an indented line) kept and sorted by time across runs, a said line added by hand kept and said; an untagged line kept after the line it followed, a heading of its own kept, head lines kept even with the tool's prefixes; frames of two spans named by source second, a sheet, a 看帧 line; look without a transcript or past the end refused" ;;
     *) bad "ref digest and look, their lines: $(printf '%s' "$a$b$d" | tail -c 700)" ;; esac
@@ -85,18 +31,7 @@ PY
   then ok "ref digest: subtitles changed on disk make every chunk again (the cache is under their sha256), the agent's lines kept"
   else bad "ref digest after the subtitles changed (exit $rc): $(printf '%s' "$a" | tail -c 400)"; fi
   # 2 · a stand-in transcriber: chunk 2 fails once; the next run redoes it alone; --redo 1 redoes chunk 1; repeated lines said
-  cat > "$t/asr.py" <<'PY'
-import json, os, sys
-from pathlib import Path
-wav = Path(sys.argv[1]); log = Path(os.environ["FAKE_ASR_LOG"])
-with log.open("a") as f:
-    f.write(wav.name + "\n")
-if wav.name == "002.wav" and os.environ.get("FAKE_KILL"):   # the run killed while it transcribes chunk 2
-    os.kill(os.getppid(), 9)
-if wav.name == "002.wav" and not log.with_suffix(".failed").exists():
-    log.with_suffix(".failed").write_text("x"); print("the model ran out of memory", file=sys.stderr); sys.exit(3)
-print(json.dumps({"segments": [{"start": 1.0, "end": 4.0, "text": f"chunk {wav.stem} begins."}] + [{"start": 20.0 + k, "end": 20.9 + k, "text": "Thank you."} for k in range(3)]}))
-PY
+  cp "$ROOT/tools/ci/py/digest_checks/asr_standin.py" "$t/asr.py"
   a=$(OVH_DIGEST_ASR="python3 $t/asr.py" FAKE_ASR_LOG="$t/asr.log" vh ref digest "$p" talk --chunk 60 --from asr --labels en 2>&1); rc=$?
   b=$(grep -c . "$t/asr.log"; grep -F -- "**said** (not read" "$tr"; ls "$p/research/digest/talk/chunks"); rc2=$?
   c=$(OVH_DIGEST_ASR="python3 $t/asr.py" FAKE_ASR_LOG="$t/asr.log" vh ref digest "$p" talk --chunk 60 --from asr 2>&1); rc3=$?
@@ -142,30 +77,7 @@ PY
   # 4 · a URL (a YouTube video recorded from fixtures) through a stand-in yt-dlp: the automatic captions in the spoken
   # language, the rolling lines read once; a translation refused; a span downloaded alone, its frame the original's
   cp "$t/rolling.vtt" "$t/track.vtt"
-  cat > "$t/ytdlp.py" <<'PY'
-import json, os, re, shutil, subprocess, sys
-a = sys.argv[1:]; t = os.environ["FAKE_DIR"]
-out = a[a.index("-o") + 1] if "-o" in a else None
-open(f"{t}/ytdlp.log", "a").write(" ".join(a) + "\n")
-if "--no-cookies" not in a or "--no-cookies-from-browser" not in a or a[-2] != "--":
-    sys.exit("ERROR: called without --no-cookies --no-cookies-from-browser, or the URL not after --")
-if "-J" in a:
-    print(json.dumps({"id": "AAAAAAAAAA1", "title": "The Doppler effect, slowed down", "duration": 150, "language": "en", "subtitles": {"danmaku": [{"ext": "xml"}]},
-                      "automatic_captions": {"en-orig": [{"ext": "vtt"}], "en": [{"ext": "vtt"}], "zh-Hans": [{"ext": "vtt"}]}}))
-elif "--skip-download" in a:
-    lang = a[a.index("--sub-langs") + 1]
-    shutil.copy(f"{t}/track.vtt", out.replace("%(ext)s", f"{lang}.vtt"))
-elif "--download-sections" in a:
-    x, y = re.fullmatch(r"\*([\d.]+)-([\d.]+)", a[a.index("--download-sections") + 1]).groups()
-    open(f"{t}/sections.log", "a").write(f"{x}-{y}\n")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", x, "-to", y, "-i", f"{t}/talk.mp4", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-an", out.replace("%(ext)s", "mp4")], check=True)
-elif "-f" in a and "/audio." in out:
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{t}/talk.mp4", "-vn", "-c:a", "copy", out.replace("%(ext)s", "m4a")], check=True)
-elif "-f" in a and "/video." in out:
-    shutil.copy(f"{t}/talk.mp4", out.replace("%(ext)s", "mp4"))
-else:
-    sys.exit("the stand-in yt-dlp got: " + " ".join(a))
-PY
+  cp "$ROOT/tools/ci/py/digest_checks/ytdlp_standin.py" "$t/ytdlp.py"
   cp "$p/talk.mp4" "$t/talk.mp4"
   vh ref add "$p" "https://www.youtube.com/watch?v=AAAAAAAAAA1" --offline "$F" >/dev/null 2>&1
   a=$(OVH_YTDLP="python3 $t/ytdlp.py" FAKE_DIR="$t" vh ref digest "$p" yt-AAAAAAAAAA1 --chunk 60 --from subs 2>&1); rc=$?
@@ -178,18 +90,7 @@ PY
     e=$(ffmpeg -i "$p/research/digest/yt-AAAAAAAAAA1/look/00075-00080/t00077.50.jpg" -i "$t/direct.jpg" -lavfi psnr -f null - 2>&1 | sed -n 's/.*average:\([0-9.inf]*\).*/\1/p')
   fi
   case "$rc:$rc2:$rc3:$rc4|$a|$b|$c" in "0:1:0:0|"*"平台的自动字幕（en-orig，yt-dlp）"*"这份字幕是机器转写的"*"|"*"machine translation of the en speech"*"|"*"5 frames every 1 s"*"(0 made, 3 from the cache)"*)
-      if python3 - "$p/research/digest/yt-AAAAAAAAAA1" "${e:-0}" <<'PY'
-import json, sys
-from pathlib import Path
-d = Path(sys.argv[1]); said = json.loads((d / "said.json").read_text(encoding="utf-8"))["cues"]
-tr = (d / "transcript.md").read_text(encoding="utf-8")
-ok = [c["text"] for c in said] == [f"line {i} of the talk" for i in range(30)]
-ok = ok and "- [00:00](https://www.youtube.com/watch?v=AAAAAAAAAA1&t=0s) **口播** line 0 of the talk line 1 of the talk" in tr
-ok = ok and "](https://www.youtube.com/watch?v=AAAAAAAAAA1&t=75s) **看帧** 5 帧" in tr
-psnr = sys.argv[2]
-ok = ok and (psnr == "inf" or float(psnr) > 30)
-sys.exit(0 if ok else 1)
-PY
+      if python3 "$ROOT/tools/ci/py/digest_checks/digest_url_captions.py" "$p/research/digest/yt-AAAAAAAAAA1" "${e:-0}" </dev/null
       then ok "ref digest on a URL: the automatic captions in the spoken language, each rolling line once, linked to YouTube's ?t=; the zh auto captions refused as a translation; look fetched the span alone and its frame matches the original at that second (PSNR ${e:-?}); a run again calls no yt-dlp"
         a=$(OVH_YTDLP="python3 $t/ytdlp.py" FAKE_DIR="$t" vh ref look "$p" yt-AAAAAAAAAA1 75.5-80 --every 9 2>&1); rc=$?
         b=$(set -- "$p"/research/digest/yt-AAAAAAAAAA1/look/00075-00080/t*.jpg; echo $#); c=$(tr '\n' ' ' < "$t/sections.log")

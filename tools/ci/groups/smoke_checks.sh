@@ -17,17 +17,7 @@ smoke_checks() {
   # is tried, on a copy of bin/vh whose ROOT has only tools/ and with uv and npm stubbed out: if the check ever broke, setup
   # would stop at its first cd and nothing would be downloaded
   local cmds n
-  cmds=$(python3 - <<'PY'
-import re, sys
-src = open("bin/vh", encoding="utf-8").read()
-block = src[src.index('case "${1:-help}" in'):]
-block = block[:block.index("\nesac")]
-cmds = {c for pat in re.findall(r"(?:^|;;)\s*([a-z0-9|-]+)\)", block, re.M) for c in pat.split("|") if c and not c.startswith("-")} - {"help"}
-own = set(re.search(r'case "\$1" in ([a-z0-9|-]+)\) ;;   # these print their own', src).group(1).split("|"))
-if own - cmds: sys.exit(f"own-help list names commands bin/vh does not dispatch: {sorted(own - cmds)}")
-print(" ".join(sorted(cmds - own)))
-PY
-) || bad "bin/vh's own-help list"
+  cmds=$(python3 "$ROOT/tools/ci/py/smoke_checks/dispatched_commands.py" </dev/null) || bad "bin/vh's own-help list"
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); mkdir "$t/bin" "$t/stub"; cp bin/vh "$t/bin/vh"; ln -s "$ROOT/tools" "$t/tools"
   printf '#!/bin/sh\nexit 1\n' > "$t/stub/uv"; cp "$t/stub/uv" "$t/stub/npm"; chmod +x "$t/stub/uv" "$t/stub/npm"
   rc=0; for a in $cmds "style check"; do
@@ -46,57 +36,7 @@ PY
   # with the nearest names. sync-agents, on a copy, writes CLAUDE.md's 命令行 line from the table, then AGENTS.md;
   # --check says what is out of date and writes nothing (1), 0 once it is written; an option it does not know is 2
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); mkdir "$t/bin"; cp bin/vh "$t/bin/vh"; ln -s "$ROOT/tools" "$t/tools"
-  if python3 - "$VH_BASH" "$t" <<'PY'
-import json, os, re, subprocess, sys
-sh, t = sys.argv[1:3]
-vh = lambda *a, bin="bin/vh": subprocess.run([sh, bin, *a], capture_output=True, text=True)
-names = [c["name"] for c in json.load(open("tools/commands.json", encoding="utf-8"))["commands"]]
-bad = []
-h = vh("-h")
-miss = [n for n in names if not re.search(rf"^  {re.escape(n)}( |$)", h.stdout, re.M)]
-if h.returncode or miss:
-    bad.append(f"bin/vh -h (exit {h.returncode}) has no usage for {miss}")
-listed = re.findall(r"^  ([a-z][a-z0-9-]*) ", vh("commands").stdout, re.M)
-if sorted(listed) != sorted(names):
-    bad.append(f"bin/vh commands lists {len(listed)} of the {len(names)} commands, or one twice")
-j = json.loads(vh("commands", "--json").stdout)
-if j.get("version") != 1 or [c["name"] for c in j["commands"]] != listed:
-    bad.append("bin/vh commands --json is not the list's commands in its order")
-keys = {"name", "summary", "when", "stages", "reads", "writes", "usage"}
-if any(not keys <= set(c) for c in j["commands"]) or any(set(s) - {"id", "name", "note"} for s in j["stages"]):
-    bad.append("bin/vh commands --json lacks a field or has an unknown one")
-a, b = vh("commands", "--stage", "4", "--json").stdout, vh("commands", "--stage=时间", "--json").stdout
-if a != b or json.loads(a).get("stage") != "4":
-    bad.append("bin/vh commands: --stage 4 and --stage=时间 differ")
-s3 = [c["name"] for c in json.loads(vh("commands", "--stage", "3", "--json").stdout)["commands"]]
-if s3[:3] != ["recipes", "storyboard", "rhythm"] or "gate" not in s3:
-    bad.append(f"bin/vh commands --stage 3: {s3}")
-for args in (["--stage", "nope"], ["--stage"], ["--stage", "e"], ["--bogus"]):   # "e": Brief and Review, two stages
-    r = vh("commands", *args)
-    if r.returncode != 2 or r.stdout or not r.stderr:
-        bad.append(f"bin/vh commands {' '.join(args)}: exit {r.returncode}, stdout {r.stdout[:40]!r}")
-r = vh("comands")
-if r.returncode != 2 or r.stdout or "did you mean commands" not in r.stderr:
-    bad.append(f"bin/vh comands: exit {r.returncode}, {r.stderr[:80]!r}")
-c = open("CLAUDE.md", encoding="utf-8").read()
-open(f"{t}/CLAUDE.md", "w", encoding="utf-8").write(re.sub(r"命令行：.*", "命令行：doctor · setup", c, count=1))
-want = subprocess.run([sys.executable, "tools/commands.py", "claude-line"], capture_output=True, text=True).stdout.strip()
-stale = open(f"{t}/CLAUDE.md", encoding="utf-8").read()
-k1 = vh("sync-agents", "--check", bin=f"{t}/bin/vh")   # out of date, said, nothing written
-if k1.returncode != 1 or "CLAUDE.md's 命令行 line" not in k1.stdout or "AGENTS.md" not in k1.stdout \
-        or open(f"{t}/CLAUDE.md", encoding="utf-8").read() != stale or os.path.exists(f"{t}/AGENTS.md"):
-    bad.append(f"sync-agents --check on what is out of date (exit {k1.returncode}): {k1.stdout[-160:]!r}, or it wrote")
-r = vh("sync-agents", bin=f"{t}/bin/vh")
-got = open(f"{t}/CLAUDE.md", encoding="utf-8").read()
-agents = open(f"{t}/AGENTS.md", encoding="utf-8").read() if r.returncode == 0 else "\n\n\n"
-if r.returncode or got != c.replace(re.search(r"命令行：.*", c).group(0), "命令行：" + want) or agents.split("\n", 3)[3] != got:
-    bad.append(f"sync-agents (exit {r.returncode}) did not write the 命令行 line from the table, or AGENTS.md from CLAUDE.md")
-k2, k3 = vh("sync-agents", "--check", bin=f"{t}/bin/vh"), vh("sync-agents", "--bogus", bin=f"{t}/bin/vh")
-if k2.returncode != 0 or k3.returncode != 2:
-    bad.append(f"sync-agents --check once written: exit {k2.returncode} (0); an unknown option: exit {k3.returncode} (2)")
-print("\n".join(bad))
-sys.exit(1 if bad else 0)
-PY
+  if python3 "$ROOT/tools/ci/py/smoke_checks/help_and_commands.py" "$VH_BASH" "$t" </dev/null
   then ok "bin/vh -h has a usage for each command of tools/commands.json, bin/vh commands lists each once (--stage by id or name, --json in the same order); a bad stage or option is 2 on stderr, a mistyped command 2 with the nearest name; sync-agents writes CLAUDE.md's 命令行 line from the table, --check says what is out of date and writes nothing"
   else bad "the help and bin/vh commands from tools/commands.json"; fi
   rm -rf "$t"
@@ -111,139 +51,7 @@ PY
   # bin/vh doctor still says node, ffmpeg, uv, git and Chrome and exits 0. Usage errors exit 2 before any probe;
   # bin/vh doctor --json on this machine lists every module
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
-  if python3 - "$VH_BASH" "$t" <<'PY'
-import json, os, shutil, subprocess, sys
-sh, t = sys.argv[1:3]
-stub, rec = os.path.join(t, "stub"), os.path.join(t, "rec")
-os.makedirs(stub); os.makedirs(rec)
-for name, body in (("node", "echo v18.19.0"), ("ffmpeg", "echo 'ffmpeg version 7.1 Copyright (c) the FFmpeg developers'"),
-                   ("yt-dlp", "echo 2020.01.01"), ("uv", 'case "$1" in run) exit 1 ;; esac; echo "uv 0.9.0"')):
-    with open(os.path.join(stub, name), "w") as f:
-        f.write("#!/bin/sh\n" + body + "\n")
-    os.chmod(os.path.join(stub, name), 0o755)
-keys = {"GEMINI_API_KEY": "ciK7Hq2Zt9Lm4Wp8Rs3Vb6Xy0Jg", "MINIMAX_API_KEY": "ciQ1Wz5Nx8Pc3Kd7Lf2Hm6Gy4Tq",
-        "DASHSCOPE_API_KEY": "ciT4Yb9Rg2Vs6Jn1Uk5Ep8Dw3Zc"}
-env = {"PATH": stub, "HOME": t, "HF_HOME": os.path.join(t, "hf"), **keys}
-doc = lambda *a: subprocess.run([sys.executable, "tools/doctor.py", *a], capture_output=True, text=True, encoding="utf-8", env=env)
-bad, outs = [], []
-j = doc("--json"); outs += [j.stdout, j.stderr]
-d = json.loads(j.stdout)
-m = {x["name"]: x for x in d["modules"]}
-if list(m) != [x["name"] for x in json.load(open("tools/modules.json", encoding="utf-8"))["modules"]]:
-    bad.append("doctor --json does not list the table's modules in its order")
-want = {"node": "outdated", "ffmpeg": "incomplete", "yt-dlp": "outdated", "python-packages": "missing", "gemini": "ok",
-        "minimax": "ok", "elevenlabs": "no_key", "chrome": "missing"}
-got = {k: m[k]["state"] for k in want}
-if got != want:
-    bad.append(f"doctor's states: {got}")
-if "22 or newer" not in m["node"]["note"] or "libx264" not in m["ffmpeg"]["note"] or "ffprobe" not in m["ffmpeg"]["note"] \
-        or "days old" not in m["yt-dlp"]["note"] or m["yt-dlp"]["status"] != "used":
-    bad.append(f"doctor's notes: {m['node']['note']!r}, {m['ffmpeg']['note']!r}, {m['yt-dlp']['note']!r}")
-if m["gemini"]["keys"] != {"GEMINI_API_KEY": True} or m["elevenlabs"]["keys"] != {"ELEVENLABS_API_KEY": False} \
-        or m["minimax"]["keys"] != {"MINIMAX_TOKEN_PLAN_KEY": False, "MINIMAX_API_KEY": True}:
-    bad.append("doctor's keys are not set / not set as given")
-if next(c for c in d["checks"] if c["name"] == "browser")["state"] != "missing" or any(x["probe"] for x in d["modules"]):
-    bad.append("no browser was found, and nothing is probed without --probe")
-txt = doc(); outs += [txt.stdout, txt.stderr]
-if txt.returncode or "\033[31m✗\033[0m node  18.19.0" not in txt.stdout:
-    bad.append(f"doctor's text: exit {txt.returncode}, no ✗ for the old node")
-bodies = {"gemini.json": {"models": [{"name": "models/" + n} for n in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.5-transcribe",
-                                                                       "gemini-nano-banana-2.1", "gemini-3-pro-image", "lyria-3.5")]},
-          "minimax.json": {"base_resp": {"status_code": 1004, "status_msg": "login fail"}},
-          "dashscope.json": {"error": {"message": "Incorrect API key provided: " + keys["DASHSCOPE_API_KEY"][:9] + "**********"
-                                       + keys["DASHSCOPE_API_KEY"][-6:], "code": "invalid_api_key"}}}
-for n, b in bodies.items():
-    json.dump(b, open(os.path.join(rec, n), "w"))
-json.dump({"v": 1, "responses": [
-    {"url": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", "status": 200, "headers": {}, "body": "gemini.json"},
-    {"url": "https://api.minimax.io/v1/get_voice", "status": 200, "headers": {}, "body": "minimax.json"},
-    {"url": "https://dashscope.aliyuncs.com/compatible-mode/v1/models", "status": 401, "headers": {}, "body": "dashscope.json"}]},
-    open(os.path.join(rec, "responses.json"), "w"))
-p = doc("--json", "--probe", "--offline", rec); outs += [p.stdout, p.stderr]
-pr = {x["name"]: x["probe"] for x in json.loads(p.stdout)["modules"] if x["probe"]}
-if pr.get("gemini", {}).get("state") != "ok" or "6 models" not in pr["gemini"]["note"] \
-        or pr.get("minimax", {}).get("state") != "failed" or "1004" not in pr["minimax"]["note"] or "MINIMAX_BASE_URL" not in pr["minimax"]["note"] \
-        or pr.get("dashscope", {}).get("state") != "failed" or "HTTP 401 with DASHSCOPE_API_KEY (invalid_api_key)" != pr["dashscope"]["note"] \
-        or pr.get("elevenlabs", {}).get("state") != "skipped":
-    bad.append(f"doctor --probe from recordings: {pr}")
-pt = doc("--probe", "--offline", rec); outs += [pt.stdout, pt.stderr]
-import http.server, threading
-sys.path.insert(0, "tools/assets")
-from fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
-heard = []
-class Next(http.server.BaseHTTPRequestHandler):
-    def do_POST(self):
-        heard.append(dict(self.headers)); self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
-    do_GET = do_POST
-    def log_message(self, *a):
-        pass
-class First(http.server.BaseHTTPRequestHandler):
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        self.send_response(302); self.send_header("Location", f"http://127.0.0.1:{nxt.server_address[1]}/v1/get_voice"); self.end_headers()
-    do_GET = do_POST
-    def log_message(self, *a):
-        pass
-nxt, first = LocalServer(("127.0.0.1", 0), Next), LocalServer(("127.0.0.1", 0), First)
-for srv in (nxt, first):
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-live = subprocess.run([sys.executable, "tools/doctor.py", "--json", "--probe", "--only", "minimax,dashscope"], capture_output=True, text=True, encoding="utf-8",
-                      env={"PATH": stub, "HOME": t, "OVH_KEYSTORE": "none", "HF_HOME": os.path.join(t, "hf"), "MINIMAX_API_KEY": keys["MINIMAX_API_KEY"],
-                           "MINIMAX_BASE_URL": f"http://127.0.0.1:{first.server_address[1]}", "DASHSCOPE_API_KEY": keys["DASHSCOPE_API_KEY"],
-                           "DASHSCOPE_BASE_URL": "http://example.invalid/api/v1"})
-outs += [live.stdout, live.stderr]
-for srv in (nxt, first):
-    srv.shutdown()
-lp = {x["name"]: x["probe"] for x in json.loads(live.stdout)["modules"] if x["probe"]}
-if lp["minimax"]["state"] != "failed" or f"127.0.0.1:{nxt.server_address[1]}" not in lp["minimax"]["note"] or "not followed" not in lp["minimax"]["note"] or heard:
-    bad.append(f"a redirect: {lp['minimax']}, the next host heard {len(heard)} request(s)")
-if lp["dashscope"]["state"] != "failed" or "not an https address" not in lp["dashscope"]["note"]:
-    bad.append(f"an http base address: {lp['dashscope']}")
-if any(v[i:i + 6] in o for v in keys.values() for i in range(len(v) - 5) for o in outs):
-    bad.append("six or more of a key's characters are in doctor's output")
-sys.path.insert(0, "tools")
-import datetime, doctor
-table = json.load(open("tools/modules.json", encoding="utf-8"))
-mod = {x["name"]: x for x in table["modules"]}
-doctor.this_platform = lambda: "linux-x86_64"
-q = doctor.check_module(mod["qwen3-tts"], {}, datetime.date.today())
-if q["state"] != "unsupported" or "edge, gemini, minimax, dashscope or elevenlabs" not in q["note"]:
-    bad.append(f"qwen3-tts off Apple Silicon: {q}")
-fake = [{"name": "a"}, {"name": "b", "needs": {"programs": ["a"]}}, {"name": "c", "needs": {"programs": ["b"]}}]
-res = doctor.apply_needs(fake, [{"state": "outdated", "note": ""}, {"state": "ok", "note": ""}, {"state": "ok", "note": "x"}])
-if [r["state"] for r in res] != ["outdated", "incomplete", "incomplete"] or res[1]["note"] != "needs a (outdated)" or res[2]["note"] != "x · needs b (incomplete)":
-    bad.append(f"needs.programs: {res}")
-mod["hyperframes"]["needs"]["programs"].append("no-such-module")
-if not any("no-such-module" in b for b in doctor.problems(table)):
-    bad.append("the table's rules take a needs.programs that names no module")
-bare = os.path.join(t, "bare")
-os.makedirs(bare)
-for d in ("/bin", "/usr/bin"):
-    for n in sorted(os.listdir(d)):
-        if not n.startswith("python") and not os.path.lexists(os.path.join(bare, n)):
-            os.symlink(os.path.join(d, n), os.path.join(bare, n))
-shell = shutil.which(sh) if os.sep not in sh else sh
-for args in ([], ["--json"]):
-    r = subprocess.run([shell, "bin/vh", "doctor", *args], capture_output=True, text=True, encoding="utf-8", env={"PATH": stub + os.pathsep + bare, "HOME": t, "OVH_KEYSTORE": "none"})
-    ok_ = r.returncode == 0 and (json.loads(r.stdout)["modules"][1] == {"name": "node", "state": "outdated", "note": "v18.19.0 (22 or newer needed)"} if args
-                                 else all(w in r.stdout for w in ("python3  not found", "node  v18.19.0 (22 or newer needed)", "ffmpeg", "uv  uv 0.9.0", "git", "chrome", "needs python3")))
-    if not ok_:
-        bad.append(f"doctor {' '.join(args)} without python3: exit {r.returncode}, {r.stdout[:300]!r} {r.stderr[-200:]!r}")
-for args, via in ((["--bogus"], "bin/vh"), (["--offline", rec], "bin/vh"), (["--probe", "--offline", os.path.join(t, "none")], "doctor.py")):
-    r = subprocess.run([sh, "bin/vh", "doctor", *args] if via == "bin/vh" else [sys.executable, "tools/doctor.py", *args],
-                       capture_output=True, text=True, encoding="utf-8")
-    if r.returncode != 2 or r.stdout or not r.stderr:
-        bad.append(f"doctor {' '.join(args)}: exit {r.returncode}")
-r = subprocess.run([sh, "bin/vh", "doctor", "--json"], capture_output=True, text=True, encoding="utf-8")
-try:
-    here = [x["name"] for x in json.loads(r.stdout)["modules"]]
-except ValueError:
-    here = None
-if r.returncode or here != list(m):
-    bad.append(f"bin/vh doctor --json on this machine: exit {r.returncode}, {r.stderr[-200:]!r}")
-print("\n".join(bad))
-sys.exit(1 if bad else 0)
-PY
+  if python3 "$ROOT/tools/ci/py/smoke_checks/doctor_modules.py" "$VH_BASH" "$t" </dev/null
   then ok "doctor from tools/modules.json: an old node, an ffmpeg without libx264, an aged yt-dlp and keys set or not are said, no six of a key's characters ever; --probe: a key taken, MiniMax's refusal, a 401 echoing a masked key (status and code only), no key skipped, a redirect not followed, an http base elsewhere not called; the platform's alternative; needs.programs; no python3 still reports and exits 0; usage errors 2 before any probe; bin/vh doctor --json here lists every module"
   else bad "bin/vh doctor and tools/modules.json"; fi
   rm -rf "$t"
@@ -257,117 +65,7 @@ PY
   # another clone's; a stub this clone wrote for a skill it no longer has is said, and install-skill removes it (alone in
   # its folder, naming this clone; nothing else); a cache folder that cannot be written is named with the variable that moves it
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
-  if python3 - "$t" "$VH_BASH" <<'PY'
-import json, os, re, shutil, subprocess, sys
-t, sh = sys.argv[1], sys.argv[2]
-home = os.path.join(t, "home"); os.makedirs(home)
-env = dict(os.environ, HOME=home)
-for k in ("UV_CACHE_DIR", "NPM_CONFIG_CACHE", "npm_config_cache", "HF_HOME", "XDG_CACHE_HOME", "HYPERFRAMES_FONT_CACHE_DIR"):
-    env.pop(k, None)
-def check(name, **more):
-    r = subprocess.run([sys.executable, "tools/doctor.py", "--json"], capture_output=True, text=True, encoding="utf-8", env=dict(env, **more))
-    return next(c for c in json.loads(r.stdout)["checks"] if c["name"] == name)
-def install(which):
-    subprocess.run([sh, "bin/vh", "install-skill", which], capture_output=True, text=True, env=env, check=True)
-bad = []
-c = check("skills")
-if c["state"] != "unchecked" or "install-skill" not in c["note"]:
-    bad.append(f"nothing installed: {c}")
-install("claude"); c = check("skills")
-if c["state"] != "ok" or "2 installed stubs" not in c["note"]:
-    bad.append(f"a fresh install: {c}")
-front = lambda text: text.split("\n---\n", 1)[0]
-HL = re.compile(r"(?m)^Harness path \(set by install\.sh\): (.*)$")   # (compared resolved: bin/vh writes its logical pwd, a link in it kept)
-here = lambda text: bool(HL.search(text)) and os.path.realpath(HL.search(text).group(1)) == os.path.realpath(os.getcwd())
-point = lambda text, at: HL.sub(lambda m: "Harness path (set by install.sh): " + at, re.sub(r"(?m)^<!-- bin/vh install-skill wrote this stub;.*\n", "", text))
-for name in ("open-video-harness", "open-video-harness-web"):
-    got = open(os.path.join(home, ".claude/skills", name, "SKILL.md"), encoding="utf-8").read()
-    repo = open(os.path.join("skills", name, "SKILL.md"), encoding="utf-8").read()
-    if front(got) != front(repo) or f"<harness>/skills/{name}/SKILL.md" not in got or not here(got) or len(got.splitlines()) > 30:
-        bad.append(f"the stub for {name}: {got[:300]!r}")
-p = os.path.join(home, ".claude/skills/open-video-harness/SKILL.md")
-with open(p, "a", encoding="utf-8") as f:
-    f.write("\nan older line\n")
-c = check("skills")
-if c["state"] != "outdated" or "open-video-harness/SKILL.md is not the stub" not in c["note"] or "bin/vh install-skill claude " not in c["note"]:
-    bad.append(f"an edited stub: {c}")
-whole = re.sub(r"(?m)^(Harness path \(set by install\.sh\):).*$", lambda m: m.group(1) + " " + os.getcwd(), open("skills/open-video-harness/SKILL.md", encoding="utf-8").read())
-open(p, "w", encoding="utf-8").write(whole); c = check("skills")   # what install-skill wrote before the stubs, or another installer
-if c["state"] != "outdated" or "is a whole copy of skills/open-video-harness/SKILL.md" not in c["note"]:
-    bad.append(f"a whole copy: {c}")
-install("all"); os.remove(os.path.join(home, ".agents/skills/open-video-harness-web/SKILL.md")); c = check("skills")
-if c["state"] != "outdated" or "~/.agents/skills has no open-video-harness-web" not in c["note"] or "bin/vh install-skill codex " not in c["note"]:
-    bad.append(f"a skill the folder has not got: {c}")
-p = os.path.join(home, ".claude/skills/open-video-harness/SKILL.md")   # a copy that is another clone's (there: bin/vh in it) is left alone
-os.makedirs(os.path.join(t, "elsewhere", "bin")); open(os.path.join(t, "elsewhere", "bin", "vh"), "w").write("#!/bin/sh\n")
-text = re.sub(r"(?m)^(Harness path \(set by install\.sh\):).*$", lambda m: m.group(1) + " " + os.path.join(t, "elsewhere"), open(p, encoding="utf-8").read())
-open(p, "w", encoding="utf-8").write(text + "\ntheirs\n"); install("codex"); c = check("skills")
-if c["state"] != "ok" or "left alone: 1 copy pointing at" not in c["note"]:
-    bad.append(f"another clone's copy: {c}")
-odd = os.path.normpath(os.path.join(t, "a&b #c"))   # a clone path the bash replacement must write as it is (normpath: bash's pwd has no // in it)
-os.makedirs(os.path.join(odd, "bin")); os.makedirs(os.path.join(odd, "tools"))
-shutil.copy("bin/vh", os.path.join(odd, "bin")); shutil.copy("tools/skill_stub.md", os.path.join(odd, "tools")); shutil.copytree("skills", os.path.join(odd, "skills"))
-for f in ("tools/doctor.py", "tools/jsonerr.py", "tools/keys.py"): shutil.copy(f, os.path.join(odd, "tools"))   # (install-skill writes what doctor.py --stub renders; doctor reads keys through keys.py)
-oh = os.path.join(t, "oddhome")
-subprocess.run([sh, os.path.join(odd, "bin/vh"), "install-skill", "codex"], capture_output=True, text=True, env=dict(env, HOME=oh), check=True)
-got = open(os.path.join(oh, ".agents/skills/open-video-harness/SKILL.md"), encoding="utf-8").read()
-if "Harness path (set by install.sh): " + odd + "\n" not in got:
-    bad.append(f"a clone path with & and #: {got[:400]!r}")
-# a CRLF checkout writes the same stub, frontmatter and all (awk's "---" and Python's would part on a \r otherwise)
-crlf = os.path.normpath(os.path.join(t, "crlf"))
-os.makedirs(os.path.join(crlf, "bin")); shutil.copy("bin/vh", os.path.join(crlf, "bin")); os.makedirs(os.path.join(crlf, "tools")); [shutil.copy(f, os.path.join(crlf, "tools")) for f in ("tools/doctor.py", "tools/jsonerr.py", "tools/keys.py")]
-for src in ["tools/skill_stub.md"] + [os.path.join("skills", n, "SKILL.md") for n in os.listdir("skills") if os.path.isfile(os.path.join("skills", n, "SKILL.md"))]:
-    os.makedirs(os.path.dirname(os.path.join(crlf, src)), exist_ok=True)
-    open(os.path.join(crlf, src), "wb").write(open(src, "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
-ch = os.path.join(t, "crlfhome")
-subprocess.run([sh, os.path.join(crlf, "bin/vh"), "install-skill", "codex"], capture_output=True, text=True, env=dict(env, HOME=ch), check=True)
-got = open(os.path.join(ch, ".agents/skills/open-video-harness/SKILL.md"), "rb").read()
-real = open(os.path.join(home, ".agents/skills/open-video-harness/SKILL.md"), "rb").read()
-if b"\r" in got or not got.startswith(b"---\nname: open-video-harness\n") or point(got.decode(), "x") != point(real.decode(), "x"):
-    bad.append(f"a CRLF checkout's stub: {got[:200]!r}")
-# a stub whose clone has gone (moved or removed) is outdated, not another clone's; install-skill from here takes it back
-h9 = os.path.join(t, "h9")
-def install9(which):
-    return subprocess.run([sh, "bin/vh", "install-skill", which], capture_output=True, text=True, env=dict(env, HOME=h9))
-install9("claude")
-q = os.path.join(h9, ".claude/skills/open-video-harness/SKILL.md")
-text = re.sub(r"(?m)^(Harness path \(set by install\.sh\):).*$", lambda m: m.group(1) + " " + os.path.join(t, "gone"), open(q, encoding="utf-8").read())
-open(q, "w", encoding="utf-8").write(text)
-c = check("skills", HOME=h9)
-if c["state"] != "outdated" or "points at " + os.path.join(t, "gone") + ", where there is no clone now" not in c["note"]:
-    bad.append(f"a stub whose clone has gone: {c}")
-# a stub this clone wrote for a skill skills/ no longer has: doctor says so; install-skill removes it when it is alone in its
-# folder and names this clone, and leaves another skill, another clone's stub and a folder with more in it
-sk = os.path.join(h9, ".claude/skills")
-stub = open(os.path.join(sk, "open-video-harness-web/SKILL.md"), encoding="utf-8").read()
-for n, text, extra in (("ovh-old", stub, None), ("ovh-old2", stub, "notes.txt"), ("someone-else", "---\nname: someone-else\n---\n\nTheirs.\n", None),
-                       ("other-old", point(stub, os.path.join(t, "elsewhere")), None)):
-    os.makedirs(os.path.join(sk, n)); open(os.path.join(sk, n, "SKILL.md"), "w", encoding="utf-8").write(text)
-    if extra:
-        open(os.path.join(sk, n, extra), "w").write("mine\n")
-c = check("skills", HOME=h9)
-if c["state"] != "outdated" or "ovh-old/SKILL.md is this clone's, for a skill skills/ no longer has" not in c["note"] or "someone-else" in c["note"] or "other-old" in c["note"]:
-    bad.append(f"stubs for a skill skills/ no longer has: {c}")
-r = install9("claude")
-left = sorted(os.listdir(sk))
-c = check("skills", HOME=h9)
-if left != ["open-video-harness", "open-video-harness-web", "other-old", "ovh-old2", "someone-else"] or "ovh-old2" not in r.stderr \
-        or c["state"] != "outdated" or "ovh-old2" not in c["note"] or "where there is no clone" in c["note"]:
-    bad.append(f"install-skill and the stubs it wrote for skills it no longer has: {left} {r.stderr[-300:]!r} {c}")
-c = check("caches")
-if c["state"] != "ok":
-    bad.append(f"caches in a home that can be written: {c}")
-if os.geteuid() != 0:   # root writes into a read-only folder all the same
-    shut = os.path.join(t, "shut"); os.makedirs(shut); os.chmod(shut, 0o555)
-    c = check("caches", UV_CACHE_DIR=os.path.join(shut, "uv"), HF_HOME=shut)
-    os.chmod(shut, 0o755)
-    if c["state"] != "incomplete" or "UV_CACHE_DIR=<folder>" not in c["note"] or "HF_HOME=<folder>" not in c["note"] or "NPM_CONFIG_CACHE" in c["note"]:
-        bad.append(f"two caches that cannot be written: {c}")
-    if any(n.startswith(".vh-doctor-") for d, _, names in os.walk(t) for n in names):
-        bad.append("the write test left a file behind")
-print("\n".join(bad))
-sys.exit(1 if bad else 0)
-PY
+  if python3 "$ROOT/tools/ci/py/smoke_checks/install_skill_stubs.py" "$t" "$VH_BASH" </dev/null
   then ok "install-skill writes stubs that read skills/ in the clone (the skill's own frontmatter, a clone path with & and # as it is, the same from a CRLF checkout) and removes the ones it wrote for skills the clone no longer has, nothing else; doctor's skills and caches lines: nothing installed is no problem, a fresh install is ok, an edited stub, a whole copy, a missing skill, a stub whose clone has gone and one for a skill the clone no longer has are outdated with the command that writes them again, another clone's copy is left alone; a cache folder that cannot be written is named with the variable that moves it"
   else bad "doctor's skills and caches lines"; fi
   rm -rf "$t"
@@ -376,27 +74,7 @@ PY
   # manimgx that says another version is told apart from the pin, the pinned one is ok while uv and ffmpeg (what it
   # needs) are there, and not while they are not. Stand-ins on a PATH of their own: the machine's own do not count
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
-  if python3 - "$t" <<'PY'
-import json, os, subprocess, sys
-t = sys.argv[1]
-stub = os.path.join(t, "stub"); os.makedirs(stub)
-def gx():
-    r = subprocess.run([sys.executable, "tools/doctor.py", "--json"], capture_output=True, text=True, encoding="utf-8", env={"PATH": stub, "HOME": t, "OVH_KEYSTORE": "none"})
-    return {m["name"]: m for m in json.loads(r.stdout)["modules"]}["manimgx"]
-def put(name, body):
-    f = os.path.join(stub, name)
-    open(f, "w").write("#!/bin/sh\n" + body + "\n"); os.chmod(f, 0o755)
-m = gx()
-ok = m["state"] == "missing" and not m["required"] and "uv tool install --python 3.13 manimgx==0.1.1" in (m["install"] or "")
-put("manimgx", "echo 'manimgx 0.1.1'"); m1 = gx()   # no uv, no ffmpeg
-put("uv", "echo 'uv 0.9.0'"); put("ffprobe", "echo 'ffprobe version 7.1'")
-put("ffmpeg", 'case "$1" in -version) echo "ffmpeg version 7.1" ;; *) echo " V....D libx264  libx264 H.264" ;; esac')
-put("manimgx", "echo 'manimgx 0.1.0'"); m2 = gx()
-put("manimgx", "echo 'manimgx 0.1.1'"); m3 = gx()
-ok = ok and m1["state"] == "incomplete" and "needs uv" in m1["note"] and "needs ffmpeg" in m1["note"]
-ok = ok and m2["state"] == "outdated" and "0.1.1" in m2["note"] and m3["state"] == "ok" and m3["version"] == "0.1.1"
-sys.exit(0 if ok else 1)
-PY
+  if python3 "$ROOT/tools/ci/py/smoke_checks/doctor_manimgx.py" "$t" </dev/null
   then ok "doctor: ManimGX (an optional Manim backend) is missing here and says how to install it; another version than the pinned one is told apart; the pinned one wants uv and ffmpeg"
   else bad "doctor's ManimGX entry"; fi
   rm -rf "$t"
@@ -449,16 +127,7 @@ PY
     vh sheet "$t/rg.mp4" 2 1 "$t/col.png" >/dev/null 2>&1; rc3=$?
     a=$(vh sheet "$t/rgp/out/rg.mp4" --gray 2>/dev/null)
     if [ "$rc:$rc2:$rc3" = 0:0:0 ] && case "$a" in *"/out/check/rg-sheet-gray-"*.png) true ;; *) false ;; esac \
-       && uv run -q --no-project --with pillow python - "$t/gray.png" "$t/gray2.png" "$t/col.png" <<'PY'
-import sys
-from PIL import Image
-g, g2, c = (Image.open(f).convert("RGB") for f in sys.argv[1:4])
-sq, gr = g.getpixel((210, 135)), g.getpixel((40, 240))   # the first tile (480 px wide, 1.5x the clip): the square, the ground
-ok = sq[0] == sq[1] == sq[2] and gr[0] == gr[1] == gr[2] and abs(sq[0] - gr[0]) > 15 and list(g.getdata()) == list(g2.getdata())
-cs = c.getpixel((210, 135))
-ok = ok and cs[0] > cs[1] + 60   # the colour sheet: still red
-sys.exit(0 if ok else f"gray {sq} {gr}, colour {cs}")
-PY
+       && uv run -q --no-project --with pillow python "$ROOT/tools/ci/py/smoke_checks/sheet_gray.py" "$t/gray.png" "$t/gray2.png" "$t/col.png" </dev/null
     then ok "sheet --gray: every tile in luma only (red on green parts by lightness), --gray before or after the video, its own file name in the project's out/check; without it the colour stays"
     else bad "sheet --gray ($rc/$rc2/$rc3): $a"; fi
   fi
@@ -471,31 +140,7 @@ PY
   # them. A flag with a value still hides its value (--out o <project>). The function is read out of bin/vh
   mkdir "$t/proj"; a=""
   ad=$(awk '/^arg_dir\(\) \{/,/^\}/' bin/vh)
-  if bare=$(python3 - <<'PY'
-import ast, re, sys
-from pathlib import Path
-bare, valued = {}, {}
-for f in ["tools/film/frames.mjs", "tools/film/render.mjs", "tools/film/determinism.mjs", "tools/film/cues.mjs", "tools/film/fonts.mjs",
-          "tools/film/patch.mjs", "tools/textcheck/textcheck.mjs"]:
-    for line in Path(f).read_text(encoding="utf-8").splitlines():
-        if re.match(r"\s*(?:else )?if \((?:k|a) === \"--", line):
-            for n in re.findall(r"\b(?:k|a) === \"(--[\w-]+)\"", line):
-                (valued if re.search(r"\b(?:val|next)\(\)", line) else bare).setdefault(n, set()).add(f)
-for f in ["tools/readcheck.py", "tools/storyboard.py", "tools/rhythm.py"]:
-    for c in ast.walk(ast.parse(Path(f).read_text(encoding="utf-8"))):
-        if isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "add_argument" and c.args and isinstance(c.args[0], ast.Constant) and str(c.args[0].value).startswith("--"):
-            act = next((k.value.value for k in c.keywords if k.arg == "action" and isinstance(k.value, ast.Constant)), None)
-            (bare if act in ("store_true", "store_false", "store_const", "count") else valued).setdefault(c.args[0].value, set()).add(f)
-for n in re.findall(r"\bx == \"(--[\w-]+)\"", Path("tools/proxy.py").read_text(encoding="utf-8")):
-    bare.setdefault(n, set()).add("tools/proxy.py")
-both = sorted(set(bare) & set(valued))
-if both:
-    sys.exit(print("flags with a value in one tool and none in another: " + ", ".join(n + " (" + " ".join(sorted(bare[n] | valued[n])) + ")" for n in both)) or 1)
-if len(bare) < 15:
-    sys.exit(print("only %d flags without a value found in the parsers of these tools: are they written another way now?" % len(bare)) or 1)
-print(" ".join(sorted(bare)))
-PY
-  ); then
+  if bare=$(python3 "$ROOT/tools/ci/py/smoke_checks/film_tool_flags.py" </dev/null); then
     # shellcheck disable=SC2086
     for c in $bare -h --help --covers=A,B --out=o; do
       o=$("$VH_BASH" -c "$ad"$'\n''arg_dir "$@"' _ "$c" "$t/proj"); [ "$o" = "$t/proj" ] || a="$a | $c gave '$o'"
@@ -597,254 +242,19 @@ PY
   # on a background sleep (a trapped signal ends a wait at once; a loop of short sleeps could outlive it on a slow runner),
   # and the Ctrl-C goes only once it has started: sent earlier, it reached bin/vh before uv did and the check hung (11-29)
   printf '#!/bin/sh\np=""\ntrap '"'"'kill "$p" 2>/dev/null; echo "error: Failed to get PID of child process" >&2; exit 2'"'"' INT\nsleep 60 &\np=$!\n: > "$UVMARK"\nwait "$p"\n' > "$t/uv"
-  if a=$(python3 - "$t" "$VH_BASH" "$ROOT/bin/vh" <<'PY'
-import os, signal, subprocess, sys, time
-t, sh, vh = sys.argv[1:]
-open(f"{t}/x.mp4", "wb").close()   # sheet looks for its video before it runs uv
-os.makedirs(f"{t}/audio", exist_ok=True); open(f"{t}/audio/timeline.json", "w").close()   # and captions for its timeline
-mark, env = f"{t}/started", dict(os.environ, PATH=f"{t}:{os.environ['PATH']}", UVMARK=f"{t}/started")
-runs = [["music", "x"], ["sfx", "x"], ["beats", "x"], ["qa", "x"], ["mix", "profile=x"], ["tts", t], ["pace", "x"],
-        ["cover-preview", "x"], ["style", "compare", "a,b"], ["sheet", f"{t}/x.mp4"], ["fonts", "list", "x"], ["captions", t],
-        ["voices", "audition", "--voices", "x", "--text", "x"]]
-bad = []
-for r in runs:
-    if os.path.exists(mark): os.remove(mark)
-    p = subprocess.Popen([sh, vh, *r], start_new_session=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for _ in range(3000):   # up to 60 s for uv to start: a slow runner took over 10 s
-        if os.path.exists(mark) or p.poll() is not None: break
-        time.sleep(0.02)
-    if not os.path.exists(mark) and p.poll() is None:
-        os.killpg(p.pid, signal.SIGKILL); p.wait(); bad.append(f"{' '.join(r[:2])} never reached uv in 60 s"); continue
-    try: os.killpg(p.pid, signal.SIGINT)
-    except OSError: pass
-    try: rc = p.wait(timeout=20)
-    except subprocess.TimeoutExpired: os.killpg(p.pid, signal.SIGKILL); rc = "hung"
-    if rc != -signal.SIGINT: bad.append(f"{' '.join(r[:2])} {rc}")
-print(", ".join(bad)); sys.exit(1 if bad else 0)
-PY
-); then ok "Ctrl-C ends every command that runs through uv run by SIGINT, also when uv exits 2 as its Python exits"
+  if a=$(python3 "$ROOT/tools/ci/py/smoke_checks/uv_run_ctrl_c.py" "$t" "$VH_BASH" "$ROOT/bin/vh" </dev/null); then ok "Ctrl-C ends every command that runs through uv run by SIGINT, also when uv exits 2 as its Python exits"
   else bad "Ctrl-C under uv run (command, exit; want -2, death by SIGINT): $a"; fi
   rm -rf "$t"
   # tts: a Gemini 429 that names a per-day quota fails at once, though it asks for 30 s; a per-minute one is still waited
   # out and retried; one naming no daily quota fails at once only past 90 s (a stub on 127.0.0.1; waits recorded, not slept)
-  if a=$(GEMINI_API_KEY=ci-stub python3 - 2>&1 <<'PY'
-import importlib.util, json, os, sys, threading
-os.environ["no_proxy"] = "127.0.0.1"   # urlopen would send the stub's requests through an http_proxy
-from http.server import BaseHTTPRequestHandler
-sys.path.insert(0, "tools/assets")
-from fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
-spec = importlib.util.spec_from_file_location("tts", "tools/audio/tts.py"); tts = importlib.util.module_from_spec(spec); spec.loader.exec_module(tts)
-def body(*ids, delay="30s"):
-    return json.dumps({"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": [
-        {"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaMetric": "generativelanguage.googleapis.com/x", "quotaId": i} for i in ids]},
-        {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": delay}]}}).encode()
-answers = []
-class Stub(BaseHTTPRequestHandler):
-    def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"])); code, b = answers.pop(0)
-        self.send_response(code); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
-    def log_message(self, *a): pass
-srv = LocalServer(("127.0.0.1", 0), Stub); threading.Thread(target=srv.serve_forever, daemon=True).start()
-tts.GEMINI_API = f"http://127.0.0.1:{srv.server_address[1]}"
-waits = []; tts.time.sleep = waits.append
-minute, day = "GenerateRequestsPerMinutePerProjectPerModel", "GenerateRequestsPerDayPerProjectPerModel"
-answers[:] = [(429, body(minute, day)), (200, b"{}")]
-try:
-    tts.gemini_call("interactions", {}); raise SystemExit(f"a per-day 429 was retried (waits {waits})")
-except tts.GeminiError as e:
-    assert not waits and len(answers) == 1 and day in str(e) and "--resume" in str(e), (waits, str(e))
-answers[:] = [(429, body(minute)), (429, body(minute)), (200, b'{"ok": 1}')]
-assert tts.gemini_call("interactions", {}) == {"ok": 1} and waits == [31.0, 31.0], waits
-answers[:] = [(429, body(minute, delay="120s")), (200, b"{}")]; waits.clear()
-try:
-    tts.gemini_call("interactions", {}); raise SystemExit("a 429 asking for 120 s was retried")
-except tts.GeminiError:
-    assert not waits and len(answers) == 1, waits
-PY
-); then ok "tts: a Gemini 429 naming a per-day quota fails at once; a per-minute one is retried; past 90 s fails at once"
+  if a=$(GEMINI_API_KEY=ci-stub python3 "$ROOT/tools/ci/py/smoke_checks/tts_gemini_429.py" 2>&1 </dev/null); then ok "tts: a Gemini 429 naming a per-day quota fails at once; a per-minute one is retried; past 90 s fails at once"
   else bad "tts: Gemini 429 handling: $a"; fi
   # tts --join block --candidates 3 and voices audition against a Gemini stub on 127.0.0.1 that speaks a tone burst per
   # character (pitch by voice; the 2nd take of each block 25 % higher) and transcribes what it spoke (讲一讲 twice; 那 heard as
   # 哪 for one voice): the take nearest the median voice is kept, a slow line and the repeat are warned of, the audition
   # measures each voice's pitch and speech rate and names the misread word; without a key, nothing is synthesized
   if ! command -v uv >/dev/null || ! command -v ffmpeg >/dev/null; then skip "tts --candidates · voices audition" "needs uv and ffmpeg"
-  elif a=$(uv run -q --no-project --with numpy python - 2>&1 <<'PY'
-import base64, contextlib, hashlib, importlib.util, io, json, os, re, shutil, sys, tempfile, threading, wave
-import numpy as np
-os.environ["no_proxy"] = "127.0.0.1"; os.environ["GEMINI_API_KEY"] = "ci-stub"
-from pathlib import Path
-from http.server import BaseHTTPRequestHandler
-sys.path.insert(0, "tools/audio"); sys.path.insert(0, "tools/assets")
-from fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
-spec = importlib.util.spec_from_file_location("tts", "tools/audio/tts.py"); tts = importlib.util.module_from_spec(spec); spec.loader.exec_module(tts)
-SR, PITCH = 24000, {"Kore": 200.0, "Puck": 130.0, "Charon": 110.0}
-st = {"n": 0, "vary": False, "takes": []}                  # takes: (duration, [(unit, start, end)]) of every synthesis
-def speak(items, f0):                                      # a burst per CJK character, 0.35 s between the items
-    x, words, t = [np.zeros(int(0.05 * SR))], [], 0.05
-    for k, text in enumerate(items):
-        if k:
-            x.append(np.zeros(int(0.35 * SR))); t += 0.35
-        for c in re.findall(r"[一-鿿]", text):
-            b = 0.4 if c == "慢" else 0.15; m = int(b * SR); tt = np.arange(m) / SR
-            x.append(0.3 * np.sin(np.pi * np.arange(m) / m) ** 0.5 * sum(np.sin(2 * np.pi * f0 * h * tt) / h for h in (1, 2, 3)))
-            words.append((c, t, t + b)); t += b
-            x.append(np.zeros(int(0.05 * SR))); t += 0.05
-    x.append(np.zeros(int(0.1 * SR))); y = np.concatenate(x)
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
-    return buf.getvalue(), len(y) / SR, words
-def heard(words, voice):                                   # the transcript: the words, 讲一讲 said twice, 那 heard as 哪 for Charon
-    out, k = [], 0
-    while k < len(words):
-        c, a, b = words[k]; out.append((("哪" if c == "那" and voice == "Charon" else c), a, b))
-        if "".join(w[0] for w in words[k - 2:k + 1]) == "讲一讲":
-            out += [(w[0], b + 0.01 * j, b + 0.01 * (j + 1)) for j, w in enumerate(words[k - 2:k + 1])]
-        k += 1
-    return out
-class Stub(BaseHTTPRequestHandler):
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if "response_format" in body:                      # synthesis
-            voice = body["generation_config"]["speech_config"][0]["voice"]
-            f0 = PITCH.get(voice, 160.0) * ((1.0, 1.25, 0.98)[st["n"] % 3] if st["vary"] else 1.0); st["n"] += 1
-            data, dur, words = speak([c["text"] for c in body["input"][0]["content"]], f0); st["takes"].append((dur, words, voice))
-            r = {"steps": [{"type": "model_output", "content": [{"type": "audio", "data": base64.b64encode(data).decode()}]}]}
-        else:                                              # transcription: the take whose length matches (trimmed by ~0.04 s)
-            st["asr"] = st.get("asr", 0) + 1
-            with wave.open(io.BytesIO(base64.b64decode(body["input"][0]["data"]))) as w:
-                dur = w.getnframes() / w.getframerate()
-            _, words, voice = min(reversed(st["takes"]), key=lambda tk: abs(tk[0] - 0.04 - dur))   # the latest of equal ones
-            ws = heard(words, voice)
-            r = {"steps": [{"content": [{"type": "text", "text": "".join(w[0] for w in ws), "annotations": [
-                {"type": "word_info", "text": w[0], "start_offset": f"{max(0, w[1] - 0.02):.2f}s", "end_offset": f"{max(0, w[2] - 0.02):.2f}s"} for w in ws]}]}]}
-        b = json.dumps(r).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
-    def log_message(self, *a): pass
-srv = LocalServer(("127.0.0.1", 0), Stub); threading.Thread(target=srv.serve_forever, daemon=True).start()
-tts.GEMINI_API = f"http://127.0.0.1:{srv.server_address[1]}"
-def run(argv):
-    out = io.StringIO(); rc = 0
-    with contextlib.redirect_stdout(out):
-        sys.argv = ["tts.py", *argv]
-        try:
-            tts.main()
-        except SystemExit as e:
-            rc = e.code if isinstance(e.code, int) else (1 if e.code else 0); print(e.code if not isinstance(e.code, int) else "")
-    return rc, out.getvalue()
-bad = []
-with tempfile.TemporaryDirectory() as d:
-    p = Path(d) / "p"; (p / "audio").mkdir(parents=True)
-    (p / "audio/script.txt").write_text("@a1 我们今天讲一讲声音的来历。\n@a2 先从一根琴弦说起吧。\n@a3 它振动时推着空气走。\n\n"
-                                        "@b1 空气把推挤传到耳朵里。\n@b2 慢慢慢慢慢慢慢慢。\n@b3 耳朵把它变成声音。\n", encoding="utf-8")
-    st["vary"] = True
-    rc, out = run([str(p), "--provider", "gemini", "--voice", "Kore", "--join", "block", "--candidates", "3"])
-    st["vary"] = False
-    pick = json.loads((p / "audio/vo/zh/_pick.json").read_text(encoding="utf-8")) if (p / "audio/vo/zh/_pick.json").exists() else {}
-    tl = json.loads((p / "audio/timeline.zh.json").read_text(encoding="utf-8")) if rc == 0 else {}
-    if rc != 0: bad.append(f"tts --candidates exited {rc}: {out[-600:]}")
-    elif [pick["blocks"][b]["chosen"] for b in ("1", "2")] != [1, 1] or len(list((p / "audio/vo/zh").glob("_block0?.c?.wav"))) != 6:
-        bad.append(f"picked {pick}")
-    elif sum(1 for s in tl["segments"] if s.get("words")) != 6: bad.append("not every line has words")
-    for want in ("warning: @b2 takes", "“讲一讲” twice"):
-        if want not in out: bad.append(f"no '{want}' in: {out[-900:]}")
-    if "warning: @a2" in out or "warning: @b1" in out: bad.append(f"a false warning: {out[-900:]}")
-    # --resume reuses a block's transcription only while it is of the same file: nothing changed, none; a cache from before
-    # the key (no sha256) beside other takes of its block, each block once (a copy that kept the date would pass for the
-    # old take), then none; another candidate copied over _block01.wav by hand, that block
-    vo, again = p / "audio/vo/zh", [str(p), "--provider", "gemini", "--voice", "Kore", "--join", "block", "--candidates", "3", "--resume"]
-    calls = lambda out: int((re.search(r"align: (\d+) transcribe call", out) or [0, -1])[1])   # noqa: E731
-    rc, out = run(again)
-    if rc != 0 or calls(out) != 0: bad.append(f"--resume with nothing changed: exit {rc}, {calls(out)} transcribe call(s): {out[-300:]}")
-    for f in vo.glob("_block0?.asr.json"):
-        c = json.loads(f.read_text(encoding="utf-8")); c.pop("sha256", None); f.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8")
-    rc, out = run(again); rc2, out2 = run(again); kept = (vo / "_block02.asr.json").stat().st_mtime_ns
-    if rc != 0 or calls(out) != 2 or calls(out2) != 0: bad.append(f"--resume on caches without a key beside other takes: exit {rc}, {calls(out)} then {calls(out2)} transcribe call(s): {out[-300:]}")
-    shutil.copyfile(vo / "_block01.c2.wav", vo / "_block01.wav")
-    rc, out = run(again); side = json.loads((vo / "_block01.asr.json").read_text(encoding="utf-8"))
-    if rc != 0 or calls(out) < 1 or side.get("sha256") != hashlib.sha256((vo / "_block01.wav").read_bytes()).hexdigest() \
-            or (vo / "_block02.asr.json").stat().st_mtime_ns != kept:
-        bad.append(f"--resume after _block01.wav was swapped by hand: exit {rc}, {calls(out)} call(s), cache key {side.get('sha256')}: {out[-300:]}")
-    # minimax gives its own word times (a stand-in for its API: a burst per character, 0.15 s, or 0.24 s every other take, and
-    # its subtitles): with --candidates, the other take copied over _block01.wav is cut by that take's own words file, and
-    # a take that is no candidate of the block stops the run (no --align gemini to cut it by), saying so
-    os.environ["MINIMAX_TOKEN_PLAN_KEY"] = "ci-stub"; mm = {"n": 0}   # the Token Plan key: not billed per use, so no budget asked
-    def fake_mm(text, voice, lang, emotion, **kw):
-        b = 0.24 if mm["n"] % 2 else 0.15; mm["n"] += 1
-        x, subs, t = [np.zeros(int(0.05 * SR))], [], 0.05
-        for part in re.split(r"(<#[\d.]+#>)", text):
-            m = re.fullmatch(r"<#([\d.]+)#>", part)
-            if m:
-                x.append(np.zeros(int(float(m[1]) * SR))); t += float(m[1]); continue
-            for c in part.strip():
-                if not re.match(r"[一-鿿]", c):
-                    subs.append({"text": c, "time_begin": round(t * 1000), "time_end": round(t * 1000)}); continue
-                n = int(b * SR); x.append(0.3 * np.sin(2 * np.pi * 180 * np.arange(n) / SR) * np.sin(np.pi * np.arange(n) / n))
-                subs.append({"text": c, "time_begin": round(t * 1000), "time_end": round((t + b) * 1000)}); t += b
-                x.append(np.zeros(int(0.05 * SR))); t += 0.05
-        x.append(np.zeros(int(0.1 * SR))); y = np.concatenate(x); buf = io.BytesIO()
-        with wave.open(buf, "wb") as w:
-            w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
-        return buf.getvalue(), subs
-    tts.minimax_tts = fake_mm
-    q = Path(d) / "m"; (q / "audio").mkdir(parents=True); mvo = q / "audio/vo/zh"
-    (q / "audio/script.txt").write_text("@m1 我们今天讲声音。\n@m2 先从琴弦说起。\n\n@n1 空气把它传走。\n", encoding="utf-8")
-    mcmd = [str(q), "--provider", "minimax", "--voice", "x", "--join", "block", "--candidates", "2"]
-    spans = lambda: [round(s["end"] - s["start"], 2) for s in json.loads((q / "audio/timeline.zh.json").read_text(encoding="utf-8"))["segments"]][:2]   # noqa: E731
-    rc, out = run(mcmd)
-    if rc != 0: bad.append(f"minimax --candidates exited {rc}: {out[-500:]}")
-    else:
-        other = 3 - json.loads((mvo / "_pick.json").read_text(encoding="utf-8"))["blocks"]["1"]["chosen"]; before = spans()
-        shutil.copyfile(mvo / f"_block01.c{other}.wav", mvo / "_block01.wav")
-        rc, out = run(mcmd + ["--resume"]); after = spans()
-        own = tts.load_words(mvo / f"_block01.c{other}.words.json")[1]
-        if rc != 0 or tts.load_words(mvo / "_block01.words.json")[1] != own or not all(abs(q2 / p2 - (0.29 if other == 2 else 0.2) / (0.2 if other == 2 else 0.29)) < 0.1 for p2, q2 in zip(before, after)):
-            bad.append(f"minimax: the other take copied in by hand (exit {rc}): line spans {before} → {after}: {out[-300:]}")
-        shutil.copyfile(mvo / "_block02.wav", mvo / "_block01.wav")
-        rc, out = run(mcmd + ["--resume"])
-        if rc == 0 or "is not the take its word times (_block01.words.json) are of" not in out:
-            bad.append(f"minimax: a take that is no candidate of the block, copied in (exit {rc}): {out[-300:]}")
-    (Path(d) / "t.txt").write_text("我们那儿的声音从一根琴弦说起。\n", encoding="utf-8")
-    rc, out = run(["voices", "audition", "--provider", "gemini", "--voices", "Kore,Puck,Charon", "--text", f"{d}/t.txt", "--out", f"{d}/au", "--align", "gemini"])
-    au = json.loads(Path(f"{d}/au/audition.json").read_text(encoding="utf-8")) if Path(f"{d}/au/audition.json").exists() else {"voices": []}
-    R = {r["voice"]: r for r in au["voices"]}
-    true = 14 / (14 * 0.2 - 0.05)                          # characters over the voice, no pause in it
-    if rc != 0 or sorted(R) != ["Charon", "Kore", "Puck"] or not all((Path(d) / "au" / R[v]["file"]).exists() for v in R): bad.append(f"audition exited {rc}: {out[-500:]}")
-    else:
-        if not all(abs(R[v]["pitch_hz"] / PITCH[v] - 1) < 0.03 for v in R): bad.append(f"pitch {[(v, R[v]['pitch_hz']) for v in R]}")
-        if not all(abs(R[v]["speech_rate"] / true - 1) < 0.08 for v in R): bad.append(f"speech rate {[(v, R[v]['speech_rate']) for v in R]} (true {true:.2f})")
-        if R["Kore"]["misread"] != [] or not any("那" in m for m in R["Charon"]["misread"]): bad.append(f"misread {[(v, R[v]['misread']) for v in R]}")
-    # --align local: a stand-in mlx_whisper (the real one runs on Apple Silicon only) hears each take as the stub's
-    # transcriber does; no transcription goes to Gemini, and the lines are heard one at a time (MLX keeps to one thread).
-    # The stand-in finds a file's take by its length, so no two lines have as many characters
-    import importlib.machinery, types
-    seen = {"n": 0, "threads": set()}
-    fake = types.ModuleType("mlx_whisper"); fake.__spec__ = importlib.machinery.ModuleSpec("mlx_whisper", None)
-    def fake_transcribe(path, **kw):
-        seen["n"] += 1; seen["threads"].add(threading.get_ident())
-        with wave.open(path) as w:
-            dur = w.getnframes() / w.getframerate()
-        _, words, voice = min(reversed(st["takes"]), key=lambda tk: abs(tk[0] - 0.04 - dur))
-        ws = heard(words, voice)
-        i = "".join(w[0] for w in ws).find("一九五三")       # Whisper writes the year as digits
-        if i >= 0:
-            ws = ws[:i] + [("1953", ws[i][1], ws[i + 3][2])] + ws[i + 4:]
-        return {"text": "".join(w[0] for w in ws), "segments": [{"words": [{"word": w[0], "start": max(0, w[1] - 0.02), "end": max(0, w[2] - 0.02)} for w in ws]}]}
-    fake.transcribe = fake_transcribe
-    sys.modules["mlx_whisper"] = fake
-    p2 = Path(d) / "p2"; (p2 / "audio").mkdir(parents=True)
-    (p2 / "audio/script.txt").write_text("@l1 声音从一根琴弦说起。\n@l2 它振动时推空气。\n@l3 耳朵把它变成声音。\n@l4 一九五三年的冬天特别冷。\n", encoding="utf-8")
-    before = st.get("asr", 0)
-    rc, out = run([str(p2), "--provider", "gemini", "--voice", "Kore", "--align", "local"])
-    tl = json.loads((p2 / "audio/timeline.zh.json").read_text(encoding="utf-8")) if (p2 / "audio/timeline.zh.json").exists() else {"segments": []}
-    l4 = next((s for s in tl["segments"] if s.get("id") == "l4"), {})
-    if rc != 0 or seen["n"] < 4 or seen["threads"] != {threading.get_ident()} or st.get("asr", 0) != before or not all(s.get("words") and s.get("asr", {}).get("similarity") for s in tl["segments"]):
-        bad.append(f"--align local: exit {rc}, {seen['n']} local transcription(s) on {len(seen['threads'])} thread(s), {st.get('asr', 0) - before} sent to Gemini: {out[-300:]}")
-    elif l4.get("asr", {}).get("similarity", 0) < 0.95 or l4["asr"].get("flag") or not l4["words"][0]["w"].startswith("一") or abs(l4["words"][0]["start"] - l4["start"]) > 0.15:
-        bad.append(f"--align local: 1953 heard for 一九五三 is not taken as the script's reading: {l4.get('asr')}, first word {(l4.get('words') or [None])[0]}, line start {l4.get('start')}")
-    del sys.modules["mlx_whisper"]; tts.ASR["engine"] = "gemini"
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-); then ok "tts --candidates keeps the take nearest the median voice per block; a slow line and a repeated phrase are warned of; --resume hears a block swapped by hand again, the rest not; voices audition measures pitch, speech rate and misreads; --align local hears each line on this machine, one at a time, none sent to Gemini, a year heard as digits taken as the script's 一九五三"
+  elif a=$(uv run -q --no-project --with numpy python "$ROOT/tools/ci/py/smoke_checks/tts_candidates.py" 2>&1 </dev/null); then ok "tts --candidates keeps the take nearest the median voice per block; a slow line and a repeated phrase are warned of; --resume hears a block swapped by hand again, the rest not; voices audition measures pitch, speech rate and misreads; --align local hears each line on this machine, one at a time, none sent to Gemini, a year heard as digits taken as the script's 一九五三"
   else bad "tts --candidates / voices audition on the Gemini stub: $a"; fi
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); printf '%s\n' '一句试音。' > "$t/t.txt"
   a=$(env -u GEMINI_API_KEY "$VH_BASH" "$ROOT/bin/vh" voices audition --provider gemini --voices Kore,Puck --text "$t/t.txt" 2>&1); rc=$?
@@ -854,18 +264,7 @@ PY
   # recipes: every recipe's frontmatter validates, list filters agree with the files, bad values are errors
   vh recipes check >/dev/null && ok "recipes check (frontmatter, README index, sketches)" || bad "bin/vh recipes check"
   a=$(vh recipes list --intent carry,enter --energy 5 --engine three --ids)
-  if python3 - "$a" <<'PY'
-import pathlib, re, sys   # the expectation, read straight from the files with plain regexes (not tools/recipes.py)
-want = set()
-for p in pathlib.Path("recipes").glob("*/*.md"):
-    t = p.read_text(encoding="utf-8")
-    f = lambda k: re.findall(r"[a-z0-9-]+", (re.search(rf"^{k}: (.*)$", t, re.M) or [None, ""])[1])
-    e = [int(x) for x in f("energy")]
-    if p.parent.name != "sequences" and e and {"carry", "enter"} & set(f("intent")) and min(e) <= 5 <= max(e) and "three" in f("engines"):
-        want.add(f("id")[0])
-got = set(sys.argv[1].split())
-sys.exit(0 if want and got == want else 1)
-PY
+  if python3 "$ROOT/tools/ci/py/smoke_checks/recipes_filters.py" "$a" </dev/null
   then ok "recipes list --intent --energy --engine match the files"; else bad "recipes list filters: got '$(echo $a)'"; fi
   a=$(vh recipes list --type long --ids 2>/dev/null); rc=$?; c=$(vh recipes list --type long --ids 2>&1 >/dev/null); b=$(vh recipes list --type recap --ids 2>/dev/null); r2=$?
   if [ "$rc:$r2" = 0:0 ] && [ -n "$a" ] && [ -n "$b" ] && case "$c" in *"also the cards for data, math, paper"*) true ;; *) false ;; esac && [ "$(vh recipes list --type paper --ids | grep -c .)" -le "$(printf '%s\n' "$a" | grep -c .)" ]
@@ -977,26 +376,7 @@ print(d.references_note(0, 37, 0, d.install_says())); print(d.references_note(31
   # get it; in a Chinese locale a missing Chinese font is not ready; on Linux the render browser's missing libraries are not
   # ready, and libraries it could not ask about are "not checked" (exit 3), not ready; an outdated agent is told to update;
   # with no python3 at all (bin/vh's bare doctor) it is not ready either (exit 1)
-  a=$(python3 - <<'PY' 2>&1
-import sys; sys.path.insert(0, "tools"); import doctor as d
-ok = lambda n, **k: dict({"name": n, "state": "ok", "install": f"get {n}"}, **k)
-mods = [ok("node"), ok("ffmpeg"), ok("python3"), ok("uv"), ok("chrome"), ok("chrome-headless-shell", state="missing"), ok("claude-code"), ok("codex", state="missing"),
-        ok("qwen3-tts", state="missing"), ok("mlx-audio")]
-nob = [{"name": "browser", "state": "missing"}]; nofont = nob + [{"name": "fonts", "state": "missing"}]
-r = []
-r.append(d.first_film(mods, nob, "darwin-arm64"))                                                     # the first render brings its own Chrome
-mods2 = [dict(m, state="missing") if m["name"] in ("uv", "claude-code") else m for m in mods]
-r.append(d.first_film(mods2, nofont, "linux-arm64", libs=([], True)))                                 # no uv, no browser, no agent
-r.append(d.first_film(mods, nofont, "linux-x86_64", env={"LANG": "zh_CN.UTF-8"}, libs=([], True)))  # zh, no Chinese font
-r.append(d.first_film(mods, nofont, "linux-x86_64", env={"LANG": "en_US.UTF-8"}, libs=([], True)))  # en: said, still ready
-r.append(d.first_film(mods, nob, "linux-x86_64", env={}, libs=(["libnss3.so", "libnspr4.so"], True)))
-r.append(d.first_film(mods, nob, "linux-x86_64", env={}, libs=([], False)))
-mods3 = [dict(m, state="outdated", version="1.0") if m["name"] == "claude-code" else m for m in mods]
-r.append(d.first_film(mods3, nob, "darwin-arm64"))
-print(" ".join(st for _, st in r))
-for lines, _ in r: print("\n".join(lines)); print("--")
-PY
-)
+  a=$(python3 "$ROOT/tools/ci/py/smoke_checks/doctor_readiness.py" </dev/null 2>&1)
   ft=$(mktemp -d "${TMPDIR:-/tmp}/vh-nopy.XXXXXX"); mkdir -p "$ft/bin"
   for f in /usr/bin/* /bin/*; do n=$(basename "$f"); case "$n" in python*|pydoc*) continue ;; esac; [ -e "$ft/bin/$n" ] || ln -s "$f" "$ft/bin/$n"; done
   for n in node ffmpeg git; do command -v "$n" >/dev/null && ln -sf "$(command -v "$n")" "$ft/bin/$n"; done
@@ -1019,17 +399,7 @@ PY
   fu() { env PATH="$ft/bin:$PATH" HF_HOME="$ft/hf" "$VH_BASH" "$ROOT/bin/vh" "$@" 2>&1; }
   a=$(fu tts "$ft/p"); b=$(fu tts "$ft/p" --align local); c=$(fu voices audition --provider qwen --voices x --text "$ft/t.txt"); d=$(fu pace "$ft/p" --align whisper)
   calls=$(cat "$ft/calls" 2>/dev/null); : > "$ft/calls"; e=$(fu tts "$ft/q"); re=$?; qcalls=$(cat "$ft/calls" 2>/dev/null)
-  g=$(python3 - "$ft/hf" <<'PY'
-import contextlib, io, os, subprocess, sys, time
-code = ("import contextlib, io, sys, time, os; sys.path.insert(0, 'tools/audio'); import firstuse; d = sys.argv[1]; os.makedirs(d, exist_ok=True)\n"
-        "with contextlib.redirect_stdout(io.StringIO()):\n"
-        "    st = firstuse.show_progress(1.8, every=0.2, folder=d)\n"
-        "    for i in range(3): open(os.path.join(d, f'x{i}'), 'wb').write(b'0' * 100_000_000); time.sleep(0.35)\n"
-        "    st.set()\n")
-r = subprocess.run([sys.executable, "-c", code, sys.argv[1]], capture_output=True, text=True)
-print(r.stdout.count("model:"))
-PY
-)
+  g=$(python3 "$ROOT/tools/ci/py/smoke_checks/firstuse_progress.py" "$ft/hf" </dev/null)
   case "$(uname -s) $(uname -m)" in
     "Darwin arm64")
       if case "$a" in *"first use of the local voice: about 2.6 GB to download once"*"--provider edge needs only a small package"*) true ;; *) false ;; esac \
@@ -1104,38 +474,7 @@ exit 2"
   # between its read and its write); a key given as None goes, an unknown one stays; set_mirror writes what the command writes;
   # a file that is not a JSON object is kept as settings.json.bad; one of a newer version is not written over; an XDG_CONFIG_HOME
   # that is not absolute is ignored; a key nested in another is not the mirror; an unwritable folder is one line, no traceback
-  a=$(cd "$ROOT" && XDG_CONFIG_HOME="$mt/w" HOME="$mh" python3 - <<'PY' 2>&1
-import json, os, subprocess, sys, time
-sys.path.insert(0, "tools"); import settings
-first = ("import sys, time; sys.path.insert(0, 'tools'); import settings\n"
-         "with settings.locked():\n    d = settings.load(); open(sys.argv[1], 'w').close(); time.sleep(1.0); d['a'] = 1; settings._write(d)\n")
-flag = os.path.join(os.environ["XDG_CONFIG_HOME"], "held"); os.makedirs(os.environ["XDG_CONFIG_HOME"], exist_ok=True)
-pa = subprocess.Popen([sys.executable, "-c", first, flag])
-while not os.path.exists(flag): time.sleep(0.01)
-settings.update({"b": 1}); pa.wait()
-d = json.load(open(settings.path())); out = [d.get("a"), d.get("b")]
-settings.update({"mirror": "cn"}); settings.update({"mirror": None, "studio_theme": "dark"}); d = json.load(open(settings.path()))
-out += [d.get("mirror"), d.get("studio_theme"), d.get("version")]
-mine = settings.set_mirror("cn", "a test"); subprocess.run([sys.executable, "tools/settings.py", "mirror", "off"], capture_output=True)
-cmd_off = {k: v for k, v in json.load(open(settings.path())).items() if k.startswith("mirror")}
-settings.set_mirror("off"); fn_off = {k: v for k, v in json.load(open(settings.path())).items() if k.startswith("mirror")}
-out += [mine.get("mirror"), cmd_off == fn_off]
-p = settings.path(); p.write_text('{"mirror": "cn", "studio_theme": "da'); r = subprocess.run([sys.executable, "tools/settings.py", "mirror", "auto"], capture_output=True, text=True)
-out += [p.with_name("settings.json.bad").read_text().startswith('{"mirror": "cn"'), "kept as settings.json.bad" in r.stderr, settings.mirror()]
-p.write_text('{"version": 2, "mirror": "off"}'); r = subprocess.run([sys.executable, "tools/settings.py", "mirror", "cn"], capture_output=True, text=True)
-out += [r.returncode, json.loads(p.read_text())["version"], "newer" in r.stderr]
-p.write_text('{"version": 1, "x": {"mirror": "cn"}}'); out += [subprocess.run(["bash", "bin/vh", "settings", "mirror", "--get"], capture_output=True, text=True).stdout.strip()]
-clean = {k: v for k, v in os.environ.items() if k not in ("OVH_MIRROR", *(r["variable"] for r in settings.mirrors() if r["variable"]))}
-out += [all(v is None for v in json.loads(subprocess.run(["bash", "bin/vh", "settings", "--json"], capture_output=True, text=True, env=clean).stdout)["environment"].values())]
-out += [str(settings.path()).startswith(os.environ["XDG_CONFIG_HOME"]),
-        subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'tools'); import settings; print(settings.path())"],
-                       capture_output=True, text=True, env=dict(os.environ, XDG_CONFIG_HOME="rel")).stdout.strip() == os.path.join(os.environ["HOME"], ".config/ovh/settings.json")]
-ro = os.path.join(os.environ["XDG_CONFIG_HOME"], "..", "ro2"); os.makedirs(ro); os.chmod(ro, 0o555)
-r = subprocess.run([sys.executable, "tools/settings.py", "mirror", "cn"], capture_output=True, text=True, env=dict(os.environ, XDG_CONFIG_HOME=os.path.abspath(ro)))
-os.chmod(ro, 0o755); out += [r.returncode, "Traceback" in r.stderr, "could not be kept" in r.stderr]
-print(*out)
-PY
-)
+  a=$(cd "$ROOT" && XDG_CONFIG_HOME="$mt/w" HOME="$mh" python3 "$ROOT/tools/ci/py/smoke_checks/settings_writers.py" </dev/null 2>&1)
   if [ "$a" = "1 1 None dark 1 cn True True True auto 1 2 True auto True True True 1 False True" ]
   then ok "settings: two writers both land (the second waits for the first's lock); None takes a key out, an unknown one stays; set_mirror writes what the command writes; a broken file kept as .bad; a newer version not written over; one reader (a nested key is not the mirror); a relative XDG_CONFIG_HOME ignored; an unwritable folder one line"
   else bad "settings: $a"; fi
@@ -1155,15 +494,7 @@ PY
   # a sheet shows the sketch as it is: unchanged, sample keeps it without rendering; check names a sketch changed since
   # its sheet, a sheet over its size, and a sketch that leans on a clock (tools/purity.py)
   a=$(vh recipes sample button-to-player 2>&1); rc=$?
-  b=$(python3 - <<'PY' 2>&1
-import sys; sys.path.insert(0, "tools"); import recipes as R
-lib = R.load_library(); p, fm = lib["button-to-player"]
-lib["button-to-player"] = (p, {**fm, "sketch_sha": "000000000000"})
-R.SHEET_MAX_KB = 1
-probs = R.library_checks(lib)
-print("stale" if any("button-to-player.md: its sketch changed since its sheet" in x for x in probs) else "no stale", "big" if any("button-to-player.jpg" in x and "at most 1 kB" in x for x in probs) else "no big")
-PY
-)
+  b=$(python3 "$ROOT/tools/ci/py/smoke_checks/recipes_sketches.py" </dev/null 2>&1)
   sed 's/^id: .*/id: ci-impure/; s/const { W, H } = lib/const { W, H } = lib, j = Math.random()/' recipes/ui/button-to-player.md > "$t/impure.md"
   c=$(vh recipes check "$t/impure.md" 2>&1); rc2=$?
   case "$rc:$a|$b|$rc2:$c" in "0:"*"is the sketch as it is"*"|stale big|1:"*"Math.random (hard rule 1"*) ok "recipes: an unchanged sketch is not rendered again; check names a sheet behind its sketch, a sheet too big and a sketch on a clock" ;;
@@ -1187,18 +518,7 @@ PY
     *) bad "packcheck on tags (rc $rc): $a" ;; esac
   # what X takes for a link (twitter-text's rules): a bare domain with a TLD it knows, with its path, Chinese straight
   # before it staying text; not after - _ . / @ $, not a file name with a TLD it does not know, not a host with no TLD
-  if a=$(python3 - <<'PY'
-import sys; sys.path.insert(0, "tools"); import packcheck as P
-cases = {"example.com/path": 23, "看这里：example.com，很好": 37, "x.com": 23, "packcheck.py": 23, "www.github.com/a/b": 23,
-         "b23.tv/BV1x": 23, "example.co.uk": 23, "bit.ly/abc?x=1": 23, "example.com?x=1": 27, "example.com:8080/x": 23,
-         "两个 https://a.io 和 b.io": 55, "https://example.com，后面": 29, "https://ex.com/a_(b).": 24, "ex.com/a.": 24,
-         "foo_bar.com": 11, "Node.js": 7, "tools/x.py": 10, "-x.com": 6, "a@example.com": 13, "$example.com": 12, "ex.comm": 7,
-         "https://localhost:3000/x": 24, "v1.2.3": 6, "a" * 63 + ".com": 23, "x" * 70 + ".com": 74, "看" * 70 + "example.com": 151,
-         "a." * 3000 + " example.com": 6024}   # a label over 63 characters (in punycode) is no link, as on X; a long dotted run
-bad = [f"{k!r}: {P.x_length(k)} (want {v})" for k, v in cases.items() if P.x_length(k) != v]
-print("; ".join(bad)); sys.exit(1 if bad else 0)
-PY
-  ); then ok "packcheck: X's links as twitter-text finds them, bare domains (example.com/path) included, not foo_bar.com, Node.js or tools/x.py"
+  if a=$(python3 "$ROOT/tools/ci/py/smoke_checks/packcheck_links.py" </dev/null); then ok "packcheck: X's links as twitter-text finds them, bare domains (example.com/path) included, not foo_bar.com, Node.js or tools/x.py"
   else bad "packcheck, X's links: $a"; fi
   rm -rf "$t"
   if ! command -v ffmpeg >/dev/null; then skip "mux / gif smoke" "ffmpeg not installed"; return; fi
@@ -1225,21 +545,7 @@ PY
     -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -shortest "$t/m0.mp4" \
     && vh mux "$t/m0.mp4" "$t/a.wav" "$t/master.mp4" --allow-short "$t/zhang/captions.zh.srt" >/dev/null
   a=$(vh deliver "$t/master.mp4" --max-gb 0.0005 --samples 2 2>&1); rc=$?
-  if [ $rc = 0 ] && [ -s "$t/master.upload.mp4" ] && printf '%s' "$a" | grep -q 'PSNR against the master' && python3 - "$t/master.upload.mp4" <<'PY'
-import json, os, subprocess, sys
-f = sys.argv[1]
-st = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", f], capture_output=True, text=True).stdout)["streams"]
-v = next(s for s in st if s["codec_type"] == "video")
-keys = [l.split(",")[0] for l in subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", f],
-                                                capture_output=True, text=True).stdout.split() if "K" in l.split(",")[1]]
-ok = os.path.getsize(f) <= 500_000 and (v["pix_fmt"], v["color_range"], v["color_space"], v["color_transfer"], v["color_primaries"]) == ("yuv420p", "tv", "bt709", "bt709", "bt709")
-ok = ok and [s["codec_type"] for s in st] == ["video", "audio", "subtitle"] and [round(float(k), 3) for k in keys] == [0.0]
-sys.path.insert(0, "tools")
-import schemalite
-rec = json.load(open(f + ".deliver.json"))
-ok = ok and rec["version"] == 1 and not schemalite.problems(schemalite.load("tools/schemas/deliver.schema.json"), rec)
-sys.exit(0 if ok else 1)
-PY
+  if [ $rc = 0 ] && [ -s "$t/master.upload.mp4" ] && printf '%s' "$a" | grep -q 'PSNR against the master' && python3 "$ROOT/tools/ci/py/smoke_checks/deliver_upload.py" "$t/master.upload.mp4" </dev/null
   then ok "deliver: the upload copy fits the size asked for, keeps BT.709 and the sound and subtitle tracks, and says its PSNR; its record is version 1 and fits its schema"
   else bad "deliver (exit $rc): $(printf '%s' "$a" | tail -c 600)"; fi
   a=$(vh deliver "$t/master.mp4" --for bilibili,youtube --out "$t/master.platform.mp4" --psnr off 2>&1); rc=$?
@@ -1501,12 +807,7 @@ print(s.duration_tag({"DURATION-eng": "00:00:03.000000000"}), s.duration_tag({"E
     case "$rc:$a|$rb:$b" in 1:*"LAPSED (已失效"*"isolated frame at 1 s: the picture there changed"*"|1:"*"1.500 s"*"unused (confirmed.json): isolated frame at 1 s"*'"at": "1.500"'*)
         ok "check: another flash at the confirmed time lapses it, a moved one leaves it unused and fails" ;; *) bad "check on a changed or moved flash ($rc/$rb): $a | $b" ;; esac
     printf '%s\n' "$a" | fill NOTES-missing.md "$t/cf/c2.json"; printf '%s\n' "$a" | fill STORYBOARD.md "$t/cf/c3.json"
-    python3 - "$t/cf" <<'PY'
-import json, sys
-d = sys.argv[1]; good = json.load(open(d + "/c3.json"))["items"][0]
-json.dump({"items": [json.load(open(d + "/c2.json"))["items"][0], dict(good, why=" "), dict(good, tool="check.static"),
-                     dict(good, evidence="audio/"), dict(good, evidence="../outside.md"), dict(good, evidence="link.md S01")]}, open(d + "/confirmed.json", "w"))
-PY
+    python3 "$ROOT/tools/ci/py/smoke_checks/check_evidence.py" "$t/cf" </dev/null
     echo outside > "$t/outside.md"; ln -s "$t/outside.md" "$t/cf/link.md"
     a=$(vh check "$t/cf/odd-blue.mp4" 2>&1); rc=$?
     case "$rc:$a" in 1:*"item 1"*"evidence: NOTES-missing.md is not in the project"*"item 2"*"no why"*"item 3"*"the motion lines are advice"*"item 4"*"evidence: audio/ is a folder, not a file"*"item 5"*"evidence: ../outside.md is outside the project"*"item 6"*"evidence: link.md is outside the project"*)
@@ -1520,32 +821,12 @@ PY
     # --json: the same checks as findings (kind, severity, time, frame, evidence, confirmed), on stdout and kept as
     # out/check/<name>.check.json; the exit status as without it; a confirmation from the record's own entry passes it
     a=$(vh check "$t/cf/odd.mp4" --json 2>/dev/null); rc=$?
-    python3 - "$t/cf" "$a" <<'PY' > "$t/cf/j1.txt" 2>&1; rc2=$?
-import json, os, sys
-d, out = sys.argv[1], sys.argv[2]
-j = json.loads(out); rec = json.load(open(d + "/out/check/odd.check.json", encoding="utf-8"))
-iso = [f for f in j["findings"] if f["kind"] == "check.iso"]
-ok = j == rec and j["version"] == 1 and j["exit"] == 1 and j["verdict"] == "fail" and j["video"] == "odd.mp4" and j["record"] == "out/check/odd.check.json"
-st = os.stat(d + "/odd.mp4")   # the film's size and mtime_ns as checked: what status and versions compare with the film later
-ok = ok and j["size"] == st.st_size and j["mtime_ns"] == st.st_mtime_ns
-ok = ok and len(iso) == 1 and iso[0]["severity"] == "fail" and iso[0]["t"] == 1.0 and iso[0]["frame"] == 30 and iso[0]["confirmed"] is False
-ok = ok and iso[0]["confirm"]["tool"] == "check.iso" and iso[0]["evidence"]["key"].startswith("pic:") and j["counts"]["fail"] == 1
-json.dump({"items": [dict(iso[0]["confirm"], why="the red flash", evidence="STORYBOARD.md S01")]}, open(d + "/confirmed.json", "w"))
-print(out[:300]); sys.exit(0 if ok else 1)
-PY
+    python3 "$ROOT/tools/ci/py/smoke_checks/check_json_iso.py" "$t/cf" "$a" </dev/null > "$t/cf/j1.txt" 2>&1; rc2=$?
     b=$(vh check "$t/cf/odd.mp4" --json 2>/dev/null); rc3=$?
     c=$(vh check "$t/sp/out/fps25.mp4" --json 2>/dev/null); rc4=$?
     d=$(vh check "$t/clean.mp4" --json 2>/dev/null); rc5=$?
     e=$(vh clean "$t/cf" 2>&1)
-    if [ $rc = 1 ] && [ $rc2 = 0 ] && [ $rc3 = 0 ] && [ $rc4 = 1 ] && [ $rc5 = 0 ] && [ ! -e "$t/check" ] && python3 - "$b" "$c" "$d" <<'PY'
-import json, sys
-b, c, d = (json.loads(x) for x in sys.argv[1:4])
-iso = [f for f in b["findings"] if f["kind"] == "check.iso"]
-spec = [f for f in c["findings"] if f["kind"] == "check.spec"]
-sys.exit(0 if iso and iso[0]["confirmed"] is True and iso[0]["severity"] == "info" and iso[0]["evidence"]["entry"]["why"] == "the red flash"
-         and b["verdict"] == "pass" and spec and spec[0]["severity"] == "fail" and "25.000 fps" in spec[0]["message"]
-         and spec[0]["evidence"]["measured"]["fps"] == 25 and d["record"] is None and d["verdict"] == "pass" else 1)
-PY
+    if [ $rc = 1 ] && [ $rc2 = 0 ] && [ $rc3 = 0 ] && [ $rc4 = 1 ] && [ $rc5 = 0 ] && [ ! -e "$t/check" ] && python3 "$ROOT/tools/ci/py/smoke_checks/check_json_record.py" "$b" "$c" "$d" </dev/null
     then case "$e" in *"stays in out/check (bin/vh check's records): "*"out/check/odd.check.json"*) ok "check --json: findings with kind, severity, time, frame, evidence and confirmation, the same exit status, kept as out/check/<name>.check.json (clean keeps it); none kept outside a project" ;;
         *) bad "clean does not keep check records: $(printf '%s' "$e" | tail -c 300)" ;; esac
     else bad "check --json (rc $rc/$rc2/$rc3/$rc4/$rc5): $(tail -c 300 "$t/cf/j1.txt") | $(printf '%s' "$b$c" | head -c 600)"; fi
@@ -1603,48 +884,7 @@ print([x["evidence"]["duration"] for x in f])')
       # to zero, or a hard-edged −30 dB drop) is a change since tts made it and fails there; a mix overwritten after its
       # record (a bed that drops out over a pause) is judged as any mix, and so are a record with edit=, stems with SFX, and a
       # voice with no timeline; the voice's "silent" is 40 dB under its own level, so a quiet file is judged alike
-      voice_film() { uv run -q --no-project --with numpy python - "$@" <<'PY'
-import hashlib, json, os, sys, wave
-import numpy as np
-root, kind = sys.argv[1], sys.argv[2]; sr = 48000; gain = 10 ** (-55 / 20) if kind == "quiet" else 1.0
-def syllables(n, k):   # n of 0.22 s, a harmonic voice at 180 Hz; between them it dips 14 dB, never to zero
-    t = np.arange(int(.22 * sr * n)) / sr; f0 = 180 * (1 + .02 * np.sin(2 * np.pi * 5 * t + k))
-    ph = 2 * np.pi * np.cumsum(f0) / sr; x = sum(.3 / h * np.sin(h * ph) for h in range(1, 7))
-    env = .2 + .8 * np.sin(np.pi * (t % .22) / .22) ** 2; return x * env
-def line(k):   # four syllables, a comma's pause (40 ms down to zero, 300 ms of it, back up), four more
-    a, b = syllables(4, k), syllables(4, k + 1); f = int(.04 * sr)
-    a[-f:] *= np.linspace(1, 0, f); b[:f] *= np.linspace(0, 1, f); return np.concatenate([a, np.zeros(int(.3 * sr)), b]) * gain
-def wav(p, x):
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with wave.open(p, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(np.round(np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
-sha = lambda f: hashlib.sha256(open(os.path.join(root, f), "rb").read()).hexdigest()   # noqa: E731
-parts, segs, at, joined = [np.zeros(int(.3 * sr))], [], .3, [{"silence": int(.3 * sr)}]   # what tts joins, and records it joined
-for i in range(4):
-    x = line(i); f = f"audio/vo/zh/{i + 1:02d}.wav"; wav(os.path.join(root, f), x)
-    segs.append({"id": f"s{i + 1}", "text": "一二三四，五六七八。", "start": round(at, 3), "end": round(at + len(x) / sr, 3), "file": f})
-    parts += [x, np.zeros(int(.5 * sr))]; at += len(x) / sr + .5; joined += [{"file": f, "sha256": sha(f)}, {"silence": int(.5 * sr)}]
-v = np.concatenate(parts); c = int(round((segs[1]["start"] + .55) * sr)); h, L = int(.03 * sr), int(.3 * sr)   # line 2, its second syllable
-if kind == "fade": v[c:c + L] = 0; v[c - h:c] *= np.linspace(1, 0, h); v[c + L:c + L + h] *= np.linspace(0, 1, h)
-if kind == "hard": v[c:c + L] *= 10 ** (-30 / 20)
-if kind == "gap":   # 0.45 s of line 1's speech with a faded 0.15 s hole in it, put into the silence after line 1
-    g0, n = int(round(segs[0]["end"] * sr)) + int(.02 * sr), int(.45 * sr); src = v[int(segs[0]["start"] * sr):][:n].copy()
-    src[int(.15 * sr):int(.3 * sr)] = 0; src[int(.12 * sr):int(.15 * sr)] *= np.linspace(1, 0, int(.03 * sr)); v[g0:g0 + n] = src; c = g0
-if kind == "take":   # a hole punched into line 2's take after tts made it, and the voice joined again from it (tts --resume)
-    t2 = os.path.join(root, segs[1]["file"]); y = line(1); k = int(.55 * sr); y[k:k + L] = 0; y[k - h:k] *= np.linspace(1, 0, h); wav(t2, y)
-    v[c - h:c + L] = (v[c - h:c + L] * np.concatenate([np.linspace(1, 0, h), np.zeros(L)]))
-if kind == "quiet":   # the mix of this quiet voice, made by hand at +55 dB with a cut mid-word the voice does not have
-    m = v / gain * .5; m[c:c + L] *= 10 ** (-30 / 20)   # and a floor under it, as a mix with room tone has (no digital silence)
-    wav(os.path.join(root, "cut-mix.wav"), m + .003 * np.random.default_rng(7).standard_normal(len(m)))
-if kind in ("fx", "fxgap"):   # an effect bus: a beep over line 2's comma pause (fxgap: the effect itself drops out for 0.25 s)
-    t_ = np.arange(len(v)) / sr; s2 = segs[1]["start"]; fx = .3 * np.sin(2 * np.pi * 900 * t_) * ((t_ > s2 + .75) & (t_ < s2 + 1.35))
-    if kind == "fxgap": fx[(t_ > s2 + .93) & (t_ < s2 + 1.18)] = 0
-    wav(os.path.join(root, "audio/fx.wav"), fx)
-wav(os.path.join(root, "audio/voiceover.zh.wav"), v)
-doc = {"provider": "stand-in", "lang": "zh", "duration": round(len(v) / sr, 3), "segments": segs, "joined": joined}
-if kind == "paced": doc.pop("joined"); doc["pace"] = {"from": "audio/voiceover.zh.raw.wav"}; [x.pop("file") for x in segs]   # what bin/vh pace writes
-json.dump(doc, open(os.path.join(root, "audio/timeline.zh.json"), "w"), ensure_ascii=False)
-print(f"{c / sr:.2f}")
-PY
+      voice_film() { uv run -q --no-project --with numpy python "$ROOT/tools/ci/py/smoke_checks/voice_film.py" "$@" </dev/null
       }
       mxr() { ( cd "$1" && shift && python3 "$ROOT/tools/audio/mix.py" "$@" >/dev/null 2>&1 ); }   # from the film's folder, voice= relative
       for k in clean fade hard quiet; do voice_film "$t/cf/v-$k" "$k" > "$t/cf/v-$k.at"; done
@@ -1661,14 +901,7 @@ PY
       ffmpeg -nostdin -v error -y -i "$t/cf/v-stale/mix.wav" -f lavfi -i "aevalsrc='0.05*sin(2*PI*330*t)*(1-between(t,2.0,6.5))':s=48000:d=12" \
         -filter_complex "[0:a][1:a]amix=inputs=2:duration=first:normalize=0" -c:a pcm_s16le "$t/cf/v-stale/over.wav" && mv "$t/cf/v-stale/over.wav" "$t/cf/v-stale/mix.wav"
       # edit= in a record that vouches for its mix: the footage's sounds are on the SFX bus, not a voice alone
-      cp -R "$t/cf/v-clean" "$t/cf/v-edit"; ROOT="$ROOT" python3 - "$t/cf/v-edit" <<'PY'
-import json, os, sys
-sys.path.insert(0, os.path.join(os.environ["ROOT"], "tools/audio")); import mixstate as M
-d = sys.argv[1]; mix = os.path.join(d, "mix.wav"); inputs = [{"path": "audio/voiceover.zh.wav", "sha256": M.digest(os.path.join(d, "audio/voiceover.zh.wav"))}]
-args = ["voice=audio/voiceover.zh.wav", "edit=edit.json"]
-json.dump({"version": 1, "status": "complete", "args": args, "args_sha256": M.json_hash(args), "inputs": inputs, "inputs_sha256": M.json_hash(inputs),
-           "output_sha256": M.digest(mix)}, open(mix + ".mix.json", "w"))
-PY
+      cp -R "$t/cf/v-clean" "$t/cf/v-edit"; ROOT="$ROOT" python3 "$ROOT/tools/ci/py/smoke_checks/mix_record_edit.py" "$t/cf/v-edit" </dev/null
       # stems: a profile mix of the voice alone, then the same with an SFX stem that is not silent
       ( cd "$t/cf/v-clean" && uv run -q --no-project --with numpy --with scipy python "$ROOT/tools/audio/mix.py" pmix.wav voice=audio/voiceover.zh.wav profile=explainer stems=st >/dev/null 2>&1 )
       cp -R "$t/cf/v-clean/st" "$t/cf/v-clean/st-mus"; ffmpeg -nostdin -v error -y -f lavfi -i "aevalsrc='0.1*sin(2*PI*330*t)':s=48000:d=12" -ac 2 -c:a pcm_s16le "$t/cf/v-clean/st-mus/music.wav"
@@ -1703,29 +936,12 @@ PY
       then ok "qa scan: every sample of what bin/vh tts joined (speech put into a gap, a take changed and joined again fail there); a voice with an effect bus passes where the effect is silent, and an effect that drops out over a pause fails; a paced voice and a copied mix judged as any mix, saying why"
       else bad "qa scan, the joined voice ($rc/$rb/$rcc/$rd/$re_): $(printf '%s' "$a" | grep -E 'voice|^✓|^✗') | $(printf '%s' "$b" | grep -E 'voice|^✓|^✗') | $(printf '%s' "$c" | grep -E 'pace|^✓|^✗') | $(printf '%s' "$d" | grep -E 'voice|^✓|^✗') | $(printf '%s' "$e" | grep -E 'record|^✓|^✗') | $(printf '%s' "$f" | grep -E 'effect|^\[2\]|^✓|^✗')"; fi
       # tts --resume: a take kept from the run before that is not as tts made it is said, and recorded without its hash
-      a=$(cd "$t/cf/v-clean" && ROOT="$ROOT" python3 - <<'PY' 2>&1
-import json, os, sys
-sys.path.insert(0, os.path.join(os.environ["ROOT"], "tools/audio")); import tts
-from pathlib import Path
-vo, proj = Path("audio/vo/zh"), Path(".")
-parts = [vo / "01.wav", vo / "02.wav"]
-first = tts.joined_parts(parts, vo, proj, set(parts), set())          # made in this run: recorded
-open(vo / "02.wav", "ab").write(b"\0\0")                             # changed after
-again = tts.joined_parts(parts, vo, proj, set(), set())                # kept by --resume
-print(bool(first[1]["sha256"]), again[0]["sha256"] == first[0]["sha256"], again[1]["sha256"])
-PY
-)
+      a=$(cd "$t/cf/v-clean" && ROOT="$ROOT" python3 "$ROOT/tools/ci/py/smoke_checks/tts_resume_hash.py" </dev/null 2>&1)
       case "$a" in *"02.wav: kept from the run before (--resume), but not as tts made it (changed since)"*"True True None") ok "tts: the takes' sha256 recorded as made; one kept by --resume and changed since is said and recorded without it" ;;
         *) bad "tts's record of what it joined: $a" ;; esac
       # a quiet voice file (about −67 dBFS) heard alone: a cut the mix has and the voice does not still counts (its "silent"
       # is 40 dB under its own level, not under −60 dBFS, which all of it is)
-      a=$(cd "$t/cf/v-quiet" && ROOT="$ROOT" uv run -q --no-project --with numpy --with scipy python - <<'PY' 2>&1
-import os, sys
-sys.path.insert(0, os.path.join(os.environ["ROOT"], "tools/audio")); import qa
-o, _, _ = qa.scan("cut-mix.wav", {}, 1.0, None, alone={"voice": "audio/voiceover.zh.wav", "changed": []})
-print(next(x for x in o if x.startswith("[2] dropouts")))
-PY
-)
+      a=$(cd "$t/cf/v-quiet" && ROOT="$ROOT" uv run -q --no-project --with numpy --with scipy python "$ROOT/tools/ci/py/smoke_checks/qa_quiet_voice.py" </dev/null 2>&1)
       case "$a" in *"dropouts (0.1 s RMS < section median − 12 dB): "[1-9]*) ok "qa scan, a quiet voice file alone: a cut the mix has and the voice does not still fails (silent is 40 dB under its own level)" ;;
         *) bad "qa scan, a quiet voice alone: $a" ;; esac
       # room tone: under a voice with no music, so the pauses between its lines (digital zero) are not digital silence and qa
@@ -1745,14 +961,7 @@ PY
       mkdir -p "$t/cf/rt/nouv"; printf '#!/bin/sh\necho "error: Failed to download numpy" >&2; exit 1\n' > "$t/cf/rt/nouv/uv"; chmod +x "$t/cf/rt/nouv/uv"
       off=$(PATH="$t/cf/rt/nouv:$PATH" python3 -S "$ROOT/tools/audio/mix.py" "$t/cf/rt/o.wav" voice="$v" 2>&1); roff=$?
       rec=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["room"]["rms_dbfs"], json.load(open(sys.argv[2])).get("room"))' "$t/cf/rt/a.wav.mix.json" "$t/cf/rt/vm.wav.mix.json")
-      dead=$(uv run -q --no-project --with numpy python - "$t/cf/rt/a.wav" <<'PY'
-import subprocess, sys
-import numpy as np
-raw = subprocess.run(["ffmpeg", "-v", "error", "-i", sys.argv[1], "-f", "f32le", "-ac", "2", "-ar", "48000", "-"], capture_output=True, check=True).stdout
-q = (np.abs(np.frombuffer(raw, "<f4").reshape(-1, 2)).max(1) < 1e-3).astype(np.int8); d = np.diff(np.concatenate([[0], q, [0]]))
-print(int(((np.flatnonzero(d == -1) - np.flatnonzero(d == 1)) >= 960).sum()))
-PY
-)
+      dead=$(uv run -q --no-project --with numpy python "$ROOT/tools/ci/py/smoke_checks/silences_count.py" "$t/cf/rt/a.wav" </dev/null)
       if [ $rb = 1 ] && case "$b" in *"digital silence (< −60 dBFS, ≥ 20 ms): "[1-9]*) true ;; *) false ;; esac && [ "$dead" = 0 ] \
         && cmp -s "$t/cf/rt/a.wav" "$t/cf/rt/a2.wav" && cmp -s "$t/cf/rt/vm.wav" "$t/cf/rt/vm-off.wav" && ! cmp -s "$t/cf/rt/a.wav" "$t/cf/rt/off.wav" \
         && [ "$rec" = "-60.0 None" ] && case "$said" in *"room tone under the voice at -60 dBFS RMS"*"room=off leaves it out"*) true ;; *) false ;; esac \
@@ -1764,10 +973,7 @@ PY
       a=$(qs "$t/cf/audio/mix.wav" 2>&1); rc=$?
       case "$rc:$a" in 1:*'confirm? {"tool": "qa.dropout", "at": "3.100-4.900"'*'confirm? {"tool": "qa.click", "at": "5.950-6.650", "n": 3'*) ok "qa scan in a project offers confirm? lines for a dropout and a click burst" ;; *) bad "qa scan offers (rc $rc): $a" ;; esac
       printf '%s\n' "$a" | fill STORYBOARD.md#S01 "$t/cf/confirmed.json"
-      python3 - "$t/cf/confirmed.json" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1])); d["items"].append({"tool": "qa.silence", "at": "7-7.1", "key": "env:V", "why": "a stop", "evidence": "STORYBOARD.md"}); json.dump(d, open(sys.argv[1], "w"))
-PY
+      python3 "$ROOT/tools/ci/py/smoke_checks/qa_confirmed.py" "$t/cf/confirmed.json" </dev/null
       a=$(qs "$t/cf/audio/mix.wav" 2>&1); rc=$?; b=$(qs "$t/cf/audio/mix.m4a" 2>&1); rb=$?
       case "$rc:$a|$rb:$b" in 0:*"4.90 s  0s: -32.0 dBFS vs median -12.0  confirmed (已确认)"*"3 in confirmed spans"*"not taken (confirmed.json, item 3"*"digital silence is a floor"*"✓ audio QA passed · 4 confirmed"*"|0:"*"confirmed (已确认, confirmed.json): dropout at 3.1-4.9 s"*"✓ audio QA passed"*)
           ok "qa scan: a confirmed dropout and click burst pass and keep their lines; an AAC copy 3 dB down keeps them; silence is not taken" ;; *) bad "qa scan with confirmations ($rc/$rb): $a | $b" ;; esac
@@ -1779,17 +985,7 @@ PY
       # with a part left out of the map, or none, the dropout counts; every open finding carries its evidence; silence stays
       mkdir -p "$t/qs/st"; gen 0.9 "$k3" "$t/qs/mix.wav"; gen 0 '' "$t/qs/st/music.wav"
       ffmpeg -nostdin -v error -f lavfi -i "aevalsrc='0.5*sin(2*PI*220*t)*(1-between(t,7,7.1))':s=48000:d=10" -ac 2 -c:a pcm_s16le "$t/qs/sil.wav"
-      python3 - "$t/qs" <<'PY'
-import json, sys
-d = sys.argv[1]; n = lambda t, e: {"t": t, "end": e, "midi": 62, "vel": 0.8, "part": "guqin#0"}
-base = {"bpm": 60, "offset": 0, "beats": [], "downbeats": [], "sections": [{"name": "a", "start": 0, "end": 10, "bars": 3}], "hits": [],
-        "duration": 10, "bars": [[1, 0, 4], [2, 4, 4], [3, 8, 4]], "bars_note": "[bar, start, beats]"}
-notes = [n(1.0, 3.0), n(5.0, 5.9), n(6.0, 6.2), n(6.3, 6.5), n(6.6, 6.9), n(7.2, 9.5)]
-json.dump({**base, "notes": notes, "unmapped": []}, open(d + "/score.json", "w"))
-json.dump({**base, "notes": notes, "unmapped": ["pad#0"]}, open(d + "/partial.json", "w"))
-json.dump({**base, "bpm": 480, "bars": [[k + 1, k * 0.5, 4] for k in range(20)], "unmapped": [],
-           "notes": [n(k * 0.5 + o, k * 0.5 + o + 0.1) for k in range(20) for o in (0, 0.125)]}, open(d + "/rhythm.json", "w"))
-PY
+      python3 "$ROOT/tools/ci/py/smoke_checks/qa_note_map.py" "$t/qs" </dev/null
       a=$(qs "$t/qs/mix.wav" "$t/qs/score.json" 2>&1); rc=$?; b=$(qs "$t/qs/mix.wav" 2>&1); rb=$?
       case "$rc:$a" in 0:*"dropouts (0.1 s RMS < section median − 12 dB): 0 (1 more where the score itself is quiet"*"3.10-   4.90 s  a: -32.0 dBFS vs median -12.0 · the score rests here (no note held after 3.00 s; next 5.00 s guqin#0)"*"0 sharp discontinuities outside ±40 ms of designed onsets (0 more at designed onsets, 3 where the score starts a note"*"6.000 s"*"6.00 s guqin#0"*"✓ audio QA passed")
           case "$rb:$b" in *"the score"*) bad "qa scan without a score mentions one: $b" ;;

@@ -11,24 +11,7 @@ edit_checks() {
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
   # frame_from and frame_at: the same frame in Python and JS for every frame boundary, a hair either side of it, the
   # values a double computes too small (4.1 s), 6.85 s, a computed duration and a fractional rate
-  if python3 - "$ROOT" <<'PY'
-import json, subprocess, sys
-sys.path.insert(0, sys.argv[1] + "/tools")
-from timegrid import frame_at, frame_from
-cases = []
-for fps in (24, 25, 30, 50, 60):
-    for k in range(0, 400, 7):
-        for d in (0, 1e-7, -1e-7):
-            cases.append((k / fps + d / fps, fps))
-cases += [(6.85, 30), (4.1, 30), (10.04, 30), (57.21333333333333, 30), (1.0, "24000/1001"), (12.2, "24000/1001"), (0.5, [30000, 1001])]
-py = [[frame_from(t, r), frame_at(t, r)] for t, r in cases]
-js = json.loads(subprocess.run(["node", "--input-type=module", "-e",
-    "import { frameFrom, frameAt } from './tools/film/timegrid.mjs'; const c = JSON.parse(process.argv[1]); console.log(JSON.stringify(c.map(([t, r]) => [frameFrom(t, r), frameAt(t, r)])));",
-    json.dumps(cases)], capture_output=True, text=True, cwd=sys.argv[1]).stdout)
-ok = py == js and frame_from(6.85, 30) == 206 and frame_from(4.1, 30) == 123 and frame_from(10.04, 30) == 302 and frame_at(4.1, 30) == 123 \
-    and frame_from(205 / 30 + 1e-7 / 30, 30) == 205 and frame_from(205 / 30 - 1e-7 / 30, 30) == 205
-sys.exit(0 if ok else 1)
-PY
+  if python3 "$ROOT/tools/ci/py/edit_checks/timegrid_py_js.py" "$ROOT" </dev/null
   then ok "timegrid: frame_from and frame_at give the same frame in Python and JS (boundaries ±1e-7 frame, 4.1 s, 6.85 s, 10.04 s, 24000/1001)"
   else bad "timegrid: Python and JS disagree, or a known value is off"; fi
   # build on the fixture: whole frames, the slate said, the same bytes twice; the refusals, each with its exit code
@@ -36,15 +19,7 @@ PY
   a=$(vh edit build "$t/e" 2>&1); rc=$?
   cp "$t/e/out/edit.resolved.json" "$t/r1.json"; vh edit build "$t/e" >/dev/null 2>&1
   if [ $rc = 0 ] && cmp -s "$t/r1.json" "$t/e/out/edit.resolved.json" && printf '%s' "$a" | grep -q '68 frames at 30 fps · 6 entries on V1 (3 pages, 1 image, 1 slate, 1 colour)' \
-     && printf '%s' "$a" | grep -q 'S04: a slate, no source yet' && python3 - "$t/e/out/edit.resolved.json" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1]))
-fr = {e["id"]: e["frames"] for e in d["entries"]}
-ok = fr == {"S01": [0, 9], "S02": [9, 24], "S03": [24, 39], "S04": [39, 45], "S05": [45, 54], "S06": [54, 68]}
-ok = ok and [r["draw"] for r in d["runs"]] == ["page", "page", "still", "slate", "page", "color"] and d["slates"] == ["S04"]
-ok = ok and d["chapters"][1] == {"t": 0.8, "title": "二", "ref": "@|S03"} and d["refs"][0]["kind"] == "timeline" and d["entries"][1]["ref"] == {"end": "@l1>"}
-sys.exit(0 if ok else 1)
-PY
+     && printf '%s' "$a" | grep -q 'S04: a slate, no source yet' && python3 "$ROOT/tools/ci/py/edit_checks/edit_build_fixture.py" "$t/e/out/edit.resolved.json" </dev/null
   then ok "edit build: the fixture in whole frames (@l1>, @l3:三, an end at 2.24 s, off the frame grid), its runs and slates, the same bytes twice"
   else bad "edit build on the fixture (exit $rc): $(printf '%s' "$a" | tail -c 600)"; fi
   vary() {   # vary <name> <python expression on d, the edit list>: a copy of the fixture with that change
@@ -89,14 +64,7 @@ PY
   vh edit init "$t/i2" >/dev/null 2>&1   # a project folded before (its edit.json since taken away): the first fold's copy stays
   if [ "$rc:$rc2:$rc3:$rc4" = 0:2:1:1 ] && [ -f "$t/i/shots.json.folded" ] && [ -f "$t/ig/shots.json" ] && [ ! -e "$t/ig/edit.json" ] \
      && grep -q '"unsure": "?"' "$t/i2/shots.json.folded" && grep -q '"end": 2' "$t/i2/shots.json.folded-2" \
-     && printf '%s' "$c" | grep -q 'a gap between S01 and S02' && printf '%s' "$d" | grep -q 'two shot tables' && python3 - "$t/i" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1] + "/edit.json")); r = json.load(open(sys.argv[1] + "/out/edit.resolved.json"))
-E = d["tracks"][0]["entries"]
-ok = d["fps"] == 25 and d["size"] == [1280, 720] and [e["src"] for e in E] == [None, None] and "start" not in E[1] and E[1]["unsure"] == "?"
-ok = ok and r["frames"] == 100 and r["slates"] == ["S01", "S02"] and r["entries"][1]["frames"] == [38, 100]
-sys.exit(0 if ok else 1)
-PY
+     && printf '%s' "$c" | grep -q 'a gap between S01 and S02' && printf '%s' "$d" | grep -q 'two shot tables' && python3 "$ROOT/tools/ci/py/edit_checks/edit_init_fold.py" "$t/i" </dev/null
   then ok "edit init: shots.json folded into slates (the BRIEF's size and rate), kept as shots.json.folded (a later fold beside it, -2); a second init, shots with a gap, two shot tables refused"
   else bad "edit init (exit $rc:$rc2:$rc3:$rc4): $(printf '%s' "$a$b$c$d" | tail -c 700)"; fi
   # the rest draws: a browser (the first render says when there is none). Few renders, one worker where they are
@@ -109,24 +77,7 @@ PY
   a=$(vh render "$t/one/ch.html" --gop 15 --workers 1 --out "$t/one/page.mp4" 2>&1); rc=$?
   case "$rc:$a" in 2:*"needs a headless Chrome"*) no_chrome "edit lists drawn"; rm -rf "$t"; return ;; esac
   a=$(vh render "$t/one" --gop 15 --workers 1 --out "$t/one/edit.mp4" 2>&1); rc=$?
-  if [ $rc = 0 ] && python3 - "$t/one" <<'PY'
-import json, re, subprocess, sys
-d = sys.argv[1]
-md5 = lambda f: [l.split(",")[-1].strip() for l in subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "framemd5", "-"], capture_output=True, text=True).stdout.splitlines() if l and not l.startswith("#")]   # noqa: E731
-a, b = md5(d + "/page.mp4"), md5(d + "/edit.mp4")
-same = a == b
-if not same and len(a) == len(b):   # a browser that rasterises a page differently twice: the same picture is 45 dB or more
-    r = subprocess.run(["ffmpeg", "-v", "info", "-i", d + "/page.mp4", "-i", d + "/edit.mp4", "-lavfi", "psnr", "-f", "null", "-"], capture_output=True, text=True).stderr
-    m = re.findall(r"min:(inf|[\d.]+)", r)
-    same = bool(m) and (m[-1] == "inf" or float(m[-1]) >= 45)
-side = json.load(open(d + "/edit.mp4.render.json"))
-ok = len(a) == 17 and len(b) == 17 and same and side["kind"] == "edit" and side["page"] == "edit.json" and side["runs"][0]["chunks"][0]["key"]
-for f in ("/page.mp4", "/edit.mp4"):   # the last chunk is 2 frames: the frame rate stays whole, a constant-rate decode gives 17 frames
-    rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0", d + f], capture_output=True, text=True).stdout.strip()
-    n = len(subprocess.run(["ffmpeg", "-v", "error", "-i", d + f, "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout)
-    ok = ok and rate == "30/1" and n == 17
-sys.exit(0 if ok else 1)
-PY
+  if [ $rc = 0 ] && python3 "$ROOT/tools/ci/py/edit_checks/render_one_entry.py" "$t/one" </dev/null
   then ok "render: a one-entry edit list of a film-clock page (0.54 s) is the page's 17 frames, the same pictures, and its sidecar records the runs and chunk keys; with a last chunk of 2 frames both stay 30/1, 17 frames decoded at a constant rate ($(printf '%s' "$a" | grep -o '[0-9]* ms a frame' | head -1) here)"
   else bad "render of a one-entry edit list (exit $rc): $(printf '%s' "$a" | tail -c 600)"; fi
   # runs of 6, 1, 2 and 7 frames at --gop 5 (chunks of 1 and 2 frames in the middle, and a run of each): every packet one
@@ -135,17 +86,7 @@ PY
 json.dump({"v": 1, "fps": 30, "size": [160, 90], "sources": {f"c{i}": {"color": c} for i, c in enumerate(C)},
            "tracks": [{"id": "V1", "entries": [{"id": f"S{i + 1:02d}", "src": f"c{i}", "dur": n / 30} for i, n in enumerate(L)]}]}, open(sys.argv[1], "w"))' "$t/short/edit.json"
   a=$(vh render "$t/short" --gop 5 --workers 1 2>&1); rc=$?
-  if [ $rc = 0 ] && python3 - "$t/short/out/edit.mp4" <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-durs = {l.strip() for l in subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=duration", "-of", "csv=p=0", f],
-                                          capture_output=True, text=True).stdout.split()}
-raw = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-vf", "scale=1:1:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
-C = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)]
-want = [c for c, n in zip(C, [6, 1, 2, 7]) for _ in range(n)]
-got = [tuple(raw[3 * i:3 * i + 3]) for i in range(len(raw) // 3)]
-sys.exit(0 if len(durs) == 1 and len(got) == 16 and all(max(abs(x - y) for x, y in zip(g, w)) <= 40 for g, w in zip(got, want)) else 1)
-PY
+  if [ $rc = 0 ] && python3 "$ROOT/tools/ci/py/edit_checks/render_gop_runs.py" "$t/short/out/edit.mp4" </dev/null
   then ok "render: runs of 6, 1, 2 and 7 frames at --gop 5 join with every packet one frame long; a constant-rate decode gives the 16 frames, each its own colour"
   else bad "render of short runs (exit $rc): $(printf '%s' "$a" | tail -c 400)"; fi
   # the fixture rendered; a new take of the narration (line 1 ends 0.1 s earlier): S02 is 3 frames shorter, S03 3
@@ -163,25 +104,7 @@ PY
   if [ "$rc:$rc2:$rc3" = 0:2:0 ] && printf '%s' "$a" | grep -q 'S03 moved −0.100 s (−3 frames) (audio/timeline.zh.json changed); S02 is shorter by 0.100 s (3 frames)' \
      && printf '%s' "$b" | grep -q 'S03 moved −0.100 s (another take of the narration)' && printf '%s' "$b" | grep -q 'S02.c1 moved −0.075 s' \
      && printf '%s' "$c" | grep -q 'the edit list changed in S02, S03' && [ ! -e "$p/out/s5.mp4" ] && printf '%s' "$d" | grep -q "frames: 68 (the film: 68) ✓" \
-     && python3 - "$p" "$p/why.txt" <<'PY'
-import json, re, subprocess, sys
-p = sys.argv[1]
-md5 = lambda f: [l.split(",")[-1].strip() for l in subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "framemd5", "-"], capture_output=True, text=True).stdout.splitlines() if l and not l.startswith("#")]   # noqa: E731
-a, b = md5(p + "/out/film.mp4"), md5(p + "/out/fresh.mp4")
-same, psnr = a == b, None
-if not same and len(a) == len(b):
-    r = subprocess.run(["ffmpeg", "-v", "info", "-i", p + "/out/film.mp4", "-i", p + "/out/fresh.mp4", "-lavfi", "psnr", "-f", "null", "-"], capture_output=True, text=True).stderr
-    m = re.findall(r"min:(inf|[\d.]+)", r)
-    psnr = m[-1] if m else None
-    same = bool(m) and (m[-1] == "inf" or float(m[-1]) >= 45)
-side = json.load(open(p + "/out/film.mp4.render.json"))
-runs = {r["entry"]: (r["frames"], [c["frames"] for c in r["chunks"]]) for r in side["runs"]}
-ok = same and len(a) == 68 and runs.get("S02") == ([9, 21], [[9, 19], [19, 21]]) and (runs.get("S03") or [None])[0] == [21, 39] and (runs.get("S05") or [None, None])[1] == [[45, 54]]
-# what failed, for the line below (on GitHub's macOS runner, 11-24, this failed with every command's exit as wanted)
-open(sys.argv[2], "w", encoding="utf-8").write(f"patched vs fresh: {len(a)} and {len(b)} frames (want 68), "
-    + ("the same frames" if a == b else f"min PSNR {psnr} (want 45 or more)") + f"; runs S02 {runs.get('S02')}, S03 {runs.get('S03')}, S05 {runs.get('S05')}")
-sys.exit(0 if ok else 1)
-PY
+     && python3 "$ROOT/tools/ci/py/edit_checks/new_take_entries.py" "$p" "$p/why.txt" </dev/null
   then ok "a new take moves the entries (build and cues say by how much); patch refuses an entry away from what changed, puts back the one that moved: the frames a whole render makes, the sidecar's runs the edit list's now"
   else bad "edit list after a new take (cues $rc, patch S05 $rc2, patch S03 $rc3): $(cat "$p/why.txt" 2>/dev/null || echo "a step before the frame comparison failed") | $(printf '%s' "$a" | tail -c 300) | $(printf '%s' "$b" | tail -c 300) | $(printf '%s' "$c$d" | tail -c 500)"; fi
   # determinism by runs (on two: a page on its own clock, an image with a push); frames at a time and into an entry; the
@@ -194,16 +117,7 @@ d.pop("chapters", None); json.dump(d, open(f, "w"), ensure_ascii=False)' "$t/d3/
   python3 -c 'import json, sys; f = sys.argv[1]; d = json.load(open(f)); d["video"] = "out/film.mp4"; json.dump(d, open(f, "w"), ensure_ascii=False)' "$p/edit.json"
   c=$(vh storyboard "$p" 2>&1); rc3=$?
   d=$(vh thumbs "$p/out/film.mp4" --every 1 --width 80 --json 2>&1); rc4=$?
-  e=$(python3 - "$p" <<'PY'
-import sys
-sys.path.insert(0, "tools")
-from pathlib import Path
-import project_reader as reader
-w = []
-s = reader._shots(Path(sys.argv[1]), [], [], w)
-print(len(s.get("items", [])), [x["id"] for x in s.get("items", [])][:2], w)
-PY
-)
+  e=$(python3 "$ROOT/tools/ci/py/edit_checks/entries_without_shots.py" "$p" </dev/null)
   if [ "$rc:$rc2:$rc3:$rc4" = 0:0:0:0 ] && printf '%s' "$a" | grep -q 'an edit list, 2 runs' && printf '%s' "$a" | grep -q 'determinism: holds' \
      && [ -s "$t/fe/edit-S03-t0000.200.png" ] && printf '%s' "$c" | grep -q 'shots from: edit.json' && [ "$e" = "6 ['S01', 'S02'] []" ] \
      && printf '%s' "$d" | python3 -c 'import json, sys; d = json.load(sys.stdin); sys.exit(0 if [s["id"] for s in d["shots"]] == ["S01", "S02", "S03", "S04", "S05", "S06"] and "edit list" in d["shots_from"] else 1)'

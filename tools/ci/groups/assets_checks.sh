@@ -7,66 +7,7 @@ footage_checks() {   # bin/vh footage (tools/assets/footage.py) from recorded an
   # with its credits. doctor --probe answers the key-less sites from recordings
   local t fr fp a b rc rc2 rc3 rc4 rc5 rc6
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); fr="$t/fr"; cp -R tools/assets/fixtures/footage/responses "$fr"
-  if a=$(python3 - "$fr" <<'PY'
-import json, subprocess, sys
-sys.path.insert(0, "tools/assets")
-import fetch, footage as F
-fr, bad = sys.argv[1], []
-R = fetch.Replay(fr)
-want = {("nasa", "Artemis II launch", 5): {"nasa:KSC-04012026-C4829": "pd", "nasa:KSC ART II Cause Way Launch low angle": "pd"},
-        ("archive", "rocket launch", 6): {"archive:youtube-YL-WYByZP7s": "unknown", "archive:e_history_StreamRoot_DH_0145_19571231_01": "unknown"},
-        ("archive", "rocket AND collection:(prelinger)", 6): {"archive:NewsMaga00_9": "pd", "archive:0632_Charlies_Atlas_13_50_50_00": "unknown"},
-        ("commons", "rocket launch", 6): {"commons:File:Riding on a Sounding Rocket.webm": "pd", "commons:File:Streichholzrakete (SSR-2, Steigflug).webm": "cc-by-sa"},
-        ("commons", "launch incategory:CC-BY-4.0", 5): {"commons:File:SpaceX CRS-35 launch and jellyfish cloud.webm": "cc-by"}}
-for (site, q, n), w in want.items():
-    got = {it["ref"]: it["class"] for it in F.search(site, q, n, "video", R)}
-    if got != w:
-        bad.append(f"search {site} {q!r}: {got}")
-yt = next(x for x in F.search("archive", "rocket launch", 6, "video", R) if x["ref"].startswith("archive:youtube-"))
-if "re-upload" not in yt["why"]:
-    bad.append(f"a YouTube re-upload on the Archive: {yt['why']}")
-art = F.search("nasa", "Artemis II launch", 5, "video", R)
-if "CSA" not in " ".join(x["description"] for x in art):
-    bad.append("the fixture's Artemis II descriptions name the CSA astronaut (the case the credit rule must not take for a holder)")
-for meta, cls in (({"description": "Crew launch. Credit: ESA/ATG medialab"}, "unknown"), ({"description": "© Getty Images"}, "unknown"),
-                  ({"description": "Photo credit: NASA/Joel Kowsky"}, "pd"), ({"description": "a CSA astronaut", "photographer": "NASA/Kim Shiflett"}, "pd"),
-                  ({"secondary_creator": "SpaceX"}, "unknown")):
-    if F.judge("nasa", meta)[0] != cls:
-        bad.append(f"nasa {meta}: {F.judge('nasa', meta)}")
-for site, meta, cls in (("commons", {"license": "No restrictions"}, "unknown"), ("commons", {"license": "Public domain"}, "pd"),
-                        ("archive", {"id": "x", "license_url": "http://creativecommons.org/licenses/publicdomain/"}, "pd"),
-                        ("archive", {"id": "x", "collection": ["mirrortube"], "license_url": "http://creativecommons.org/licenses/by/4.0/"}, "unknown"),
-                        ("archive", {"id": "x"}, "unknown")):
-    if F.judge(site, meta)[0] != cls:
-        bad.append(f"{site} {meta}: {F.judge(site, meta)}")
-fs = F.files("nasa:KSC-04012026-C4829", R)
-if not any(f["name"].endswith("~orig.mp4") for f in fs) or not any(f["name"].endswith(".srt") for f in fs):
-    bad.append(f"files nasa: {[f['name'] for f in fs]}")
-ia = F.resolve("archive:NewsMaga00_9", R)
-if ia["file"] != "50517.MPG" or ia["ext"] != ".mpg" or ia["kind"] != "video" or not ia["notes"]:
-    bad.append(f"resolve archive: {ia['file']} {ia['ext']} {ia['notes']}")
-wc = F.resolve("commons:File:SpaceX CRS-35 launch and jellyfish cloud.webm", R)
-if "utm_" in wc["file_url"] or wc["author"] != "The Eloquent Peasant" or wc["license"] != "CC BY 4.0":
-    bad.append(f"resolve commons: {wc['file_url']} {wc['author']} {wc['license']}")
-for ref in ("http://example.org/a.mp4", "youtube:abc"):
-    try:
-        F.parse_ref(ref)
-        bad.append(f"{ref} taken as a ref")
-    except F.Usage:
-        pass
-if [F.frame_from(t, 30) for t in (0, 6.85, 4.1, 10.04)] != [0, 206, 123, 302] or F.frame_at(4.1, 30) != 123 or F.frame_at(0.0333, 30) != 0:
-    bad.append("frame_from / frame_at: not the edit list's two functions")
-from fractions import Fraction as Fr
-if [str(F.snap(x)) for x in (Fr(19001, 317), Fr(2997, 100), Fr(25), Fr(144))] != ["60000/1001", "30000/1001", "25", "144"]:
-    bad.append("snap: a Matroska copy's 19001/317 is 60000/1001, 29.97 is 30000/1001, an odd rate stays")
-r = subprocess.run([sys.executable, "tools/assets/footage.py", "search", "commons", "rocket launch", "--type", "video", "-n", "6", "--json", "--offline", fr],
-                   capture_output=True, text=True)
-j = json.loads(r.stdout or "{}")
-if r.returncode or j.get("version") != 1 or len(j.get("results", [])) != 2 or j["policy"] != "strict" or [x["taken"] for x in j["results"]] != [True, False]:
-    bad.append(f"search --json: exit {r.returncode} {r.stdout[:200]} {r.stderr[-200:]}")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-  ); then ok "footage: the three sites' answers parsed; licences by the sites' rules (a YouTube re-upload, Commons' \"No restrictions\" and an item crediting another holder unknown; NASA public domain though a description names a CSA astronaut; CC's old public-domain deed pd); refs; the frame grid; search --json"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/footage_site_answers.py" "$fr" </dev/null); then ok "footage: the three sites' answers parsed; licences by the sites' rules (a YouTube re-upload, Commons' \"No restrictions\" and an item crediting another holder unknown; NASA public domain though a description names a CSA astronaut; CC's old public-domain deed pd); refs; the frame grid; search --json"
   else bad "footage, parsing and licences: $a"; fi
   if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libvpx; then
     mkdir -p "$fr/media"
@@ -81,39 +22,7 @@ PY
     vh footage get "$fp" "commons:File:SpaceX CRS-35 launch and jellyfish cloud.webm" --id cam-big --max-mb 0.001 --offline "$fr" >/dev/null 2>"$t/e4"; rc4=$?
     vh footage get "$fp" nasa:KSC-04012026-C4829 --id cam-pad --offline "$fr" >/dev/null 2>"$t/e5"; rc5=$?
     if [ "$rc:$rc2:$rc3:$rc4:$rc5" = "0:0:1:1:2" ] && grep -q "Assets: strict (BRIEF) does not take it: nothing downloaded" "$t/e3" && grep -q "over the 1 kB cap: nothing downloaded" "$t/e4" \
-       && [ ! -e "$fp/assets/footage/wc-streichholzrakete-ssr-2-steigflug" ] && [ ! -e "$fp/assets/footage/cam-big/orig.webm" ] && python3 - "$fp" <<'PY'
-import json, subprocess, sys
-sys.path.insert(0, "tools/assets")
-import ledger
-fp, bad = sys.argv[1], []
-def luma(f, n=0):
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-vf", f"select='eq(n\\,{n})',format=gray", "-frames:v", "1", "-f", "rawvideo", "-"], capture_output=True).stdout
-    return sum(raw) / max(1, len(raw))
-pad = json.load(open(f"{fp}/assets/footage/cam-pad/clip.json", encoding="utf-8"))
-if (pad["rate"], pad["gop"], pad["file"], pad["from"]["file"], pad["color"]) != ("30000/1001", 29, "clip.mp4", "orig.mkv", ["tv", "bt709", "bt709", "bt709"]) \
-        or pad["from"]["range"][0] != 2.002 or not pad["frames"] or pad["audio"]["rate"] != 48000 or pad["source"]["ref"] != "nasa:KSC-04012026-C4829":
-    bad.append(f"cam-pad's clip.json: {pad}")
-first = luma(f"{fp}/assets/footage/cam-pad/clip.mp4")
-if abs(first - 120) > 3:   # source frame 60 (2.002 s, the keyframe): luma 2·60
-    bad.append(f"cam-pad's first frame is not the keyframe's: luma {first:.1f}, 120 wanted")
-crs = json.load(open(f"{fp}/assets/footage/cam-crs/clip.json", encoding="utf-8"))
-if crs["rate"] != "25" or crs["frames"] != 150 or crs["audio"] is not None or not any("BT.601" in x for x in crs["assumed"]) or crs["from"]["range"] is not None:
-    bad.append(f"cam-crs's clip.json: {crs}")
-st = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", f"{fp}/assets/footage/cam-crs/clip.mp4"], capture_output=True, text=True).stdout)
-v = st["streams"][0]
-if (v["codec_name"], v.get("profile"), v["pix_fmt"], v.get("color_transfer"), v.get("color_primaries"), float(v["start_time"])) != ("h264", "High", "yuv420p", "bt709", "bt709", 0.0):
-    bad.append(f"cam-crs's clip.mp4: {v['codec_name']} {v.get('profile')} {v['pix_fmt']} {v.get('color_transfer')} {v.get('start_time')}")
-d = json.load(open(f"{fp}/assets/ledger.json", encoding="utf-8"))
-R = {r["id"]: r for r in d["assets"]}
-if sorted(R) != ["cam-crs", "cam-pad"] or any(ledger.validate(r) for r in R.values()):
-    bad.append(f"the ledger: {sorted(R)} {[ledger.validate(r) for r in R.values()]}")
-else:
-    p, c = R["cam-pad"], R["cam-crs"]
-    if (p["path"], p["kind"], p["license"]["class"], p["source"]["provider"], p["source"]["range"], c["license"]["class"], c["source"]["author"]) \
-            != ("assets/footage/cam-pad/", "video", "pd", "nasa", pad["from"]["range"], "cc-by", "The Eloquent Peasant") or "insignia" not in p.get("note", ""):
-        bad.append(f"the records: {p} {c}")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
+       && [ ! -e "$fp/assets/footage/wc-streichholzrakete-ssr-2-steigflug" ] && [ ! -e "$fp/assets/footage/cam-big/orig.webm" ] && python3 "$ROOT/tools/ci/py/assets_checks/footage_get_range.py" "$fp" </dev/null
     then ok "footage get --offline: --range from the keyframe before it (stream-copied into Matroska, its first frame kept), conformed frame for frame (CFR at 30000/1001, keyframes ≤ 1 s, BT.709 tv, sound at 48 kHz); a WebM conformed to H.264 with the tags it lacked assumed; one record a clip folder; strict refuses BY-SA and --max-mb refuses before downloading; an id on record is exit 2"
     else bad "footage get (exits $rc:$rc2:$rc3:$rc4:$rc5): $(printf '%s | %s' "$a" "$b" | tail -c 600) $(cat "$t/e3" "$t/e4" "$t/e5" | tail -c 400)"; fi
     # an orig a get left behind is used again only when its mark says it is that file, whole: another file's (a --file
@@ -126,30 +35,14 @@ PY
     printf '{"file_url": "%s", "bytes": %s}\n' "$cu" "$(wc -c < "$fr/media/commons-crs35.webm.bin")" > "$fq/assets/footage/cam-y/.orig.json"
     a=$(vh footage get "$fq" "commons:File:SpaceX CRS-35 launch and jellyfish cloud.webm" --id cam-x --offline "$fr" 2>&1); rc=$?
     b=$(vh footage get "$fq" "commons:File:SpaceX CRS-35 launch and jellyfish cloud.webm" --id cam-y --offline "$fr" 2>&1); rc2=$?
-    if [ "$rc:$rc2" = "0:0" ] && case "$a|$b" in *"kept, not downloaded again"*"|"*) false ;; *"|"*"kept, not downloaded again"*) true ;; *) false ;; esac && python3 - "$fq" "$fr/media/commons-crs35.webm.bin" <<'PY'
-import hashlib, json, sys
-fp, want = sys.argv[1], hashlib.sha256(open(sys.argv[2], "rb").read()).hexdigest()
-got = [json.load(open(f"{fp}/assets/footage/{c}/clip.json", encoding="utf-8"))["from"]["sha256"] for c in ("cam-x", "cam-y")]
-sys.exit(0 if got == [want, want] else 1)
-PY
+    if [ "$rc:$rc2" = "0:0" ] && case "$a|$b" in *"kept, not downloaded again"*"|"*) false ;; *"|"*"kept, not downloaded again"*) true ;; *) false ;; esac && python3 "$ROOT/tools/ci/py/assets_checks/footage_orig_reuse.py" "$fq" "$fr/media/commons-crs35.webm.bin" </dev/null
     then ok "footage get: an orig a get left behind is used again only when its mark names that file, whole; another file's is downloaded over, not registered as this one"
     else bad "footage get, an orig left behind (exits $rc:$rc2): $(printf '%s | %s' "$a" "$b" | tail -c 500)"; fi
     # --license / --license-url are the user's word over the site's record: on record as given, the note keeps what the
     # site said; an Archive rights text with no licence link is the uploader's own words (unknown); CJK titles get ids apart
     a=$(vh footage get "$fq" "commons:File:SpaceX CRS-35 launch and jellyfish cloud.webm" --id cam-z --license "CC BY 4.0" \
       --license-url https://creativecommons.org/licenses/by/4.0/ --offline "$fr" 2>&1); rc=$?
-    if [ "$rc" = 0 ] && python3 - "$fq" <<'PY'
-import json, sys
-sys.path.insert(0, "tools/assets")
-import footage
-r = {x["id"]: x for x in json.load(open(f"{sys.argv[1]}/assets/ledger.json", encoding="utf-8"))["assets"]}["cam-z"]
-ids = {footage.default_id({"site": "commons", "id": t}) for t in ("File:嫦娥六号.webm", "File:嫦娥五号.webm")}
-ok = (r["license"]["by"] == "given" and r["license"]["class"] == "cc-by" and "licence given with --license" in (r.get("note") or "")
-      and footage.judge("archive", {"license": "Public Domain", "license_url": ""})[0] == "unknown"
-      and footage.judge("archive", {"license": "", "license_url": "http://creativecommons.org/licenses/publicdomain/"})[0] == "pd"
-      and len(ids) == 2 and all(len(x) > 3 for x in ids) and footage.default_id({"site": "archive", "id": "Apollo 11"}) == "ia-apollo-11")
-sys.exit(0 if ok else 1)
-PY
+    if [ "$rc" = 0 ] && python3 "$ROOT/tools/ci/py/assets_checks/footage_license.py" "$fq" </dev/null
     then ok "footage get --license: on record as given, the site's own reading in the note; an Archive rights text with no licence link is unknown; two CJK titles get ids apart"
     else bad "footage get --license, judge, default_id (exit $rc): $(printf '%s' "$a" | tail -c 400)"; fi
     vh footage sync "$fp" cam-pad --group launch --c 1.0 --by "fixture" >/dev/null 2>&1; rc=$?
@@ -160,29 +53,7 @@ PY
     vh footage frames "$fp" cam-crs --film 0:3 --t0 1.0 >/dev/null 2>"$t/e4"; rc6=$?
     b=$(vh assets check "$fp" 2>&1)
     if [ "$rc:$rc2:$rc3:$rc4:$rc5:$rc6" = "0:0:0:0:0:1" ] && grep -q "fall outside cam-crs" "$t/e4" \
-       && case "$a|$b" in *"cam-crs"*"s = 2.5·M + 2.5"*"cam-pad"*"s = 1·M + 1"*"|"*"pass (0 fail"*) true ;; *) false ;; esac && python3 - "$fp" <<'PY'
-import json, math, os, subprocess, sys
-fp, bad = sys.argv[1], []
-names = sorted(os.listdir(f"{fp}/assets/frames/cam-pad"))
-if names[0] != "00000.jpg" or names[-2:] != ["00059.jpg", "frames.json"] or len(names) != 61:
-    bad.append(f"cam-pad's frames: {names[:2]} … {names[-2:]} ({len(names)})")
-spec = json.load(open(f"{fp}/assets/frames/crs-png/frames.json", encoding="utf-8"))
-if spec["frames"] != [0, 60] or spec["map"]["t0"] != 1.0 or spec["clip_frames"] != [0, 122]:
-    bad.append(f"crs-png's frames.json: {spec}")
-for n in (0, 1, 30, 59):   # film frame n shows clip frame ⌊(2.5·(n/30 − 1) + 2.5)·25 + 10⁻⁶⌋, whose luma is 4·j mod 256
-    j = math.floor((2.5 * (n / 30 - 1) + 2.5) * 25 + 1e-6)
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{fp}/assets/frames/crs-png/{n:05d}.png", "-vf", "format=gray", "-f", "rawvideo", "-"], capture_output=True).stdout
-    got = sum(raw) / max(1, len(raw))
-    if abs(got - (4 * j) % 256) > 3:
-        bad.append(f"crs-png film frame {n}: luma {got:.1f}, clip frame {j} has {(4 * j) % 256}")
-R = {r["id"]: r for r in json.load(open(f"{fp}/assets/ledger.json", encoding="utf-8"))["assets"]}
-f = R.get("cam-crs.frames") or {}
-if f.get("derived_from") != "cam-crs" or f.get("license", {}).get("class") != "cc-by" or f.get("path") != "assets/frames/cam-crs/" or R["cam-pad"]["path"] != "assets/footage/cam-pad/":
-    bad.append(f"the frames' record: {f}")
-if json.load(open(f"{fp}/assets/footage/cam-crs/clip.json", encoding="utf-8"))["sync"] != {"group": "launch", "c": 2.5, "k": 2.5}:
-    bad.append("cam-crs's sync row")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
+       && case "$a|$b" in *"cam-crs"*"s = 2.5·M + 2.5"*"cam-pad"*"s = 1·M + 1"*"|"*"pass (0 fail"*) true ;; *) false ;; esac && python3 "$ROOT/tools/ci/py/assets_checks/footage_sync_frames.py" "$fp" </dev/null
     then ok "footage sync and frames: s = k·M + c in clip.json, the record's hash taken again; frames named by film frame number, slow motion picking ⌊s·rate⌋ frame for frame; frames outside the clip are exit 1; each bake on record, derived from its clip; assets check passes"
     else bad "footage sync and frames (exits $rc:$rc2:$rc3:$rc4:$rc5:$rc6): $(printf '%s | %s' "$a" "$b" | tail -c 500) $(cat "$t/e1" "$t/e2" "$t/e3" "$t/e4" | tail -c 300)"; fi
     vh assets remove "$fp" crs-png.frames >/dev/null 2>&1; rm -rf "$fp/assets/frames/crs-png"
@@ -216,38 +87,7 @@ sys.exit(0 if ok else 1)' "$a"
   mkdir -p "$t/hdr"
   ffmpeg -v error -y -f lavfi -i "color=c=0x5d64c0:s=320x180:r=30:d=1" -c:v ffv1 \
     -vf "format=yuv420p10le,setparams=color_trc=smpte2084:color_primaries=bt2020:colorspace=bt2020nc:range=tv" "$t/hdr/orig.mkv"
-  if a=$(python3 - "$t/hdr" <<'PY'
-import subprocess, sys
-from pathlib import Path
-sys.path.insert(0, "tools/assets")
-import footage
-d, bad = Path(sys.argv[1]), []
-p = footage.probe(d / "orig.mkv")
-try:
-    footage.conform_argv(d / "orig.mkv", d / "x.mp4", p)
-    bad.append("HDR footage without --tonemap was conformed")
-except footage.Failed:
-    pass
-argv = footage.conform_argv(d / "orig.mkv", d / "x.mp4", p, "hable")[0]
-vf = argv[argv.index("-vf") + 1]
-sc = vf[vf.index(",scale="):]
-if "tonemap=hable" not in vf or "in_color_matrix=bt709:in_range=tv" not in sc:
-    bad.append(f"the scale after the tone map: {sc[:160]}")
-zs = " zscale " in subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
-if zs and not bad:
-    def yuv(path, vf=None):   # the middle pixel's Y, U, V
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path)] + (["-vf", vf] if vf else []) + ["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv444p", "-"],
-                             capture_output=True, check=True).stdout
-        n = len(raw) // 3; c = n // 2 + 160
-        return raw[c], raw[n + c], raw[2 * n + c]
-    ref = yuv(d / "orig.mkv", vf[:vf.index(",scale=")])
-    footage.conform(d, d / "orig.mkv", "hable")
-    got = yuv(d / "clip.mp4")
-    if max(abs(x - y) for x, y in zip(ref, got)) > 2:
-        bad.append(f"tone-mapped pixels: the clip has YUV {got}, the tone map {ref}")
-print("\n".join(bad) if bad else ("compared" if zs else "")); sys.exit(1 if bad else 0)
-PY
-  ); then ok "footage --tonemap: the scale after the tone map reads BT.709 tv, not the HDR source's matrix$( [ "$a" = compared ] && echo '; the clip'"'"'s pixels are the tone map'"'"'s own' || echo ' (no zscale here, so the pixels are not compared)'); HDR without --tonemap is refused"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/footage_tonemap.py" "$t/hdr" </dev/null); then ok "footage --tonemap: the scale after the tone map reads BT.709 tv, not the HDR source's matrix$( [ "$a" = compared ] && echo '; the clip'"'"'s pixels are the tone map'"'"'s own' || echo ' (no zscale here, so the pixels are not compared)'); HDR without --tonemap is refused"
   else bad "footage --tonemap: $a"; fi
   # a download is the working clip as it is only when it is what a conform makes: H.264 High, and every GOP closed (an
   # open one's leading frames, shown before their keyframe, lean on the GOP before it: a cut there cannot decode them)
@@ -256,39 +96,9 @@ PY
     ffmpeg -v error -y -f lavfi -i "testsrc2=s=160x90:r=30:d=2" -vf "format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709" \
       -c:v libx264 -profile:v "$pr" -x264-params "keyint=15:min-keyint=15:bframes=3:scenecut=0$xp" -movflags +faststart "$t/hdr/$k.mp4"
   done
-  if a=$(python3 - "$t/hdr" <<'PY'
-import sys
-sys.path.insert(0, "tools/assets")
-import footage
-d = sys.argv[1]
-why = {k: footage.unfit(f"{d}/{k}.mp4", footage.probe(f"{d}/{k}.mp4"), footage.video_packets(f"{d}/{k}.mp4")) for k in ("closed", "open", "main")}
-ok = why["closed"] == [] and any("open GOPs" in x for x in why["open"]) and len(why["open"]) == 1 and why["main"] == ["h264 Main, not H.264 High"]
-print(why); sys.exit(0 if ok else 1)
-PY
-  ); then ok "footage: a download is kept as the working clip only when it is H.264 High with every GOP closed; an open GOP and a Main profile are conformed"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/footage_conform.py" "$t/hdr" </dev/null); then ok "footage: a download is kept as the working clip only when it is H.264 High with every GOP closed; an open GOP and a Main profile are conformed"
   else bad "footage, what is kept as it is: $a"; fi
-  if a=$(python3 - "$t/hdr" <<'PY'
-import sys
-from pathlib import Path
-sys.path.insert(0, "tools/assets")
-import fetch
-d = Path(sys.argv[1])
-class NoLength(fetch.Live):   # a server that says no Content-Length
-    def open(self, url, headers=None, timeout=60):
-        body, pos = b"x" * 5000, [0]
-        def read(n=-1):
-            part = body[pos[0]:] if n is None or n < 0 else body[pos[0]:pos[0] + n]
-            pos[0] += len(part)
-            return part
-        return fetch.Response(200, {"Content-Type": "application/octet-stream"}, read)
-try:
-    fetch.download("https://example.org/big.bin", d / "big.bin", opener=NoLength(), max_bytes=1000)
-    print("downloaded past the cap"); sys.exit(1)
-except fetch.FetchError as e:
-    left = [p.name for p in d.glob("big.bin*")]
-    print(e, left); sys.exit(0 if "cap" in str(e) and not left else 1)
-PY
-  ); then ok "fetch.download: --max-mb holds when the server says no length too: stopped at the cap, nothing kept"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/download_max_mb.py" "$t/hdr" </dev/null); then ok "fetch.download: --max-mb holds when the server says no length too: stopped at the cap, nothing kept"
   else bad "fetch.download's cap without a Content-Length: $a"; fi
   rm -rf "$t"
 }
@@ -302,40 +112,7 @@ image_checks() {   # bin/vh image (tools/assets/image.py) from the answer record
   # the plan's quota holds no budget
   local t p r a b rc rc2 rc3 rc4 rc5 rc6
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); r="$t/r"; cp -R tools/assets/fixtures/image/responses "$r"
-  if a=$(python3 - <<'PY'
-import sys
-sys.path.insert(0, "tools/assets")
-import fetch, image as I
-bad = []
-e = I.estimate("gemini-nano-banana-2.1", "1K", 0, "x" * 40)
-if abs(e["amount"] - (0.0336 + 60 * 1.5e-6 + 2000 * 7.5e-6)) > 1e-9 or I.estimate("gemini-3-pro-image", "4K", 2, "")["picture"] != 0.24:
-    bad.append(f"estimate: {e}")
-u = {"total_input_tokens": 52, "total_output_tokens": 1132, "output_tokens_by_modality": [{"modality": "image", "tokens": 1120}, {"modality": "text", "tokens": 12}], "total_thought_tokens": 310}
-if I.cost_of("gemini-nano-banana-2.1", u, 9)[0] != 0.036093 or I.cost_of("gemini-3-pro-image", {"promptTokenCount": 10, "candidatesTokenCount": 1120,
-        "candidatesTokensDetails": [{"modality": "IMAGE", "tokenCount": 1120}]}, 9)[0] != round(10 * 2e-6 + 1120 * 120e-6, 6) or I.cost_of("gemini-3-pro-image", {}, 0.2)[0] != 0.2:
-    bad.append("cost_of: the usage of either API's answer")
-png = b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + (64).to_bytes(4, "big") + (36).to_bytes(4, "big") + b"\x08\x06\0\0\0"
-import base64
-b64 = base64.b64encode(png).decode()
-for ans in ({"steps": [{"type": "model_output", "content": [{"type": "text", "text": "ok"}, {"type": "image", "mime_type": "image/png", "data": b64}]}]},
-            {"candidates": [{"content": {"parts": [{"text": "ok"}, {"inlineData": {"mimeType": "image/png", "data": b64}}]}}], "usageMetadata": {"promptTokenCount": 3}}):
-    data, mime, said, _ = I.picture_of(ans)
-    if data != png or mime != "image/png" or said != "ok" or I.png_size(data) != (64, 36, True):
-        bad.append(f"picture_of: {list(ans)}")
-try:
-    I.picture_of({"status": "failed", "steps": [], "errors": [{"message": "the request was blocked"}]}); bad.append("a blocked answer gave a picture")
-except I.Failed as x:
-    if "blocked" not in str(x):
-        bad.append(f"blocked: {x}")
-if fetch.scrub("key AQ.Ab12Cd34Ef56 and Cd34Ef56", {"x-goog-api-key": "AQ.Ab12Cd34Ef56"}).count("…") < 2 or "Cd34E" in fetch.scrub("Cd34Ef56", {"k": "AQ.Ab12Cd34Ef56"}):
-    bad.append("scrub leaves a key's characters")
-try:
-    fetch.post_json("http://example.org/x", {}, secret={"k": "v"}); bad.append("a key went out over http")
-except fetch.FetchError:
-    pass
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-  ); then ok "image: the estimate (picture, references, prompt, thinking) and the cost by either API's usage; both answer shapes read, a blocked one says why; a key scrubbed from messages and never sent over http"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/image_cost_estimate.py" </dev/null); then ok "image: the estimate (picture, references, prompt, thinking) and the cost by either API's usage; both answer shapes read, a blocked one says why; a key scrubbed from messages and never sent over http"
   else bad "image, prices and answers: $a"; fi
   if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
     p="$t/p"; mkdir -p "$p"; printf '# BRIEF\n\n## Spec\n- Output: 1920x1080, 30 fps\n- Assets: strict\n' > "$p/BRIEF.md"
@@ -346,25 +123,7 @@ PY
     vh image gen "$p" --prompt "a yellow square on blue" --seed 7 --id sq --offline "$r" >/dev/null 2>"$t/e4"; rc4=$?
     if [ "$rc:$rc2:$rc3:$rc4" = "1:0:2:0" ] && grep -q "no budget" "$t/e1" && grep -qF 'write - Budget: $0.0487' "$t/e1" \
        && case "$a|$b" in *"4K 16:9: about \$0.2641"*"nothing called (--dry-run)"*"|"*"set GEMINI_API_KEY"*) true ;; *) false ;; esac \
-       && [ ! -e "$p/assets/genimg/img-a-yellow-square-on" ] && python3 - "$p" <<'PY'
-import json, sys
-sys.path.insert(0, "tools/assets")
-import budget, ledger
-p, bad = sys.argv[1], []
-R = {x["id"]: x for x in json.load(open(f"{p}/assets/ledger.json", encoding="utf-8"))["assets"]}
-r = R.get("sq") or {}
-if ledger.validate(r) or (r.get("aigc"), r.get("model"), r.get("seed"), r.get("cost"), r["license"]["class"], r["source"]["origin"], r.get("prompt_file")) \
-        != (True, "gemini/gemini-nano-banana-2.1", 7, None, "generated", "generated", "assets/genimg/sq/prompt.txt") or "a call: $0.0355" not in r.get("offline", ""):
-    bad.append(f"the record: {r}")
-spend = open(f"{p}/assets/spend.jsonl", encoding="utf-8").read() if __import__("os").path.exists(f"{p}/assets/spend.jsonl") else ""
-if spend.strip() or budget.spent(p).get("USD", 0):   # a replay holds and spends nothing
-    bad.append(f"the spend of a replay: {spend}")
-req = json.load(open(f"{p}/assets/genimg/sq/request.json", encoding="utf-8"))
-if req["model"] != "gemini-nano-banana-2.1" or req["response_format"] != {"type": "image", "mime_type": "image/jpeg", "aspect_ratio": "16:9", "image_size": "1K"} \
-        or req["generation_config"] != {"seed": 7, "thinking_level": "minimal"} or req["store"] is not False:
-    bad.append(f"request.json: {req}")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
+       && [ ! -e "$p/assets/genimg/img-a-yellow-square-on" ] && python3 "$ROOT/tools/ci/py/assets_checks/image_gen_offline.py" "$p" </dev/null
     then ok "image gen --offline: no budget and nothing is called (with the line to write); --dry-run calls nothing; no key is exit 2 by its name; a picture on record (aigc, model, prompt file, seed), request.json without the key; a replay holds and spends nothing and says what a call would cost"
     else bad "image gen (exits $rc:$rc2:$rc3:$rc4): $(printf '%s | %s' "$a" "$b" | tail -c 500) $(cat "$t/e1" "$t/e4" | tail -c 300)"; fi
     python3 -c 'import json,sys; f=sys.argv[1]+"/responses.json"; d=json.load(open(f)); d["responses"][0]["body"]="answer-green.json"; json.dump(d, open(f, "w"))' "$r"
@@ -378,86 +137,13 @@ PY
     vh image gen "$p" --prompt "one too many" --n 5 --offline "$r" >/dev/null 2>"$t/e6"; rc6=$?
     if [ "$rc:$rc2:$rc3:$rc4:$rc5:$rc6" = "0:0:2:1:0:1" ] && grep -q "the request was blocked" "$t/e4" && grep -q "short" "$t/e6" \
        && [ ! -e "$p/assets/genimg/blocked/image.jpg" ] && [ -s "$p/assets/genimg/sticker/image.cutout-check.png" ] && [ -s "$p/assets/genimg/two/sheet.png" ] \
-       && python3 - "$p" "$a" <<'PY'
-import json, subprocess, sys
-sys.path.insert(0, "tools/assets")
-import budget
-p, c, bad = sys.argv[1], json.loads(sys.argv[2]), []
-if not (0.14 < c["opaque"] < 0.19) or c["spill"] > 4 or c["record"]["id"] != "sticker.cutout" or c["record"]["derived_from"] != "sticker" or c["record"]["aigc"] is not True:
-    bad.append(f"the cutout: {c}")
-fmt = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", f"{p}/assets/genimg/sticker/image.cutout.png"], capture_output=True, text=True).stdout.strip()
-if fmt != "rgba":
-    bad.append(f"the cutout's pixels: {fmt}")
-R = [x["id"] for x in json.load(open(f"{p}/assets/ledger.json", encoding="utf-8"))["assets"]]
-if R != ["sq", "sticker", "sticker.cutout", "two-1", "two-2"]:
-    bad.append(f"the records: {R}")
-if budget.spent(p).get("USD", 0):   # replays: nothing held or spent, a blocked one neither
-    bad.append(f"the spend of replays: {budget.spent(p)}")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
+       && python3 "$ROOT/tools/ci/py/assets_checks/image_gen_alpha.py" "$p" "$a" </dev/null
     then ok "image gen --alpha: the chroma green measured and cut out (straight RGBA, a check on three grounds, on record and derived); cut out again, the same record; a blocked answer leaves no picture; --n 2 with a sheet; a call the budget cannot take is refused with the shortfall"
     else bad "image gen --alpha, blocked, --n (exits $rc:$rc2:$rc3:$rc4:$rc5:$rc6): $(printf '%s' "$a" | tail -c 300) $(cat "$t/e1" "$t/e3" "$t/e4" "$t/e5" "$t/e6" | tail -c 500)"; fi
     # a paid call, against a stand-in Interactions API on this machine (post_json takes http only there): held at the
     # estimate and settled by the answer's usage; a blocked answer by its usage too (its input); an error answer at 0; an
     # answer cut off after the request left keeps the estimate ("may have been billed"); a request that never left at 0
-    if a=$(python3 - "$t" <<'PY'
-import contextlib, io, json, os, sys, threading
-from http.server import BaseHTTPRequestHandler
-from pathlib import Path
-sys.path.insert(0, "tools/assets")
-import image
-from fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
-t, fx, mode = Path(sys.argv[1]), Path("tools/assets/fixtures/image/responses"), {"m": "ok"}
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        if mode["m"] == "cut":   # the request arrived; no answer comes back
-            return
-        body, code = {"ok": ((fx / "answer-plain.json").read_bytes(), 200), "blocked": ((fx / "answer-blocked.json").read_bytes(), 200),
-                      "http400": (b'{"error": {"code": 400, "message": "bad request"}}', 400)}[mode["m"]]
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-srv = LocalServer(("127.0.0.1", 0), H)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
-image.API = f"http://127.0.0.1:{srv.server_address[1]}/v1beta/interactions"
-os.environ["GEMINI_API_KEY"] = "test-not-a-key"
-p = t / "paid"
-p.mkdir()
-(p / "BRIEF.md").write_text("# BRIEF\n\n## Spec\n- Output: 1920x1080, 30 fps\n- Budget: $1\n", encoding="utf-8")
-codes, said = {}, {}
-def gen(m):
-    err = io.StringIO()
-    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-        codes[m] = image.main(["gen", str(p), "--prompt", "x", "--id", f"p-{m}"])
-    said[m] = err.getvalue()
-for m in ("ok", "blocked", "http400", "cut"):
-    mode["m"] = m
-    gen(m)
-srv.shutdown()
-srv.server_close()   # nothing listens there now: a request that never leaves
-gen("refused")
-spend = [json.loads(x) for x in open(p / "assets/spend.jsonl", encoding="utf-8")]
-held = {x["asset"]: x["amount"] for x in spend if x["kind"] == "hold"}
-settled = {x["asset"]: x["amount"] for x in spend if x["kind"] == "settle"}
-want = {"p-ok": 0.035454, "p-blocked": 0.000078, "p-http400": 0.0, "p-cut": held.get("p-cut"), "p-refused": 0.0}
-bad = []
-if codes != {"ok": 0, "blocked": 1, "http400": 1, "cut": 1, "refused": 1}:
-    bad.append(f"exits {codes}")
-if settled != want or not held.get("p-cut"):
-    bad.append(f"settled {settled}, wanted {want}")
-if "may have been billed" not in said["cut"] or "may have been billed" in said["http400"] + said["refused"]:
-    bad.append(f"what was said: {said}")
-rec = {x["id"]: x for x in json.load(open(p / "assets/ledger.json", encoding="utf-8"))["assets"]}
-if list(rec) != ["p-ok"] or rec["p-ok"]["cost"] != {"amount": 0.035454, "currency": "USD"}:
-    bad.append(f"the records: {list(rec)}")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-    ); then ok "image gen, a paid call (a stand-in API on this machine): held, settled by the answer's usage; a blocked answer by its usage; an error answer and a request that never left at 0; an answer cut off keeps the estimate, said as maybe billed"
+    if a=$(python3 "$ROOT/tools/ci/py/assets_checks/image_gen_paid_call.py" "$t" </dev/null); then ok "image gen, a paid call (a stand-in API on this machine): held, settled by the answer's usage; a blocked answer by its usage; an error answer and a request that never left at 0; an answer cut off keeps the estimate, said as maybe billed"
     else bad "image gen, settling a paid call: $a"; fi
     mkdir -p "$t/codex"
     a=$(PATH="$ROOT/tools/assets/fixtures/image/bin:$PATH" CODEX_HOME="$t/codex" FAKE_CODEX_PNG="$p/assets/genimg/sticker/image.cutout.png" vh image gen "$p" --prompt "a tile" --provider codex --alpha --id tile 2>&1); rc=$?
@@ -465,13 +151,7 @@ PY
     b=$(PATH="$ROOT/tools/assets/fixtures/image/bin:$PATH" CODEX_HOME="$t/codex" FAKE_CODEX_FAIL=1 vh image gen "$p" --prompt "y" --provider codex --id nomodel 2>&1); rc3=$?
     if [ "$rc:$rc2:$rc3" = "0:2:1" ] && case "$a" in *"made tile"*"the ChatGPT plan's quota"*) true ;; *) false ;; esac \
        && case "$b" in *"codex said: The 'some-model' model is not supported when using Codex with a ChatGPT account. [model_not_found]"*"a newer codex CLI may know it"*) true ;; *) false ;; esac \
-       && ! grep -q '"nomodel"' "$p/assets/ledger.json" && python3 - "$p" <<'PY'
-import json, os, sys
-p = sys.argv[1]
-r = {x["id"]: x for x in json.load(open(f"{p}/assets/ledger.json", encoding="utf-8"))["assets"]}["tile"]
-spend = [json.loads(x) for x in open(f"{p}/assets/spend.jsonl", encoding="utf-8")] if os.path.exists(f"{p}/assets/spend.jsonl") else []
-sys.exit(0 if "image_gen via codex (codex-cli 0.0.0-test)" in r["model"] and "cost" not in r and r["aigc"] and not any(x.get("asset") == "tile" for x in spend) else 1)
-PY
+       && ! grep -q '"nomodel"' "$p/assets/ledger.json" && python3 "$ROOT/tools/ci/py/assets_checks/image_gen_codex.py" "$p" </dev/null
     then ok "image gen --provider codex (a stand-in CLI): the picture found under CODEX_HOME by its thread, on record as AI-generated with no cost and no budget held; gemini's options refused; a turn that failed on its model is said in codex's own words, with what to change"
     else bad "image gen --provider codex (exits $rc:$rc2:$rc3): $(printf '%s | %s' "$a" "$b" | tail -c 600)"; fi
   else skip "image gen and cutout" "no ffmpeg"; fi
@@ -498,27 +178,7 @@ library_checks() {   # the sound library (tools/audio/library.py: bin/vh sfx sea
   lv sound add "$t/pack/doors" --source kenney --license "CC0 1.0" >"$t/o4" 2>&1; rc4=$?
   c=$(lv sfx search "door close" --where library --dur 0.5-1 --json 2>/dev/null); rc5=$?
   if [ "$rc:$rc2:$rc3:$rc4:$rc5" = "0:0:0:0:0" ] && grep -q "2 file(s) into" "$t/o3" && grep -q "1 on record already" "$t/o3" && grep -q "0 file(s) into.*2 on record already" "$t/o4" \
-     && python3 - "$a" "$b" "$c" "$l" <<'PY'
-import json, sys
-sys.path.insert(0, "tools/assets")
-import ledger
-a, b, c, lib = json.loads(sys.argv[1]), json.loads(sys.argv[2]), json.loads(sys.argv[3]), sys.argv[4]
-bad = []
-got = [(x["ref"][:18], x["class"], x["license"]) for x in a["results"]]
-if got[:2] != [("openverse:eab8a6e2", "cc0", "CC0 1.0"), ("openverse:f1dc6045", "cc0", "CC0 1.0")] or a["policy"] != "strict" or not all(x["taken"] for x in a["results"]) \
-        or abs(a["results"][0]["duration"] - 3.155) > 1e-6 or "freesound.org" not in a["results"][0]["page"]:
-    bad.append(f"strict search: {got}")
-nc = [x for x in b["results"] if x["class"] == "cc-by-nc"]
-if b["policy"] != "record" or len(nc) != 1 or not nc[0]["taken"] or nc[0]["ref"][:18] != "openverse:e8978d57":
-    bad.append(f"record search: {[(x['ref'][:18], x['class']) for x in b['results']]}")
-recs = ledger.read_jsonl(f"{lib}/ledger.jsonl")
-if len(recs) != 2 or any(ledger.validate(r) for r in recs) or {r["license"]["class"] for r in recs} != {"cc0"} or not all(r["sound"]["duration"] for r in recs) \
-        or "doors" not in recs[0]["tags"]:
-    bad.append(f"sound add: {[(r['id'], r['path'], ledger.validate(r)) for r in recs]}")
-if [x["ref"] for x in c["results"]] != ["lib:kenney-wood_door_close", "lib:kenney-metal_door_slam"]:
-    bad.append(f"library search: {[(x['ref'], x['score']) for x in c['results']]}")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
+     && python3 "$ROOT/tools/ci/py/assets_checks/sfx_search_licences.py" "$a" "$b" "$c" "$l" </dev/null
   then ok "sfx search: Openverse's results with their licence classes (strict asks for CC0 and CC BY; record takes NC and says so); sound add registers a pack where it is, one record a file, a copy skipped; the library found by name and tag first, --dur kept"
   else bad "sfx search, sound add (exits $rc:$rc2:$rc3:$rc4:$rc5): $(printf '%s | %s' "$a" "$c" | tail -c 400) $(cat "$t/o3" "$t/o4" | tail -c 300)"; fi
   lv sfx search whoosh --top 5 --project "$p" --offline "$r" >/dev/null 2>&1
@@ -533,40 +193,7 @@ PY
   a=$(vh assets credits "$p" --lang en 2>/dev/null); b=$(vh assets check "$p" 2>&1)
   if [ "$rc:$rc2:$rc3:$rc4:$rc5:$rc6" = "0:0:0:1:0:0" ] && grep -q "cc-by-nc: Assets: strict (BRIEF) does not take it: nothing downloaded" "$t/e4" \
      && ! compgen -G "$l/sfx/openverse/e8978d57-*" >/dev/null && case "$a|$b" in *'"whoosh motron very low.wav" by melissapons is licensed under CC BY 4.0'*'"Intro" by zero-project is licensed under CC BY 3.0'*"|"*"pass (0 fail"*) true ;; *) false ;; esac \
-     && python3 - "$p" "$l" <<'PY'
-import json, subprocess, sys
-sys.path.insert(0, "tools/assets")
-import ledger
-p, lib = sys.argv[1:]
-bad = []
-def info(f):
-    j = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=sample_rate,channels:format=duration", "-of", "json", f], capture_output=True, text=True).stdout)
-    return int(j["streams"][0]["sample_rate"]), float(j["format"]["duration"])
-R = {x["id"]: x for x in json.load(open(f"{p}/assets/ledger.json", encoding="utf-8"))["assets"]}
-if sorted(R) != ["bed", "door", "music", "whoosh", "whoosh_a"] or any(ledger.validate(r) for r in R.values()):
-    bad.append(f"the records: {sorted(R)}")
-else:
-    w, wa, d, m = R["whoosh"], R["whoosh_a"], R["door"], R["music"]
-    if (w["path"], wa["path"], w["source"]["origin"], w["source"]["provider"], w["license"]["class"], wa["license"]["class"]) \
-            != ("audio/sfx/whoosh.wav", "audio/sfx/whoosh_a.wav", "library", "freesound", "cc0", "cc-by") or "attribution" in w \
-            or not wa.get("attribution", "").startswith('"whoosh motron very low.wav" by melissapons') or w["library_id"] != "ov-eab8a6e2-0ac8-4615-9e0d-ebde30523783":
-        bad.append(f"the sfx picks: {w} {wa}")
-    if d["used_by"] != ["S03"] or d["source"]["provider"] != "kenney" or d["license"]["class"] != "cc0":
-        bad.append(f"the library pick: {d}")
-    if m["used_by"] != ["bgm"] or m["source"]["provider"] != "jamendo":
-        bad.append(f"the bgm pick: {m}")
-for f, want in (("audio/sfx/whoosh.wav", None), ("audio/music.wav", 8.0), ("audio/bed.wav", 7.3)):
-    sr, dur = info(f"{p}/{f}")
-    if sr != 48000 or (want is not None and abs(dur - want) > 0.002):
-        bad.append(f"{f}: {sr} Hz, {dur:.3f} s (want {want})")
-g = json.load(open(f"{p}/audio/music.beats.json", encoding="utf-8"))
-if g["duration"] != 8.0 or g["downbeats"] != [0.0, 2.0, 4.0, 6.0] or max(g["beats"]) >= 8.0 or "grid.beats.json" not in g["note"]:
-    bad.append(f"music.beats.json: {g}")
-lr = ledger.read_jsonl(f"{lib}/ledger.jsonl")
-if not any(r["id"] == "ov-5f7af4b0-3629-4345-83ae-9ca5bca2e9d9" and r["sound"]["kind"] == "bgm" and r["path"].startswith("bgm/openverse/") for r in lr):
-    bad.append("the library has no record of the bgm it downloaded")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
+     && python3 "$ROOT/tools/ci/py/assets_checks/sfx_bgm_pick.py" "$p" "$l" </dev/null
   then ok "sfx and bgm pick: an Openverse item into the library first, then the project at 48 kHz (a second take named _a), on record with the site's credit line verbatim (none for CC0); a library pick keeps its source; strict refuses NC before a download; bgm cut on the grid's last downbeat before --len with its beats up to the cut, or at --len with --no-beats; credits and check pass"
   else bad "sfx and bgm pick (exits $rc:$rc2:$rc3:$rc4:$rc5:$rc6): $(printf '%s | %s' "$a" "$b" | tail -c 500) $(cat "$t/e1" "$t/e2" "$t/e3" "$t/e4" "$t/e5" "$t/e6" | tail -c 500)"; fi
   a=$(vh sfx lib "$t/builtin" 2>&1); rc=$?; b=$(vh sfx search -h 2>&1); rc2=$?
@@ -579,36 +206,7 @@ PY
   else bad "sfx old and new, openverse probe (exits $rc:$rc2:$rc3): $(printf '%s | %s | %s' "$a" "$b" "$c" | tail -c 400)"; fi
   # a link in a search's answer is other people's data: only http(s) is taken (urllib would read a file:// one off this
   # machine), and no more than the cap, also from a server that says no length
-  if a=$(python3 - "$t" <<'PY'
-import sys
-from pathlib import Path
-sys.path.insert(0, "tools/audio")
-sys.path.insert(0, "tools/assets")
-import fetch, library
-t, bad = Path(sys.argv[1]), []
-class Big(fetch.Live):
-    def open(self, url, headers=None, timeout=60):
-        body, pos = b"x" * 5000, [0]
-        def read(n=-1):
-            part = body[pos[0]:] if n is None or n < 0 else body[pos[0]:pos[0] + n]
-            pos[0] += len(part)
-            return part
-        return fetch.Response(200, {"Content-Type": "audio/mpeg"}, read)
-for url in ("file:///etc/hosts", "ftp://example.org/a.mp3"):
-    try:
-        library.take(url, t / "x.mp3", Big()); bad.append(f"{url} was taken")
-    except fetch.FetchError as e:
-        if "not an http(s) link" not in str(e):
-            bad.append(f"{url}: {e}")
-library.MAX_BYTES = 1000
-try:
-    library.take("https://example.org/big.mp3", t / "big.mp3", Big()); bad.append("past the cap")
-except fetch.FetchError as e:
-    if "cap" not in str(e) or list(t.glob("big.mp3*")) or (t / "x.mp3").exists():
-        bad.append(f"the cap: {e}")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-  ); then ok "sfx|bgm pick: only an http(s) link from a search's answer is taken (no file://), and no more than the cap, also with no length said"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/pick_link_safety.py" "$t" </dev/null); then ok "sfx|bgm pick: only an http(s) link from a search's answer is taken (no file://), and no more than the cap, also with no length said"
   else bad "the library's downloads: $a"; fi
   rm -rf "$t"
 }
@@ -635,96 +233,12 @@ lyria_checks() {   # bin/vh music --provider lyria (tools/audio/lyria.py) from a
   vh music --provider lyria "$p" --model lyria-3-clip-preview --prompt "a calm, warm acoustic guitar piece" --instrumental --as clip --id clip --no-beats --offline "$r" >/dev/null 2>"$t/e7"; rc7=$?
   if [ "$rc:$rc2:$rc3:$rc4:$rc5:$rc6:$rc7" = "1:0:2:0:1:2:0" ] && grep -qF 'write - Budget: $0.08' "$t/e1" && grep -q "a named artist's voice" "$t/e5" && grep -q "audio/music.wav is there already" "$t/e6" \
      && case "$a|$b" in *'lyria-3.5, $0.08 a track'*"nothing called (--dry-run)"*"|"*"set GEMINI_API_KEY"*) true ;; *) false ;; esac \
-     && [ ! -e "$p/audio/other.wav" ] && python3 - "$p" <<'PY'
-import glob, json, subprocess, sys
-sys.path.insert(0, "tools/assets")
-import budget, ledger
-p, bad = sys.argv[1], []
-sys.path.insert(0, "tools/audio")
-import lyria
-if lyria.body_of("lyria-3-clip-preview", "x")["response_format"] != {"type": "audio"} or lyria.body_of("lyria-3.5", "x")["response_format"] != {"type": "audio", "mime_type": "audio/wav"}:
-    bad.append("the response format: WAV asked of lyria-3.5 only")
-R = {x["id"]: x for x in json.load(open(f"{p}/assets/ledger.json", encoding="utf-8"))["assets"]}
-tr, wav = R.get("music-calm-piano-for-an") or {}, R.get("music-calm-piano-for-an-wav") or {}
-if ledger.validate(tr) or ledger.validate(wav) or (tr.get("aigc"), tr.get("model"), tr.get("seed"), tr.get("cost"), tr["path"]) \
-        != (True, "gemini/lyria-3.5", None, None, "assets/genmusic/music-calm-piano-for-an/track.wav") or "a call: $0.08" not in tr.get("offline", "") \
-        or wav.get("derived_from") != tr.get("id") or wav.get("path") != "audio/music.wav" or wav.get("used_by") != ["bgm"]:
-    bad.append(f"the records: {tr} {wav}")
-ask = open(f"{p}/assets/genmusic/music-calm-piano-for-an/prompt.txt", encoding="utf-8").read()
-req = json.load(open(f"{p}/assets/genmusic/music-calm-piano-for-an/request.json", encoding="utf-8"))
-if "Length: about 30 seconds." not in ask or "Instrumental only, no vocals." not in ask or req["store"] is not False or "generation_config" in req:
-    bad.append(f"what was asked: {ask!r} {req}")
-st = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=sample_rate,channels", "-of", "json", f"{p}/audio/music.wav"], capture_output=True, text=True).stdout)["streams"][0]
-if (int(st["sample_rate"]), st["channels"]) != (48000, 2):
-    bad.append(f"audio/music.wav: {st}")
-if budget.spent(p).get("USD", 0):   # replays: nothing held or spent
-    bad.append(f"the spend of replays: {budget.spent(p)}")
-cl, cw = R.get("clip") or {}, R.get("clip-wav") or {}
-if (cl.get("model"), cl.get("cost"), cl.get("path"), cw.get("path"), cw.get("derived_from")) != ("gemini/lyria-3-clip-preview", None,
-        "assets/genmusic/clip/track.mp3", "audio/clip.wav", "clip") or open(f"{p}/assets/genmusic/clip/lyrics.txt", encoding="utf-8").read().strip() != "<instrumental>":
-    bad.append(f"the recorded clip: {cl} {cw}")
-if sorted(glob.glob(f"{p}/assets/genmusic/*/track.*")) != [f"{p}/assets/genmusic/clip/track.mp3", f"{p}/assets/genmusic/music-calm-piano-for-an/track.wav"]:
-    bad.append(f"tracks: {glob.glob(p + '/assets/genmusic/*/track.*')}")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
+     && [ ! -e "$p/audio/other.wav" ] && python3 "$ROOT/tools/ci/py/assets_checks/lyria_offline.py" "$p" </dev/null
   then ok "music --provider lyria --offline: no budget and nothing is called; --dry-run calls nothing; no key is exit 2 by its name; the track on record as AI-generated with the 48 kHz WAV made from it, a replay holding and spending nothing, length and instrumental asked in words; a blocked answer leaves no track; a name taken is exit 2; the answer recorded from lyria-3-clip-preview read as it came (MP3, text and audio in two steps)"
   else bad "music --provider lyria (exits $rc:$rc2:$rc3:$rc4:$rc5:$rc6:$rc7): $(printf '%s | %s' "$a" "$b" | tail -c 400) $(cat "$t/e1" "$t/e4" "$t/e5" "$t/e6" "$t/e7" | tail -c 500)"; fi
   # a paid call against a stand-in Interactions API on this machine: held and settled at the model's price per track (the
   # clip's, the whole track's); a blocked answer made no track (0); an error answer at 0; an answer cut off keeps the price
-  if a=$(python3 - "$t" <<'PY'
-import contextlib, io, json, os, sys, threading
-from http.server import BaseHTTPRequestHandler
-from pathlib import Path
-sys.path.insert(0, "tools/audio")
-import lyria
-from fetch import LocalServer   # (lyria's import of tools/assets/fetch.py; http.server's own bind stalled 35 s on GitHub's macOS runners)
-t, fx, mode = Path(sys.argv[1]), Path("tools/audio/fixtures/lyria/responses"), {"m": "ok"}
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        if mode["m"] == "cut":
-            return
-        body, code = {"ok": ((fx / "answer.json").read_bytes(), 200), "clip": ((fx / "answer-clip.json").read_bytes(), 200),
-                      "blocked": ((fx / "answer-blocked.json").read_bytes(), 200), "http400": (b'{"error": {"code": 400, "message": "bad"}}', 400)}[mode["m"]]
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-srv = LocalServer(("127.0.0.1", 0), H)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
-lyria.API = f"http://127.0.0.1:{srv.server_address[1]}/v1beta/interactions"
-os.environ["GEMINI_API_KEY"] = "test-not-a-key"
-p = t / "paid"
-p.mkdir()
-(p / "BRIEF.md").write_text("# BRIEF\n\n## Spec\n- Budget: $1\n", encoding="utf-8")
-codes, said = {}, {}
-for m in ("ok", "clip", "blocked", "http400", "cut"):
-    mode["m"] = m
-    err = io.StringIO()
-    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-        codes[m] = lyria.main(["--provider", "lyria", str(p), "--prompt", "x", "--id", f"m-{m}", "--as", f"m{m}", "--no-beats"]
-                              + (["--model", "lyria-3-clip-preview"] if m == "clip" else []))
-    said[m] = err.getvalue()
-srv.shutdown()
-srv.server_close()
-spend = [json.loads(x) for x in open(p / "assets/spend.jsonl", encoding="utf-8")]
-settled = {x["asset"]: x["amount"] for x in spend if x["kind"] == "settle"}
-bad = []
-if codes != {"ok": 0, "clip": 0, "blocked": 1, "http400": 1, "cut": 1}:
-    bad.append(f"exits {codes}")
-if settled != {"m-ok": 0.08, "m-clip": 0.04, "m-blocked": 0.0, "m-http400": 0.0, "m-cut": 0.08}:
-    bad.append(f"settled {settled}")
-if "may have been billed" not in said["cut"]:
-    bad.append(f"cut said: {said['cut'][-200:]}")
-rec = {x["id"]: x for x in json.load(open(p / "assets/ledger.json", encoding="utf-8"))["assets"]}
-if rec["m-ok"]["cost"] != {"amount": 0.08, "currency": "USD"} or rec["m-clip"]["cost"] != {"amount": 0.04, "currency": "USD"}:
-    bad.append(f"the records' costs: {rec['m-ok'].get('cost')} {rec['m-clip'].get('cost')}")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-  ); then ok "music --provider lyria, a paid call (a stand-in API on this machine): settled at the model's price per track (\$0.08 whole, \$0.04 the clip); a blocked answer and an error answer at 0; an answer cut off keeps the price, said as maybe billed"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/lyria_paid_call.py" "$t" </dev/null); then ok "music --provider lyria, a paid call (a stand-in API on this machine): settled at the model's price per track (\$0.08 whole, \$0.04 the clip); a blocked answer and an error answer at 0; an answer cut off keeps the price, said as maybe billed"
   else bad "music --provider lyria, settling a paid call: $a"; fi
   rm -rf "$t"
 }
@@ -742,17 +256,7 @@ sound_tools_checks() {   # check's loudness (tools/loudcheck.py), qa --listen an
   b=$(python3 tools/loudcheck.py "$t/quiet.mp4" --json "$t/quiet.json"); rc2=$?
   c=$(python3 tools/loudcheck.py "$t/silent.mp4" --json "$t/silent.json"); rc3=$?
   if [ "$rc:$rc2:$rc3" = "0:0:0" ] && case "$a|$b|$c" in "loudness: -14.0 LUFS integrated"*"|WARN loudness: -32."*"quieter than asked"*"|loudness: no sound"*) true ;; *) false ;; esac \
-     && python3 - "$t" <<'PY'
-import json, sys
-sys.path.insert(0, "tools")
-import checkrec
-t = sys.argv[1]
-ok, quiet, silent = (json.load(open(f"{t}/{n}.json")) for n in ("ok", "quiet", "silent"))
-f = checkrec.loud_findings(quiet)
-good = (ok["ok"] and abs(ok["integrated"] + 14) < 0.3 and not quiet["ok"] and len(f) == 1 and f[0]["kind"] == "check.loudness" and f[0]["severity"] == "warn"
-        and checkrec.loud_findings(silent) == [] and checkrec.loud_findings(ok)[0]["severity"] == "info")
-sys.exit(0 if good else 1)
-PY
+     && python3 "$ROOT/tools/ci/py/assets_checks/check_loudness.py" "$t" </dev/null
   then ok "check's loudness: a film's sound measured as uploaded (ebur128): on the mix's −14 LUFS it is info, a quiet one a warning saying what to do, a silent film nothing; a finding of its own in the check record"
   else bad "check's loudness (exits $rc:$rc2:$rc3): $a | $b | $c"; fi
   # the target is what the film was mixed to: bin/vh mix keeps lufs= and tp= in its record (<out>.mix.json); a film mixed
@@ -773,57 +277,14 @@ PY
   else bad "check's loudness target (exits $rc:$rc2:$rc3:$rc4:$rc5): $a | $b | $c | $d"; fi
   p="$t/p"; mkdir -p "$p/audio/stems" "$p/out/review"; printf '# BRIEF\n\n## Spec\n- Language: en\n' > "$p/BRIEF.md"
   printf '{"gate": "3", "summary": "draft", "decisions": [], "assets": [{"path": "audio/mix.wav", "caption": "the mix"}]}' > "$p/out/review/gate-3.json"
-  if uv run -q --no-project --with numpy python - "$p" <<'PY'
-import json, sys, wave
-import numpy as np
-P = sys.argv[1]; SR = 48000; n = SR * 20; t = np.arange(n) / SR
-voice = np.zeros(n); lines = [(1, 4, 0.30), (5, 8, 0.05), (9, 12, 0.25), (13, 17, 0.20)]   # line 2 is the weak one
-for a, b, g in lines:
-    m = (t >= a) & (t < b); voice[m] = g * np.sin(2 * np.pi * 220 * t[m])
-music = 0.05 * np.sin(2 * np.pi * 110 * t); music[t >= 10] *= 4                        # the music turns up at 10 s
-sfx = np.zeros(n); i = int(14.5 * SR); sfx[i:i + 2400] = 0.9 * np.exp(-np.arange(2400) / 300)   # the one hit, at 14.5 s
-def w(f, x):
-    with wave.open(f, "wb") as o:
-        o.setnchannels(1); o.setsampwidth(2); o.setframerate(SR); o.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
-for name, x in (("stems/voice", voice), ("stems/music", music), ("stems/sfx", sfx), ("mix", voice + music + sfx)):
-    w(f"{P}/audio/{name}.wav", x)
-json.dump({"lines": [{"id": f"l{k + 1}", "start": a, "end": b, "text": f"line {k + 1}"} for k, (a, b, g) in enumerate(lines)]}, open(f"{P}/audio/timeline.en.json", "w"))
-json.dump({"bpm": 120, "beats": [], "sections": [{"name": "a", "start": 0.0, "end": 10.0}, {"name": "b", "start": 10.0, "end": 20.0}]}, open(f"{P}/audio/music.beats.json", "w"))
-json.dump([{"t": 14.5, "sfx": "impact"}], open(f"{P}/audio/events.json", "w"))
-PY
+  if uv run -q --no-project --with numpy python "$ROOT/tools/ci/py/assets_checks/qa_listen_stems.py" "$p" </dev/null
   then
     a=$(vh qa "$p/audio/mix.wav" "$p/audio/music.beats.json" "$p/audio/events.json" --listen 5 --stems "$p/audio/stems" --gate 3 --picture "$p/out/sound.png" --json 2>/dev/null); rc=$?
-    if [ $rc = 0 ] && [ -s "$p/out/sound.png" ] && python3 - "$p" "$a" <<'PY'
-import json, sys
-p, j = sys.argv[1], json.loads(sys.argv[2])
-pts = {x["why"]: x for x in j["points"]}
-g = json.load(open(f"{p}/out/review/gate-3.json"))
-ok = (len(j["points"]) == 5 and pts["weakest-line"]["detail"]["line"] == "l2" and abs(pts["loudest-hit"]["t"] - 14.7) < 0.3 and "aac-risk" in pts["loudest-hit"]["note"]
-      and abs(pts["biggest-turn"]["t"] - 10.0) < 0.01 and abs(pts["ending"]["t"] - 17.0) < 0.01
-      and [x["t"] for x in g["listen"]] == [x["t"] for x in j["points"]] and g["assets"][0]["path"] == "audio/mix.wav"
-      and [a["path"] for a in g["assets"][1:]] == [x["file"] for x in j["points"]] and all(x["file"].startswith("out/listen/") for x in j["points"]))
-sys.exit(0 if ok else 1)
-PY
+    if [ $rc = 0 ] && [ -s "$p/out/sound.png" ] && python3 "$ROOT/tools/ci/py/assets_checks/qa_listen_picks.py" "$p" "$a" </dev/null
     then ok "qa --listen: the weakest line (by the stems), the loudest hit (the AAC risk folded into it), the biggest turn, the ending and one more weak line, 6 s each; into the gate's listen and assets; --picture draws the sound"
     else bad "qa --listen (exit $rc): $(printf '%s' "$a" | tail -c 600)"; fi
   else skip "qa --listen" "uv cannot run numpy here"; fi
-  if a=$(uv run -q --no-project --with numpy --with scipy python - 2>&1 <<'PY'
-import sys
-sys.path.insert(0, "tools/audio")
-import beats as B
-grid = [0.5 * k for k in range(33)]
-on, off = [0.5 * k + 0.004 for k in range(32)], [0.5 * k + 0.25 for k in range(32)]
-bad = []
-for kicks, want_off, words in ((on, False, "on the beat"), (off, True, "locked to the off-beat"), ([0.5 * k + 0.1 for k in range(32)], True, "+0.20 of a beat"),
-                               (on[:5], False, "too few"), ([0.5 * k + (0.25 if k % 2 else 0.0) for k in range(32)], False, "too few or too scattered")):
-    got = B.verdict(*B.offbeat(kicks, grid), 120)
-    if got[0] != want_off or words not in got[1]:
-        bad.append(f"{words}: {got}")
-if "0.250 s" not in B.verdict(*B.offbeat(off, grid), 120)[1]:
-    bad.append("the shift for half a beat at 120 BPM")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-  ); then ok "beats --check: kicks on the grid are on the beat; half a beat off is the off-beat with the shift to make; another steady offset says how much; too few kicks, or ones that agree on nothing, say nothing"
+  if a=$(uv run -q --no-project --with numpy --with scipy python "$ROOT/tools/ci/py/assets_checks/beats_check_grid.py" 2>&1 </dev/null); then ok "beats --check: kicks on the grid are on the beat; half a beat off is the off-beat with the shift to make; another steady offset says how much; too few kicks, or ones that agree on nothing, say nothing"
   else bad "beats --check's judgement: $a"; fi
   rm -rf "$t"
 }
@@ -834,60 +295,13 @@ assets_checks() {   # the asset ledger (tools/assets): the record and its fixtur
   local t p q e x a b c d rc rc2 rc3 rc4 rc5 r1 r2 r3 r4 r5 tone
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
   # the validator takes every valid record and the fixture ledger, and refuses every invalid one; JSON Schema agrees
-  if a=$(python3 - <<'PY'
-import json, sys
-from pathlib import Path
-sys.path.insert(0, "tools/assets")
-import ledger
-F = Path("tools/assets/fixtures/records")
-load = lambda p: json.loads(p.read_text(encoding="utf-8"))   # noqa: E731
-bad = [f"{p.name}: {ledger.validate(load(p))}" for p in sorted((F / "valid").glob("*.json")) if ledger.validate(load(p))]
-bad += [f"invalid/{p.name} passes" for p in sorted((F / "invalid").glob("*.json")) if not ledger.validate(load(p))]
-d = load(Path("tools/assets/fixtures/project/assets/ledger.json"))
-bad += [f"the fixture ledger's {r.get('id')}: {ledger.validate(r)}" for r in d["assets"] if ledger.validate(r)]
-bad += [] if len(list((F / "invalid").glob("*.json"))) >= 15 else ["fewer than 15 invalid records"]
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-  ); then ok "assets: the record's validator takes the valid fixtures and the fixture ledger, and refuses each invalid one"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/record_validator.py" </dev/null); then ok "assets: the record's validator takes the valid fixtures and the fixture ledger, and refuses each invalid one"
   else bad "assets: the record validator on tools/assets/fixtures: $a"; fi
   if command -v uv >/dev/null 2>&1; then
-    if a=$(uv run -q --no-project --with "jsonschema==4.25.1" python - 2>&1 <<'PY'
-import json, sys
-from pathlib import Path
-from jsonschema import Draft202012Validator
-S = json.loads(Path("tools/assets/asset.schema.json").read_text(encoding="utf-8"))
-Draft202012Validator.check_schema(S)
-v, F = Draft202012Validator(S), Path("tools/assets/fixtures/records")
-load = lambda p: json.loads(p.read_text(encoding="utf-8"))   # noqa: E731
-bad = [f"{p.name}: {[e.message for e in v.iter_errors(load(p))]}" for p in sorted((F / "valid").glob("*.json")) if not v.is_valid(load(p))]
-bad += [f"invalid/{p.name} is valid to JSON Schema" for p in sorted((F / "invalid").glob("*.json")) if v.is_valid(load(p))]
-L = v.evolve(schema=S["$defs"]["ledger"])
-d = load(Path("tools/assets/fixtures/project/assets/ledger.json"))
-bad += [f"the fixture ledger: {e.message}" for e in L.iter_errors(d)]
-bad += [] if not L.is_valid(dict(d, assets=d["assets"] + [{"v": 1}])) else ["a ledger with a bad record is valid"]
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-    ); then ok "assets: asset.schema.json is a valid JSON Schema and agrees with the validator on every fixture"
+    if a=$(uv run -q --no-project --with "jsonschema==4.25.1" python "$ROOT/tools/ci/py/assets_checks/asset_schema_vs_jsonschema.py" 2>&1 </dev/null); then ok "assets: asset.schema.json is a valid JSON Schema and agrees with the validator on every fixture"
     else bad "assets: JSON Schema on the fixtures: $(printf '%s' "$a" | tail -c 600)"; fi
   else skip "assets: the JSON Schema check" "no uv"; fi
-  if a=$(python3 - <<'PY'
-import sys
-sys.path.insert(0, "tools/assets")
-import licenses
-bad, n = [], 0
-for k, line in enumerate(open("tools/assets/fixtures/licenses.tsv", encoding="utf-8"), 1):
-    if line.startswith("#") or not line.strip("\n"):
-        continue
-    text, url, want = line.rstrip("\n").split("\t")
-    got, n = licenses.classify(text, url or None)[0], n + 1
-    if got != want:
-        bad.append(f"line {k}: {text!r} {url!r} is {got}, not {want}")
-ok = [licenses.risks(c) for c in ("cc-by-nc-nd", "cc-by-sa", "unknown", "cc0")] == [["nc", "nd"], ["sa"], ["unknown"], []] \
-    and [licenses.accepted(c, "strict") for c in ("cc-by", "cc-by-sa", "generated", "unknown")] == [True, False, True, False] \
-    and licenses.accepted("cc-by-nc", "record")
-print("\n".join(bad + ([] if ok else ["risks or accepted"])) or n); sys.exit(1 if bad or not ok or n < 40 else 0)
-PY
-  ); then ok "assets: the licence table classifies its $a lines (CC by name, legal name, code and deed; PD, permissive, agreements, own, generated; anything else unknown)"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/licence_table.py" </dev/null); then ok "assets: the licence table classifies its $a lines (CC by name, legal name, code and deed; PD, permissive, agreements, own, generated; anything else unknown)"
   else bad "assets: the licence table: $a"; fi
   # the ledger's writes on a copy of the fixture project; its generated clip from before v1 gets its bytes here (no video in git)
   p="$t/p"; cp -R tools/assets/fixtures/project "$p"; printf 'fixture clip\n' > "$p/assets/genclips/gc-0001/clip.mp4"
@@ -908,25 +322,7 @@ PY
   a=$(vh assets check "$p" --json 2>/dev/null); rc=$?
   if [ "$r1:$r2:$r3:$r4:$r5:$r6:$r7:$rc" = "2:0:2:0:0:0:2:1" ] && grep -q "where it came from is not said" "$t/e1" && grep -q "on record already as new" "$t/e3" \
      && grep -q "the id loop is taken" "$t/e7" && grep -q 'spent $0.79 of $1.00' "$t/o2" && grep -q "updated new" "$t/o4" \
-     && python3 - "$p" "$a" <<'PY'
-import json, sys
-p, check = sys.argv[1], json.loads(sys.argv[2])
-d = json.load(open(f"{p}/assets/ledger.json", encoding="utf-8"))
-R = {r["id"]: r for r in d["assets"]}
-ev = [f"{e['event']}:{e['id']}" for e in d["events"]][5:]
-new = R["new"]
-pay = [json.loads(x) for x in open(f"{p}/assets/spend.jsonl", encoding="utf-8")]
-fs = {(f["kind"], f["id"]) for f in check["findings"] if f["severity"] == "fail"}
-ok = (ev == ["add:new", "update:new", "remove:loop", "remove:gc-0001"]
-      and new["license"] == {"name": "CC BY-SA 4.0", "class": "own", "by": "given"} and new["source"]["author"] == "Someone"
-      and new["cost"] == {"amount": 0.25, "currency": "USD"} and "updated_at" in new
-      and R["loop"]["removed"]["why"] == "a CC0 loop instead" and R["gc-0001"].get("legacy") == "genclip-ledger" and "removed" in R["gc-0001"]
-      and [x["amount"] for x in pay] == [0.04, 0.25] and pay[1]["asset"] == "new"
-      and fs == {("sha256", "knock"), ("sha256", "frames")} and check["verdict"] == "fail" and check["records"] == 5)
-if not ok:
-    print(f"{ev} {new} {pay} {fs} {check['records']}")
-sys.exit(0 if ok else 1)
-PY
+     && python3 "$ROOT/tools/ci/py/assets_checks/assets_add_remove.py" "$p" "$a" </dev/null
   then ok "assets add and remove: where it came from is required, a path or an id on record is refused (ids never reused), --update keeps the rest, a cost goes into spend.jsonl, a removed record stays (a clip's from before v1 moved in); check fails a changed file and a changed folder"
   else bad "assets add/remove (exits $r1:$r2:$r3:$r4:$r5:$r6:$r7:$rc): $(cat "$t/e1" "$t/e3" "$t/e7" "$t/o2" "$t/o4" | tail -c 600)"; fi
   # the ledger's edges: a class that is no string and an entry that is no object are findings, not tracebacks; a file
@@ -934,17 +330,7 @@ PY
   # cannot be written is exit 1
   q="$t/q"; cp -R tools/assets/fixtures/project "$q"; printf 'fixture clip\n' > "$q/assets/genclips/gc-0001/clip.mp4"
   cp "$q/assets/music/loop.wav" "$q/assets/music/loop-cut.wav"
-  python3 - "$q" <<'PY'
-import json, sys
-q = sys.argv[1]
-f = f"{q}/assets/ledger.json"
-d = json.load(open(f, encoding="utf-8"))
-d["assets"][0]["license"]["class"] = 5                                  # grey-square: a class that is not a string
-d["assets"].append("not a record")
-d["assets"].append(dict(d["assets"][4], id="loop-cut", path="assets/music/loop-cut.wav", license={"class": "own", "by": "given"}, derived_from="loop"))
-d["assets"][2]["derived_from"] = "nothing-by-this-id"                    # hero: made from a record that is not there
-json.dump(d, open(f, "w", encoding="utf-8"), ensure_ascii=False)
-PY
+  python3 "$ROOT/tools/ci/py/assets_checks/ledger_made_invalid.py" "$q" </dev/null
   a=$(vh assets check "$q" 2>&1); rc=$?
   b=$(vh assets list "$q" 2>&1; vh assets credits "$q" 2>&1); rc2=$?
   printf 'x' > "$q/assets/img/far.png"
@@ -961,240 +347,27 @@ PY
      && case "$e" in *"paid is on record, but its cost could not go into assets/spend.jsonl"*) true ;; *) false ;; esac
   then ok "assets: a class that is no string and an entry that is no object are findings (no traceback); a file made from another keeps its licence; a path is found in the project too; URLs keep no secret; a cost that cannot be written is exit 1"
   else bad "assets edges (exits $rc:$rc2:$rc3:$rc4:$rc5): $(printf '%s | %s | %s | %s | %s' "$a" "$b" "$c" "$d" "$e" | tail -c 900)"; fi
-  if a=$(python3 - <<'PY'
-import os, sys, tempfile
-sys.path.insert(0, "tools/assets")
-import fetch
-d = tempfile.mkdtemp()
-try:
-    fetch.Record(d).open("https://example.org/f.wav?X-Amz-Signature=abc")
-    print("a signed URL was recorded")
-except fetch.FetchError as e:
-    print("" if "not recorded" in str(e) and "abc" not in str(e) and not os.listdir(d) else f"Record: {e} {os.listdir(d)}")
-except OSError as e:
-    print(f"Record went to the network: {e}")
-PY
-  ) && [ -z "$a" ]; then ok "assets: Record refuses a URL that carries a credential, before it opens anything"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/record_url_credential.py" </dev/null) && [ -z "$a" ]; then ok "assets: Record refuses a URL that carries a credential, before it opens anything"
   else bad "assets Record: $a"; fi
   # the budget: the BRIEF's line, else LOCAL.md's 默认预算 (one line each: an empty Budget is not the line below it);
   # amounts with their currency, one a currency, never guessed; spent per currency (spend.jsonl, a clip's cost_usd from
   # before v1); a hold over it, in a currency it lacks, or with no budget is refused, and two at once cannot both pass
   cp -R tools/assets/fixtures/project "$t/b"
-  if a=$(OVH_LOCAL_MD="$t/LOCAL.md" python3 - "$t/b" "$t/LOCAL.md" <<'PY'
-import subprocess, sys, textwrap, time
-sys.path.insert(0, "tools/assets")
-import budget, ledger
-b, local = sys.argv[1:]
-P = budget.parse
-bad = []
-cases = {"$5": {"USD": 5.0}, "每支片子 20 美元": {"USD": 20.0}, "$5, ¥30": {"USD": 5.0, "CNY": 30.0}, "30 元": {"CNY": 30.0}, "0": {}, "none": {}, "无": {},
-         "500 tripo-credits": {"TRIPO-CREDITS": 500.0}, "5 USD (drafts)": {"USD": 5.0}, "€2.5": {"EUR": 2.5}, "$1,000": {"USD": 1000.0}, "$1,000.50, ¥30": {"USD": 1000.5, "CNY": 30.0}}
-for v, want in cases.items():
-    got = P(v)
-    if not got or got["error"] or got["amounts"] != want:
-        bad.append(f"parse {v!r}: {got}")
-for v in ("default", "{例如每支片子 20 美元}", ""):
-    if P(v) is not None:
-        bad.append(f"parse {v!r} should say nothing")
-for v in ("5", "20 for drafts", "$5 per film, $20 total"):
-    if not (P(v) or {}).get("error"):
-        bad.append(f"parse {v!r} should be an error")
-if not (P("不限") or {}).get("unlimited") or not (P("unlimited") or {}).get("unlimited"):
-    bad.append("不限 / unlimited is no cap")
-s = budget.spent(b)
-if s != {"USD": 0.54}:
-    bad.append(f"spent {s}")
-for amount, cur, want in ((0.5, "USD", "$0.04 short"), (3, "CNY", "has no CNY")):
-    try:
-        with budget.hold(b, amount, cur, "image gen"):
-            bad.append(f"{amount} {cur} was held")
-    except budget.Refused as e:
-        if want not in str(e) or not str(e).startswith("image gen: paid call refused"):
-            bad.append(f"refusal: {e}")
-if budget.check(b, 0.5, "USD")["short"] != 0.04 or not budget.check(b, 0.46, "USD")["ok"]:
-    bad.append("check: $0.04 short for 0.50, 0.46 fits")
-with budget.hold(b, 0.2, "USD", "a call", asset="img1") as h:   # settled below its estimate, then registered at that cost
-    if budget.tally(b)[1] != {"USD": 0.2}:
-        bad.append(f"held while in flight: {budget.tally(b)}")
-    h.settle(0.1)
-try:
-    with budget.hold(b, 0.1, "USD", "a call that fails"):
-        raise RuntimeError("the vendor is down")
-except RuntimeError:
-    pass
-with budget.hold(b, 0.05, "USD", "a call not billed") as h:
-    h.settle(0)
-if budget.spent(b) != {"USD": 0.74} or budget.tally(b)[1]:   # 0.54 + 0.1 + 0.1 (an exception: its estimate) + 0
-    bad.append(f"after the holds: {budget.tally(b)}")
-open(f"{b}/assets/img/img1.png", "wb").write(b"x")
-_, _, pay = ledger.add(b, f"{b}/assets/img/img1.png", id="img1", license_class="own", cost={"amount": 0.1, "currency": "USD"})
-_, _, pay2 = ledger.add(b, f"{b}/assets/img/img1.png", update=True, cost={"amount": 0.15, "currency": "USD"})
-if pay is not None or not pay2 or pay2["amount"] != 0.05 or budget.spent(b) != {"USD": 0.79}:
-    bad.append(f"ledger.add's cost: what the log lacks for the id ({pay}, {pay2}, {budget.spent(b)})")
-# two processes hold at once: $1 left, each wants 0.6: one is refused
-open(f"{b}/BRIEF.md", "w").write("# BRIEF\n\n## Spec\n- Budget: $1.79\n")
-racer = textwrap.dedent("""
-    import sys, time; sys.path.insert(0, "tools/assets"); import budget
-    time.sleep(max(0, float(sys.argv[2]) - time.time()))
-    try:
-        with budget.hold(sys.argv[1], 0.6, "USD", "racing") as h:
-            time.sleep(0.4); h.settle(0.6)
-        print("held")
-    except budget.Refused:
-        print("refused")""")
-go = time.time() + 0.5
-ps = [subprocess.Popen([sys.executable, "-c", racer, b, str(go)], stdout=subprocess.PIPE, text=True) for _ in range(2)]
-got = sorted(p.communicate()[0].strip() for p in ps)
-if got != ["held", "refused"] or budget.spent(b) != {"USD": 1.39}:
-    bad.append(f"two holds at once: {got}, spent {budget.spent(b)}")
-# one line each: an empty Budget or Assets line does not read the next one
-open(f"{b}/BRIEF.md", "w").write("# BRIEF\n\n## Spec\n- Budget:\n- Output: 1080p, $5 test\n- Assets:\n- Pace: record\n")
-if budget.budget_of(b)["from"] is not None or ledger.policy_of(b) != ("strict", "the default"):
-    bad.append(f"an empty line read the next one: {budget.budget_of(b)} {ledger.policy_of(b)}")
-open(f"{b}/BRIEF.md", "w").write("# BRIEF\n\n## Spec\n- Budget: default\n")
-try:
-    with budget.hold(b, 0.1, "USD", "x"):
-        bad.append("no budget allowed a call")
-except budget.Refused as e:
-    if "no budget" not in str(e) or "Budget: $0.10" not in str(e):
-        bad.append(f"no-budget refusal: {e}")
-open(local, "w").write("- 默认预算：每支片子 20 美元\n")
-if not budget.check(b, 0.1, "USD")["ok"] or budget.budget_of(b)["from"] != "LOCAL.md":
-    bad.append("LOCAL.md's 默认预算 not read")
-budget.spend(b, 18.65, "USD", "a test")
-sm = budget.summary(b)
-if sm["limit"] != {"USD": 20.0} or sm["left"] != {"USD": -0.04} or sm["over"] != ["USD"] or "over: USD" not in budget.line(b):
-    bad.append(f"summary {sm} / {budget.line(b)}")
-open(local, "w").write("- 默认预算：不限\n")
-if not budget.check(b, 1000, "USD")["ok"] or not budget.summary(b)["unlimited"]:
-    bad.append("不限: no cap")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-  ); then ok "assets budget: the BRIEF's Budget, else LOCAL.md's 默认预算, one line each; amounts need a currency, one a currency, \$1,000 is a thousand, 不限 no cap; a hold over it says how much is short, two at once cannot both pass, an exception counts its estimate; ledger.add records only what the log lacks"
+  if a=$(OVH_LOCAL_MD="$t/LOCAL.md" python3 "$ROOT/tools/ci/py/assets_checks/assets_budget.py" "$t/b" "$t/LOCAL.md" </dev/null); then ok "assets budget: the BRIEF's Budget, else LOCAL.md's 默认预算, one line each; amounts need a currency, one a currency, \$1,000 is a thousand, 不限 no cap; a hold over it says how much is short, two at once cannot both pass, an exception counts its estimate; ledger.add records only what the log lacks"
   else bad "assets budget: $a"; fi
   # a download from recorded responses (fetch.Replay, no network): whole, resumed from a .part, a server that ignores
   # ranges, a 404, a sha256 that does not match, a rate cap; and add <url> --offline registers what it got
   tone=5fce37f3129150ce7ec3939b54016d9c1fd01364e27b0a788dc634064aec76b1
-  if a=$(python3 - "$t/dl" "$tone" <<'PY'
-import os, sys, time
-sys.path.insert(0, "tools/assets")
-import fetch
-d, tone = sys.argv[1:]
-R, bad = fetch.Replay("tools/assets/fixtures/responses"), []
-body = open("tools/assets/fixtures/responses/tone.bin", "rb").read()
-r = fetch.download("https://example.org/files/tone.wav", f"{d}/a.wav", sha256=tone, opener=R)
-if r["sha256"] != tone or r["resumed"] or open(f"{d}/a.wav", "rb").read() != body or os.path.exists(f"{d}/a.wav.part"):
-    bad.append(f"whole: {r}")
-open(f"{d}/b.wav.part", "wb").write(body[:1000])
-r = fetch.download("https://example.org/files/tone.wav", f"{d}/b.wav", sha256=tone, opener=R)
-if not r["resumed"] or r["status"] != 206 or r["sha256"] != tone:
-    bad.append(f"resumed: {r}")
-open(f"{d}/c.wav.part", "wb").write(b"junk" * 10)
-r = fetch.download("https://example.org/files/noranges.wav", f"{d}/c.wav", sha256=tone, opener=R)
-if r["resumed"] or r["status"] != 200 or r["sha256"] != tone:
-    bad.append(f"no ranges: {r}")
-open(f"{d}/e.wav.part", "wb").write(body)
-r = fetch.download("https://example.org/files/tone.wav", f"{d}/e.wav", sha256=tone, opener=R)
-if r["sha256"] != tone:
-    bad.append(f"a complete .part (416): {r}")
-for url, want in (("https://example.org/files/missing.wav", "HTTP 404"), ("https://example.org/files/nothing", "no recorded response")):
-    try:
-        fetch.download(url, f"{d}/x.wav", opener=R); bad.append(f"{url} downloaded")
-    except fetch.FetchError as e:
-        if want not in str(e):
-            bad.append(f"{url}: {e}")
-try:
-    fetch.download("https://example.org/files/tone.wav", f"{d}/f.wav", sha256="0" * 64, opener=R); bad.append("a wrong sha256 passed")
-except fetch.FetchError:
-    if os.path.exists(f"{d}/f.wav") or os.path.exists(f"{d}/f.wav.part"):
-        bad.append("a wrong sha256 left a file")
-t0 = time.monotonic(); fetch.download("https://example.org/files/tone.wav", f"{d}/g.wav", rate="128K", opener=R)
-if time.monotonic() - t0 < 0.4:
-    bad.append(f"128K/s for 64 kB took {time.monotonic() - t0:.2f} s")
-j = fetch.get_json("https://example.org/api/search?q=knock&license=cc0,by", opener=R)
-if j["results"][0]["license"] != "by":
-    bad.append(f"get_json: {j}")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-  ); then ok "assets download from recorded responses: whole, resumed with Range, over a server that ignores ranges, a complete .part; 404, unrecorded and sha256 mismatch fail with nothing left; a rate cap; get_json"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/download_replay.py" "$t/dl" "$tone" </dev/null); then ok "assets download from recorded responses: whole, resumed with Range, over a server that ignores ranges, a complete .part; 404, unrecorded and sha256 mismatch fail with nothing left; a rate cap; get_json"
   else bad "assets download (tools/assets/fetch.py): $a"; fi
   # stand-in servers, no network: get_json tries again after no answer, a 503 or a 429 (1, 2, 4 s apart, counted here, not
   # slept), never after a 404; a download resumed against a file that changed on the server since its .part began (the
   # length a 206 gives is not the one kept beside the part) starts over and says why, in the same run or the next
-  if a=$(python3 - "$t/dl2" <<'PY' 2>&1
-import io, json, os, re, sys, time
-sys.path.insert(0, "tools/assets")
-import fetch
-d, bad, waits = sys.argv[1], [], []
-os.makedirs(d, exist_ok=True)
-time.sleep = waits.append   # fetch's waits between tries, counted
-def answer(status, body, h=None):
-    return fetch.Response(status, {"Content-Length": str(len(body)), **(h or {})}, io.BytesIO(body).read)
-class Flaky:   # fails first as told (no answer, or an HTTP status), then answers
-    def __init__(self, *fails): self.fails, self.n = list(fails), 0
-    def open(self, url, headers=None, timeout=60):
-        self.n += 1
-        if self.fails:
-            f = self.fails.pop(0)
-            if f == "drop": raise ConnectionError(f"{url}: connection reset")
-            e = fetch.FetchError(f"{url}: HTTP {f}"); e.status = f; raise e
-        return answer(200, b'{"ok": true}')
-for fails, want_waits in ((["drop"], [1]), ([503, 429], [1, 2])):
-    waits.clear(); o = Flaky(*fails)
-    if fetch.get_json("https://example.org/api", opener=o) != {"ok": True} or waits != want_waits or o.n != len(fails) + 1:
-        bad.append(f"get_json after {fails}: waits {waits}, {o.n} asks")
-waits.clear(); o = Flaky(404)
-try:
-    fetch.get_json("https://example.org/api", opener=o); bad.append("a 404 answered")
-except fetch.FetchError as e:
-    if waits or o.n != 1 or e.status != 404: bad.append(f"a 404 tried again: {waits} {o.n}")
-waits.clear(); o = Flaky("drop", "drop", "drop", "drop")
-try:
-    fetch.get_json("https://example.org/api", opener=o); bad.append("no answer, and yet JSON")
-except ConnectionError as e:
-    if waits != [1, 2, 4] or "after 4 tries" not in str(e): bad.append(f"four drops: {waits} {e}")
-class Site:   # serves bodies[k] at the k-th request (the last from then on), ranges honoured; cut: bytes the first answer stops after
-    def __init__(self, bodies, cut=None): self.bodies, self.n, self.cut = bodies, 0, cut
-    def open(self, url, headers=None, timeout=60):
-        body = self.bodies[min(self.n, len(self.bodies) - 1)]; self.n += 1
-        m = re.match(r"bytes=(\d+)-$", (headers or {}).get("Range", ""))
-        if m:
-            a = int(m.group(1))
-            return answer(206, body[a:], {"Content-Range": f"bytes {a}-{len(body) - 1}/{len(body)}"})
-        r = answer(200, body)
-        if self.cut and self.n == 1:   # the connection drops after cut bytes
-            src = io.BytesIO(body[:self.cut])
-            def read(k=-1):
-                b = src.read(k)
-                if not b: raise ConnectionResetError("reset")
-                return b
-            r.read = read
-        return r
-old, new = bytes(range(256)) * 12, bytes(reversed(range(256))) * 10   # 3072 bytes, then 2560
-r = fetch.download("https://example.org/f.bin", f"{d}/a.bin", opener=Site([old, new], cut=1000))
-if open(f"{d}/a.bin", "rb").read() != new or not r["restarted"] or os.path.exists(f"{d}/.a.bin.part.json"):
-    bad.append(f"changed while it came: {r}")
-open(f"{d}/b.bin.part", "wb").write(old[:1000]); open(f"{d}/.b.bin.part.json", "w").write(json.dumps({"total": len(old)}))
-r = fetch.download("https://example.org/f.bin", f"{d}/b.bin", opener=Site([new]))
-if open(f"{d}/b.bin", "rb").read() != new or not r["restarted"] or r["resumed"]:
-    bad.append(f"changed since the part: {r}")
-open(f"{d}/c.bin.part", "wb").write(old[:1000]); open(f"{d}/.c.bin.part.json", "w").write(json.dumps({"total": len(old)}))
-r = fetch.download("https://example.org/f.bin", f"{d}/c.bin", opener=Site([old]))
-if open(f"{d}/c.bin", "rb").read() != old or r["restarted"] or not r["resumed"] or os.path.exists(f"{d}/.c.bin.part.json"):
-    bad.append(f"the same file resumed: {r}")
-print("\n".join(bad)); sys.exit(1 if bad else 0)
-PY
-  ); then ok "fetch: get_json tries again after no answer, a 503 or a 429 (1, 2, 4 s), not after a 404; a resumed download whose file changed on the server starts over and says so, in one run or the next; the same file still resumes"
+  if a=$(python3 "$ROOT/tools/ci/py/assets_checks/fetch_retries.py" "$t/dl2" </dev/null 2>&1); then ok "fetch: get_json tries again after no answer, a 503 or a 429 (1, 2, 4 s), not after a 404; a resumed download whose file changed on the server starts over and says so, in one run or the next; the same file still resumes"
   else bad "fetch's tries and resumes: $a"; fi
   a=$(vh assets add "$p" https://example.org/files/tone.wav --license "CC0" --title Tone --offline tools/assets/fixtures/responses --sha256 "$tone" --to assets/sfx/tone.wav 2>&1); rc=$?
   b=$(vh assets add "$p" https://example.org/files/missing.wav --license CC0 --offline tools/assets/fixtures/responses 2>&1); rc2=$?
-  if [ "$rc:$rc2" = "0:1" ] && [ ! -e "$p/assets/missing.wav" ] && python3 - "$p" <<'PY'
-import json, sys
-r = {x["id"]: x for x in json.load(open(f"{sys.argv[1]}/assets/ledger.json", encoding="utf-8"))["assets"]}["tone"]
-s = r["source"]
-sys.exit(0 if r["path"] == "assets/sfx/tone.wav" and r["license"]["class"] == "cc0" and s["origin"] == "download"
-         and s["file_url"] == "https://example.org/files/tone.wav" and s.get("retrieved") and r["kind"] == "audio" else 1)
-PY
+  if [ "$rc:$rc2" = "0:1" ] && [ ! -e "$p/assets/missing.wav" ] && python3 "$ROOT/tools/ci/py/assets_checks/assets_add_url.py" "$p" </dev/null
   then ok "assets add <url> --offline: downloaded from the recording, then registered (origin download, the URL, the day); a 404 is exit 1 with nothing left"
   else bad "assets add <url> (exit $rc, $rc2): $a | $b"; fi
   # credits: the BY lines with their author, source and deed; public domain as courtesy; the AI notice counts what is generated
@@ -1254,35 +427,10 @@ PY
     *"needs a headless Chrome"*) no_chrome "assets end to end (render, check both ways, status, review, deliver, patch)" ;;
     0:*)
       mkdir -p "$e/audio"; printf 'mix' > "$e/audio/mix.wav"; printf 'voice' > "$e/audio/voiceover.zh.wav"
-      python3 - "$e" <<'PY'
-import hashlib, json, sys
-from pathlib import Path
-e = Path(sys.argv[1]); sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()   # noqa: E731
-ins = [{"path": "../assets/music/loop.wav", "sha256": sha(e / "assets/music/loop.wav")}, {"path": "voiceover.zh.wav", "sha256": sha(e / "audio/voiceover.zh.wav")},
-       {"path": "../assets/sfx/door.wav", "sha256": None}]   # a lookup that found nothing, as bin/vh mix records one
-(e / "audio/mix.wav.mix.json").write_text(json.dumps({"version": 1, "status": "complete", "inputs": ins}), encoding="utf-8")
-PY
+      python3 "$ROOT/tools/ci/py/assets_checks/mix_record_written.py" "$e" </dev/null
       a=$(vh assets check "$e" --json 2>/dev/null); rc=$?
       b=$(vh status "$e" --json 2>/dev/null)
-      if [ $rc = 1 ] && python3 - "$e" "$a" "$b" <<'PY'
-import json, sys
-e, c, st = sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3])
-side = json.load(open(f"{e}/out/film.mp4.render.json", encoding="utf-8"))
-f = {(x["kind"], x["severity"], x["id"] or x["path"]) for x in c["findings"]}
-mix = [x for x in c["findings"] if x["kind"] == "mix"]
-a = st["assets"]
-ok = (sorted(side["files"]) == ["assets/genimg/hero/image.png", "assets/img/grey-square.png", "assets/img/stray.png", "index.html"]
-      and all(len(h) == 64 for h in side["files"].values())
-      and f == {("unregistered", "fail", "assets/img/stray.png"), ("unused", "warn", "frames"), ("unused", "warn", "gc-0001"), ("license", "warn", "loop"), ("mix", "info", None)}
-      and mix and mix[0]["paths"] == ["audio/voiceover.zh.wav"] and c["uses"]["films"][0]["files"] == 4 and c["uses"]["mixes"] == ["audio/mix.wav"]
-      and not any(k.startswith("/") for k in side["files"])
-      and {k: a[k] for k in ("records", "uncleared", "unregistered", "aigc", "films_known", "policy")}
-      == {"records": 6, "uncleared": 1, "unregistered": 1, "aigc": 2, "films_known": 1, "policy": "record"}
-      and a["budget"]["spent"] == {"USD": 0.54} and a["budget"]["limit"] == {"USD": 1.0} and a["budget"]["left"] == {"USD": 0.46})
-if not ok:
-    print(sorted(side["files"]), f, mix, c["uses"], a)
-sys.exit(0 if ok else 1)
-PY
+      if [ $rc = 1 ] && python3 "$ROOT/tools/ci/py/assets_checks/end_to_end_render_files.py" "$e" "$a" "$b" </dev/null
       then ok "assets end to end: render lists every file the page loaded (.render.json files); check finds the picture the ledger lacks (fail), the records nothing uses (warn) and, in one line, the mix's sound the ledger lacks, while the mix's loop counts as used; status --json gives the counts and the spend"
       else bad "assets end to end, check (exit $rc): $(printf '%s' "$a" | tail -c 500)"; fi
       # under Assets: strict a failing check stops deliver before the encode; under record (the fixture's) it is only said
@@ -1312,13 +460,7 @@ PY
       then ok "assets end to end: the review page shows spent / budget; deliver says assets check's verdict without stopping, what the upload owes (credits, the AI-content notice, the licences not cleared), and keeps the counts in its record"
       else bad "assets end to end, review page and deliver (exit $rc): $(printf '%s' "$a" | tail -c 500)"; fi
       a=$(vh patch "$e/out/film.mp4" --frames 3-5 --in-place --workers 1 2>&1); rc=$?
-      if [ $rc = 0 ] && python3 - "$e" <<'PY'
-import hashlib, json, sys
-e = sys.argv[1]
-side = json.load(open(f"{e}/out/film.mp4.render.json", encoding="utf-8"))
-now = hashlib.sha256(open(f"{e}/assets/img/grey-square.png", "rb").read()).hexdigest()
-sys.exit(0 if len(side.get("files", {})) == 4 and side["files"]["assets/img/grey-square.png"] == now and side.get("patches") else 1)
-PY
+      if [ $rc = 0 ] && python3 "$ROOT/tools/ci/py/assets_checks/end_to_end_patch.py" "$e" </dev/null
       then ok "assets end to end: a patch keeps the film's table of files, with the bytes its new frames loaded"
       else bad "assets end to end, patch (exit $rc): $(printf '%s' "$a" | tail -c 500)"; fi
       # a newer film of the same page: an older film's files are history; --film and --all-films compare it; a patch on a
@@ -1333,14 +475,7 @@ PY
       python3 -c 'import json,sys; f=sys.argv[1]; s=json.load(open(f)); s.pop("files"); json.dump(s, open(f, "w"))' "$e/out/new.mp4.render.json"
       vh patch "$e/out/new.mp4" --frames 2-4 --in-place --workers 1 >/dev/null 2>&1; r5=$?
       x=$(vh assets check "$e" --json 2>/dev/null)
-      if [ "$rc:$r1:$r2:$r3:$r4:$r5" = "0:0:1:1:2:0" ] && python3 - "$e" "$a" "$x" <<'PY'
-import json, sys
-e, a, x = sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3])
-side = json.load(open(f"{e}/out/new.mp4.render.json", encoding="utf-8"))
-ok = ([f["film"] for f in a["uses"]["films"]] == ["out/new.mp4"] and a["uses"]["older"] == ["out/film.mp4"]
-      and "files" not in side and side.get("patches") and x["uses"]["unknown"] == ["out/new.mp4"] and [f["film"] for f in x["uses"]["films"]] == ["out/film.mp4"])
-sys.exit(0 if ok else 1)
-PY
+      if [ "$rc:$r1:$r2:$r3:$r4:$r5" = "0:0:1:1:2:0" ] && python3 "$ROOT/tools/ci/py/assets_checks/end_to_end_films.py" "$e" "$a" "$x" </dev/null
       then case "$b|$c" in *"✗ assets/img/stray.png: loaded by out/film.mp4"*"|"*"✗ assets/img/stray.png: loaded by out/film.mp4"*)
           ok "assets end to end: of a page's films only the newest is compared (an older one's files are history; --all-films and --film compare it); a patch on a film with no table of files writes none, and the film counts as not known" ;;
         *) bad "assets end to end, older films: $(printf '%s' "$b$c" | tail -c 500)" ;; esac
@@ -1356,11 +491,7 @@ PY
   d=$(vh assets add "$t/fx" "$t/fx/o3.png" --origin selfy --id o4 2>&1); r3=$?
   e=$(vh assets add "$t/fx" "$t/fx/o3.png" --origin zzzqqq --id o5 2>&1); r4=$?
   if [ "$rc:$r1:$r2:$r3:$r4" = 0:0:0:2:2 ] && grep -q 'self-made is read as self' "$t/e1" && ! grep -q 'is read as' "$t/e3" && case "$d" in *"--origin selfy: one of download, generated, self"*"the closest is self"*) true ;; *) false ;; esac \
-    && case "$e" in *"--origin zzzqqq: one of"*"closest"*) false ;; *"--origin zzzqqq: one of"*) true ;; *) false ;; esac && python3 - "$a" "$b" "$c" <<'PY'
-import json, sys
-o = [json.loads(x)["record"]["source"]["origin"] if "record" in json.loads(x) else json.loads(x)["source"]["origin"] for x in sys.argv[1:4]]
-sys.exit(0 if o == ["self", "self", "download"] else 1)
-PY
+    && case "$e" in *"--origin zzzqqq: one of"*"closest"*) false ;; *"--origin zzzqqq: one of"*) true ;; *) false ;; esac && python3 "$ROOT/tools/ci/py/assets_checks/assets_add_origin.py" "$a" "$b" "$c" </dev/null
   then ok "assets add --origin: self-made and other common words are taken and said; a word it does not know is a usage error, with the closest when there is one"
   else bad "assets add --origin ($rc/$r1/$r2/$r3/$r4): $a | $d | $e | $(cat "$t/e1")"; fi
   # own and stock could be two origins: a usage error that says which to write, and nothing on record
@@ -1421,234 +552,10 @@ paid_speech_checks() {   # a voice billed per use (tools/audio/speechcost.py, th
     then ok "a voice billed per use: --candidates 2 counts two takes of each block in the run's estimate, and a budget for one is refused before anything"
     else bad "a voice billed per use, --candidates (exit $rc5): $e"; fi
   else skip "a voice billed per use, --candidates" "no uv"; fi
-  a=$(python3 - "$ROOT" "$t/u" <<'PY' 2>&1
-import io, json, os, sys, types, urllib.error, urllib.request
-from pathlib import Path
-
-repo, t = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
-os.environ.update(OVH_KEYSTORE="none", OVH_LOCAL_MD=str(t / "no-LOCAL.md"), MINIMAX_API_KEY="ci-pay-as-you-go", ELEVENLABS_API_KEY="ci-el", DASHSCOPE_API_KEY="ci-ds")
-for k in ("MINIMAX_TOKEN_PLAN_KEY", "MINIMAX_BASE_URL", "DASHSCOPE_BASE_URL", "MINIMAX_TTS_MODEL", "ELEVENLABS_MODEL", "DASHSCOPE_TTS_MODEL"):
-    os.environ.pop(k, None)
-sys.path.insert(0, str(repo / "tools/audio"))
-import tts, speechcost   # noqa: E402
-bad = []
-def want(c, what):
-    if not c: bad.append(what)
-def film(name, budget=None):
-    p = t / name; (p / "audio").mkdir(parents=True, exist_ok=True)
-    (p / "BRIEF.md").write_text("# BRIEF\n\n## Spec\n\n" + (f"- Budget: {budget}\n" if budget else ""), encoding="utf-8")
-    return p
-def spend(p):
-    f = p / "assets/spend.jsonl"
-    return [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
-class Ans(io.BytesIO):
-    def __enter__(self): return self
-    def __exit__(self, *a): return False
-calls = []
-def answer(seq):   # urlopen stand-in: each call takes the next item (a dict → JSON, bytes, or an exception)
-    def urlopen(req, timeout=None):
-        calls.append(getattr(req, "full_url", req))
-        x = seq.pop(0)
-        if isinstance(x, BaseException): raise x
-        return Ans(x if isinstance(x, bytes) else json.dumps(x).encode())
-    urllib.request.urlopen = urlopen
-tts.time.sleep = lambda s: None
-text = "卫星飞过去了。Satellites pass."          # 7 characters not ASCII (2 each, 。 too) + 16 others = 30 characters billed
-want(speechcost.chars(text, 2) == 30 and speechcost.chars(text, 1) == 23, f"chars: {speechcost.chars(text, 2)} {speechcost.chars(text, 1)}")
-ok_mm = {"base_resp": {"status_code": 0}, "data": {"audio": "00", "subtitle_file": "https://x/s.json"}, "extra_info": {"usage_characters": 26}}
-
-# 1 no budget: refused before anything, saying what to write
-p = film("none")
-tts.METER = tts.metered(p, "minimax", "bin/vh tts")
-try:
-    tts.METER.check([text]); bad.append("no budget did not refuse")
-except speechcost.Refused as e:
-    want("no budget" in str(e) and "Budget:" in str(e) and "MiniMax pay-as-you-go" in str(e), f"no budget said: {e}")
-want(spend(p) == [], "a refusal wrote to the spend log")
-
-# 2 the Token Plan key: not per use, no meter
-os.environ["MINIMAX_TOKEN_PLAN_KEY"] = "ci-plan"
-want(tts.metered(p, "minimax", "bin/vh tts") is None, "the Token Plan key was metered")
-os.environ["MINIMAX_TOKEN_PLAN_KEY"] = ""   # empty: not set (tools/keys.py)
-want(all(tts.metered(p, x, "t") is None for x in ("qwen", "say", "edge", "gemini", "gemini-lite")), "a free provider was metered")
-
-# 3 a budget: held, settled at usage_characters × $100 per million
-p = film("ok", "$1")
-tts.METER = tts.metered(p, "minimax", "bin/vh tts"); tts.METER.check([text])
-answer([ok_mm, b"[]"])
-tts.minimax_tts(text, "v", "zh", out=Path(".01.part.wav"))
-s = spend(p)
-want([x["kind"] for x in s] == ["hold", "settle"] and abs(s[0]["amount"] - 0.003) < 1e-9 and abs(s[1]["amount"] - 0.0026) < 1e-9
-     and "01.wav" in s[1]["what"] and s[1]["tool"] == "bin/vh tts", f"held and settled: {s}")
-# 4 an error status: settled at 0, the error raised
-answer([{"base_resp": {"status_code": 1004, "status_msg": "auth"}}])
-try:
-    tts.minimax_tts(text, "v", "zh", out=Path(".02.part.wav")); bad.append("1004 did not raise")
-except tts.MinimaxError:
-    pass
-want(spend(p)[-1]["kind"] == "settle" and spend(p)[-1]["amount"] == 0, f"an error status not settled at 0: {spend(p)[-1]}")
-# 5 a timeout, then the retry answers: the timed-out attempt keeps its estimate, the retry settles at what was billed
-answer([TimeoutError("timed out"), ok_mm, b"[]"])
-tts.minimax_tts(text, "v", "zh", out=Path(".03.part.wav"))
-st = [x for x in spend(p) if x["kind"] == "settle"][-2:]
-want([round(x["amount"], 6) for x in st] == [0.003, 0.0026] and st[0]["hold"] != st[1]["hold"], f"timeout then retry: {st}")
-# 6 a request that never left: 0
-answer([urllib.error.URLError(ConnectionRefusedError(61, "refused"))] * 3)
-try:
-    tts.minimax_tts(text, "v", "zh", out=Path(".04.part.wav"), tries=1); bad.append("refused did not raise")
-except tts.MinimaxError:
-    pass
-want(spend(p)[-1]["amount"] == 0, f"never sent not 0: {spend(p)[-1]}")
-# 7 over the budget: refused, saying by how much
-p2 = film("small", "$0.001")
-m = tts.metered(p2, "minimax", "bin/vh tts")
-try:
-    m.check([text]); bad.append("over the budget did not refuse")
-except speechcost.Refused as e:
-    want("short" in str(e) and "$0.002" in str(e), f"over said: {e}")
-# 8 a China-platform key: yuan, ¥3.5 per 10,000
-os.environ["MINIMAX_BASE_URL"] = "https://api.minimaxi.com"
-m = tts.metered(p, "minimax", "bin/vh tts")
-want(m.rate["currency"] == "CNY" and abs(m.cost(text) - 0.0105) < 1e-9, f"China platform: {m.rate}")
-try:
-    m.check([text]); bad.append("a USD budget took a CNY call")
-except speechcost.Refused as e:
-    want("no CNY" in str(e), f"currency: {e}")
-# 9 an address the table does not know: cost not known, needs a Budget line, recorded so
-os.environ["MINIMAX_BASE_URL"] = "http://127.0.0.1:9"
-tts.METER = tts.metered(p, "minimax", "bin/vh tts")
-tts.METER.check([text])
-answer([ok_mm, b"[]"]); tts.minimax_tts(text, "v", "zh", out=Path(".05.part.wav"))
-want("cost not known, maybe billed" in spend(p)[-1]["what"] and spend(p)[-1]["amount"] == 0, f"unknown: {spend(p)[-1]}")
-try:
-    tts.metered(film("none2"), "minimax", "t").check([text]); bad.append("unknown cost with no budget was allowed")
-except speechcost.Refused as e:
-    want("not known" in str(e), f"unknown refused: {e}")
-del os.environ["MINIMAX_BASE_URL"]
-
-# 9b a model the table lacks, on an endpoint it has: priced as its most expensive model, said, and a budget still holds;
-# a model's name in another case is the same model; every character that is not ASCII counts 2; the body is what is sent
-os.environ["MINIMAX_TTS_MODEL"] = "speech-2.9-hd"
-m = tts.metered(film("assumed", "$0.0001"), "minimax", "bin/vh tts")
-want(m.rate.get("assumed") and abs(m.rate["each"] - 100 / 1e6) < 1e-12 and "(assumed)" in m.rate["price"], f"an unlisted model: {m.rate}")
-try:
-    m.check([text, text]); bad.append("an unlisted model went past a $0.0001 budget")
-except speechcost.Refused as e:
-    want("short" in str(e) and "(assumed)" in str(e), f"an unlisted model refused: {e}")
-os.environ["MINIMAX_TTS_MODEL"] = "Speech-2.8-TURBO"
-m = tts.metered(p, "minimax", "bin/vh tts")
-want(not m.rate.get("assumed") and abs(m.rate["each"] - 60 / 1e6) < 1e-12, f"a model's name in another case: {m.rate}")
-del os.environ["MINIMAX_TTS_MODEL"]
-os.environ["ELEVENLABS_MODEL"] = "eleven_monolingual_v1"
-m = tts.metered(p, "elevenlabs", "bin/vh tts")
-want(m.rate.get("assumed") and abs(m.rate["each"] - 0.08 / 1000) < 1e-12, f"an older ElevenLabs model: {m.rate}")
-del os.environ["ELEVENLABS_MODEL"]
-want(speechcost.chars("〇かな，", 2) == 8 and speechcost.chars("〇かな，", 1) == 4, f"not ASCII: {speechcost.chars('〇かな，', 2)}")
-want(tts.body_of("minimax", "<#0.3#>前面<#0.5#>后面") == "前面<#0.50#>后面" and tts.body_of("elevenlabs", "a<#0.5#>b") == "a<#0.5#>b",
-     f"the body: {tts.body_of('minimax', '<#0.3#>前面<#0.5#>后面')!r}")
-
-# 10 ElevenLabs: settled at the estimate (an upper bound, said); an HTTP error at 0
-tts.to_wav = lambda src, dst: Path(dst).write_bytes(b"")
-p = film("el", "$1")
-tts.METER = tts.metered(p, "elevenlabs", "bin/vh tts"); tts.METER.check([text])
-answer([{"audio_base64": "", "alignment": {}}])
-tts.p_elevenlabs(text, "voice", Path(t / ".01.part.wav"), t, "zh")
-s = spend(p)
-want(abs(s[-1]["amount"] - 23 * 0.08 / 1000) < 1e-9, f"elevenlabs at the estimate: {s[-1]}")
-want("upper bound" in tts.METER.line() and "1 request(s)" in tts.METER.line(), f"elevenlabs line: {tts.METER.line()}")
-answer([urllib.error.HTTPError("u", 401, "no", {}, io.BytesIO(b"{}"))])
-try:
-    tts.p_elevenlabs(text, "voice", Path(t / ".02.part.wav"), t, "zh"); bad.append("401 did not raise")
-except urllib.error.HTTPError:
-    pass
-want(spend(p)[-1]["amount"] == 0, f"elevenlabs 401 not 0: {spend(p)[-1]}")
-
-# 11 DashScope (Beijing, yuan): settled at usage.characters × ¥0.8 per 10,000 (26 billed, 30 estimated); an error answer at 0
-fake = types.ModuleType("dashscope")
-class MMC:
-    nxt = None
-    @staticmethod
-    def call(**kw): return MMC.nxt
-fake.MultiModalConversation = MMC; sys.modules["dashscope"] = fake
-urllib.request.urlretrieve = lambda url, dst: Path(dst).write_bytes(b"")
-p = film("ds", "¥1")
-tts.METER = tts.metered(p, "dashscope", "bin/vh tts"); tts.METER.check([text])
-MMC.nxt = types.SimpleNamespace(output=types.SimpleNamespace(audio=types.SimpleNamespace(url="https://x/a.wav")), usage={"characters": 26})
-tts.p_dashscope(text, "Cherry", Path(t / ".01.part.wav"), t, "zh")
-want(abs(spend(p)[-1]["amount"] - 26 * 0.8 / 10000) < 1e-9 and spend(p)[-1]["currency"] == "CNY", f"dashscope: {spend(p)[-1]}")
-MMC.nxt = types.SimpleNamespace(output=None, status_code=400, message="bad")
-try:
-    tts.p_dashscope(text, "Cherry", Path(t / ".02.part.wav"), t, "zh"); bad.append("a DashScope error did not exit")
-except SystemExit:
-    pass
-want(spend(p)[-1]["amount"] == 0, f"dashscope error not 0: {spend(p)[-1]}")
-tts.METER = None
-print("ok" if not bad else "BAD " + " | ".join(bad))
-PY
-)
+  a=$(python3 "$ROOT/tools/ci/py/assets_checks/paid_voice_hold_settle.py" "$ROOT" "$t/u" </dev/null 2>&1)
   case "$a" in *ok) ok "a voice billed per use: held and settled at what the answer billed (ElevenLabs at its estimate, an upper bound, said), errors and never-sent at 0, a timeout at its estimate, over the budget by how much, yuan for China's endpoints, the Token Plan key and the free providers not metered, an unknown endpoint needs a Budget line" ;;
     *) bad "a voice billed per use, the requests: $(printf '%s' "$a" | tail -c 900)" ;; esac
-  a=$(python3 - "$ROOT" "$t/e" <<'PY' 2>&1
-# table does not have: cost not known), and bin/vh voices audition outside a film. usage: python3 p1_cli.py <repo> <tmp> [vh]
-import io, json, math, os, re, struct, subprocess, sys, threading, wave
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-
-repo, t = Path(sys.argv[1]).resolve(), Path(sys.argv[2]); vh = [sys.executable, str(repo / "tools/audio/tts.py")]
-hits = []
-def tone():
-    b = io.BytesIO(); w = wave.open(b, "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000)
-    w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * 220 * i / 48000))) for i in range(24000))); w.close()
-    return b.getvalue()
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        hits.append(body["text"]); txt = re.sub(r"<#[\d.]+#>", "", body["text"])
-        words = [{"word": ch, "time_begin": 20 * i, "time_end": 20 * i + 18} for i, ch in enumerate(txt) if not ch.isspace()]
-        ans = {"base_resp": {"status_code": 0}, "data": {"audio": tone().hex(), "subtitle_file": f"http://127.0.0.1:{srv.server_port}/subs.json"},
-               "extra_info": {"usage_characters": len(txt)}}
-        self._send(ans, words)
-    def do_GET(self):
-        txt = hits[-1] if hits else ""
-        self._send([{"text": txt, "time_begin": 0, "time_end": 500,
-                     "timestamped_words": [{"word": ch, "time_begin": 20 * i, "time_end": 20 * i + 18} for i, ch in enumerate(re.sub(r"<#[\d.]+#>", "", txt)) if not ch.isspace()]}])
-    def _send(self, obj, _=None):
-        b = json.dumps(obj).encode(); self.send_response(200); self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
-srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
-env = {k: v for k, v in os.environ.items() if k not in ("MINIMAX_TOKEN_PLAN_KEY", "NO_PROXY", "no_proxy", "HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")}
-env.update(OVH_KEYSTORE="none", OVH_LOCAL_MD=str(t / "no-LOCAL.md"), MINIMAX_API_KEY="ci-pay-as-you-go", MINIMAX_BASE_URL=f"http://127.0.0.1:{srv.server_port}")
-p = t / "film"; (p / "audio").mkdir(parents=True, exist_ok=True)
-(p / "BRIEF.md").write_text("# BRIEF\n\n## Spec\n\n", encoding="utf-8")
-(p / "audio/script.txt").write_text("卫星飞过去了。\n\n夏天你也在呼气。\n", encoding="utf-8")
-bad = []
-def tts(*args):
-    return subprocess.run(vh + [str(p), "--provider", "minimax", *args], capture_output=True, text=True, env=env)
-r = tts()
-if r.returncode != 1 or "not known here" not in r.stderr + r.stdout or hits:
-    bad.append(f"unknown cost, no budget: rc {r.returncode}, {len(hits)} request(s): {(r.stderr + r.stdout)[-300:]}")
-with open(p / "BRIEF.md", "a", encoding="utf-8") as f:
-    f.write("- Budget: 不限\n")
-r = tts()
-spend = [json.loads(l) for l in (p / "assets/spend.jsonl").read_text().splitlines()] if (p / "assets/spend.jsonl").exists() else []
-if r.returncode != 0 or len(hits) != 2 or [x["kind"] for x in spend] != ["payment", "payment"] \
-        or not all("cost not known, maybe billed" in x["what"] and x["tool"] == "bin/vh tts" for x in spend) \
-        or "2 request(s), cost not known, maybe billed" not in r.stdout or not (p / "audio/voiceover.zh.wav").exists():
-    bad.append(f"unknown cost, 不限: rc {r.returncode}, {len(hits)} request(s), spend {spend}: {(r.stderr + r.stdout)[-400:]}")
-n = len(hits); r = tts("--resume")
-if r.returncode != 0 or len(hits) != n:
-    bad.append(f"--resume with every line voiced made a request or failed: {len(hits) - n} {(r.stderr + r.stdout)[-300:]}")
-# voices audition: a text outside any film is refused before a request
-(t / "loose.txt").write_text("卫星飞过去了。\n", encoding="utf-8")
-n = len(hits)
-a = subprocess.run(vh + ["voices", "audition", "--provider", "minimax", "--voices", "a,b", "--text", str(t / "loose.txt")], capture_output=True, text=True, env=env)
-if a.returncode != 1 or "in no film's folder" not in a.stderr + a.stdout or len(hits) != n:
-    bad.append(f"audition outside a film: rc {a.returncode}: {(a.stderr + a.stdout)[-300:]}")
-srv.shutdown()
-print("ok" if not bad else "BAD " + " | ".join(bad))
-PY
-)
+  a=$(python3 "$ROOT/tools/ci/py/assets_checks/paid_voice_end_to_end.py" "$ROOT" "$t/e" </dev/null 2>&1)
   case "$a" in *ok) ok "a voice billed per use, end to end: a stand-in T2A server, cost not known needs a Budget line, two requests on record, the run's end line, --resume asks nothing more; an audition outside a film refused" ;;
     *) bad "a voice billed per use, end to end: $(printf '%s' "$a" | tail -c 900)" ;; esac
   rm -rf "$t"
@@ -1672,18 +579,7 @@ open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + k(b"IHDR", struct.pack(">II
   vh cast add "$p" fox --ref cast/fox/front.png=front >/dev/null && vh cast check "$p" >/dev/null; rc4=$?
   c=$(vh status "$p" --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["cast"])'); d=$(vh status "$p" 2>&1)
   if [ "$rc:$rc2:$rc3:$rc4" = 0:0:1:0 ] && grep -q "front.png is not the picture on record" <<<"$b" && [ "$c" = "{'entries': 1, 'by_kind': {'character': 1}, 'final': 1, 'failures': 0}" ] \
-     && grep -q "^cast: 1 entry (1 character), 1 settled (bin/vh cast)" <<<"$d" && python3 - "$a" "$p" <<'PY'
-import json, sys
-from pathlib import Path
-d, p = json.loads(sys.argv[1]), Path(sys.argv[2])
-e = d["entries"][0]
-c = json.loads((p / "cast/fox/cast.json").read_text(encoding="utf-8"))
-ok = (e["id"], e["kind"], e["name"], e["status"]) == ("fox", "character", "小狐狸", "final") and [r["file"] for r in e["refs"]] == ["front.png", "left.png", "sheet.png"]
-ok = ok and e["views"] == {"front": "front.png", "left": "left.png"} and c["version"] == 1 and c["refs"][0]["from"] == {"path": "assets/genimg/x/a.png"}
-ok = ok and c["refs"][2]["from"] == {"file": "sheet.png"} and (c["refs"][2]["source"], c["refs"][2]["license"]) == ("drawn for the test", "own work")
-ok = ok and all(len(r["sha256"]) == 64 for r in c["refs"]) and [x["severity"] for x in d["problems"]] == ["warn"] and "without the back, right views" in d["problems"][0]["message"]
-sys.exit(0 if ok else 1)
-PY
+     && grep -q "^cast: 1 entry (1 character), 1 settled (bin/vh cast)" <<<"$d" && python3 "$ROOT/tools/ci/py/assets_checks/cast_entry.py" "$a" "$p" </dev/null
   then ok "cast: an entry's pictures copied in with their views and where they came from (a file from outside by its name only); a picture changed since it was recorded fails check, recorded again it passes; a settled character without four views is said; status sums the cast up"
   else bad "cast add/list/check (exit $rc:$rc2:$rc3:$rc4): $(printf '%s' "$a$b$c" | tail -c 500)"; fi
   # image gen --ref cast:<id>: the entry's pictures in its order (cast:<id>:<view>: that one), said whose they are; an id
@@ -1725,11 +621,7 @@ PY
   c=$(vh image gen "$p" --prompt "the owl" --ref cast:owl --dry-run 2>&1)
   if [ "$rc:$rc2" = 0:0 ] && grep -q "references 1–4: cast:fox (character: 小狐狸)" "$t/err" && grep -q "the same picture is sent more than once: cast/fox/left.png" "$t/err" \
      && grep -q "cast/fox/left.png: fox-made (assets/genimg/fox-made/image.jpg) was made from an older version of it" <<<"$b" && grep -q "cast:owl is a draft" <<<"$c" \
-     && python3 - "$p" <<'PY'
-import json, sys
-r = {x["id"]: x for x in json.load(open(f"{sys.argv[1]}/assets/ledger.json", encoding="utf-8"))["assets"]}["fox-made"]
-sys.exit(0 if [x["path"] for x in r["inputs"]] == ["cast/fox/front.png", "cast/fox/left.png", "cast/fox/sheet.png", "cast/fox/left.png"] and all(len(x["sha256"]) == 64 for x in r["inputs"]) else 1)
-PY
+     && python3 "$ROOT/tools/ci/py/assets_checks/image_gen_cast_ref.py" "$p" </dev/null
   then ok "image gen with --ref cast:<id>, a call replayed: whose the pictures are said, what it was made from on record; check names what was made from an older version of a picture; a picture sent twice and a draft entry are said"
   else bad "image gen --ref cast:, a call (exit $rc:$rc2): $(tail -c 400 "$t/err") | $(printf '%s' "$b" | tail -c 300) | $(printf '%s' "$c" | tail -c 200)"; fi
   else skip "image gen --ref cast:, a call replayed" "no ffprobe"; fi
@@ -1749,13 +641,7 @@ PY
   c=$(vh cast check "$p" 2>&1); d=$?
   if [ "$rc:$rc2:$rc3:$rc4:$rc5:$rc6:$b:$d" = 0:0:0:2:0:2:2:0 ] && [ ! -e "$p/cast/ghost" ] && cmp -s "$t/lake.json" "$p/cast/lake/cast.json" \
      && grep -q "front-2.png is the front view now; front.png keeps its place among the pictures, without a view" <<<"$a" && grep -q "front-2.png: where it came from and on what terms is on record nowhere" <<<"$a" \
-     && grep -q "dot.png: where it came from and on what terms is on record nowhere" <<<"$c" && ! grep -q "cast/lake/cast.json: refs\[0\]: front.png: where it came from" <<<"$c" && python3 - "$p" <<'PY'
-import json, sys
-c = json.load(open(f"{sys.argv[1]}/cast/lake/cast.json", encoding="utf-8"))
-ok = c["kind"] == "set" and c["views"] == {"front": "front-2.png"} and [(r["file"], r.get("view")) for r in c["refs"]] == [("front.png", None), ("front-2.png", "front"), ("dot.png", None)]
-ok = ok and c["refs"][0]["from"].get("asset") and "asset" not in c["refs"][1]["from"]
-sys.exit(0 if ok else 1)
-PY
+     && grep -q "dot.png: where it came from and on what terms is on record nowhere" <<<"$c" && ! grep -q "cast/lake/cast.json: refs\[0\]: front.png: where it came from" <<<"$c" && python3 "$ROOT/tools/ci/py/assets_checks/cast_add_ledger.py" "$p" </dev/null
   then ok "cast add: a picture the ledger has is linked by its id, one on record nowhere is said; a side taken over leaves the other picture without a view; another kind needs --force; a hidden file's copy named plainly, a hidden picture in the folder refused with nothing changed; nothing left of a refused new entry"
   else bad "cast add's records (exit $rc:$rc2:$rc3:$rc4:$rc5:$rc6:$b, check $d): $(printf '%s' "$a" | tail -c 300) | $(printf '%s' "$c" | tail -c 400)"; fi
   # a hand-written cast.json check did not foresee (a view that is a list): a failure of that entry, said, no traceback;
@@ -1780,17 +666,7 @@ PY
     b=$(vh cast frames "$q" film.mp4 --id hall --n 4 --out "$t/hall.png" 2>&1); rc2=$?
     vh cast frames "$q" film.mp4 --id owl >/dev/null 2>&1; rc3=$?
     mkdir -p "$t/cf2"; printf '# BRIEF\n' > "$t/cf2/BRIEF.md"; vh cast frames "$t/cf2" "$q/film.mp4" >/dev/null 2>&1; rc4=$?
-    if [ "$rc:$rc2:$rc3:$rc4" = 0:0:2:2 ] && [ -s "$t/hall.png" ] && uv run -q --no-project --with pillow python - "$a" <<'PY'
-import json, sys
-from PIL import Image
-d = json.loads(sys.argv[1])
-im = Image.open(d["out"]).convert("RGB")
-ok = [r["label"] for r in d["refs"]] == ["hero · front"] and len(d["times"]) == 8 and abs(d["times"][0] - 0.25) < 1e-6 and abs(d["times"][-1] - 3.75) < 1e-6
-ok = ok and "/out/check/cast-film-" in d["out"] and im.size[0] == 1600   # 4 columns of 400 px
-r, b = im.getpixel((200, 90)), im.getpixel((200, im.size[1] - 40))   # the reference on top (red), a frame at the bottom (blue)
-ok = ok and r[0] > r[2] + 60 and b[2] > b[0] + 60
-sys.exit(0 if ok else f"{d['refs']} {d['times']} {im.size} top {r} bottom {b}")
-PY
+    if [ "$rc:$rc2:$rc3:$rc4" = 0:0:2:2 ] && [ -s "$t/hall.png" ] && uv run -q --no-project --with pillow python "$ROOT/tools/ci/py/assets_checks/cast_frames_layout.py" "$a" </dev/null
     then ok "cast frames: the cast's pictures on top (a set only when named), frames spread evenly below at the middle of each share, in the project's out/check; an unknown id or no cast picture is bad usage"
     else bad "cast frames ($rc:$rc2:$rc3:$rc4): $(printf '%s' "$a" | tail -c 300) | $b"; fi
     # a cutout whose transparent pixels still hold the chroma green it was keyed from is laid on grey, not shown green;
@@ -1798,14 +674,7 @@ PY
     ffmpeg -nostdin -v error -y -f lavfi -i "color=c=0x00ff00@0.0:s=100x100,format=rgba" -frames:v 1 "$t/clear.png"
     vh cast add "$q" ghost --kind prop --name g --ref "$t/clear.png=front" --source t --license own >/dev/null
     a=$(cd "$q" && vh cast frames . film.mp4 --id ghost --n 4 --json 2>&1); rc=$?
-    if [ "$rc" = 0 ] && uv run -q --no-project --with pillow python - "$a" <<'PY'
-import json, sys
-from PIL import Image
-d = json.loads(sys.argv[1])
-px = Image.open(d["out"]).convert("RGB").getpixel((200, 90))   # the middle of the reference tile
-ok = d["video"].startswith("/") and d["project"].startswith("/") and max(px) - min(px) <= 6 and 100 <= px[1] <= 160
-sys.exit(0 if ok else f"video {d['video']}, reference tile {px}")
-PY
+    if [ "$rc" = 0 ] && uv run -q --no-project --with pillow python "$ROOT/tools/ci/py/assets_checks/cast_frames_alpha.py" "$a" </dev/null
     then ok "cast frames: a transparent reference laid on grey, not on the green kept in its clear pixels; --json's paths all absolute"
     else bad "cast frames on a transparent reference ($rc): $(printf '%s' "$a" | tail -c 300)"; fi
   fi

@@ -31,33 +31,13 @@ gate_checks() {
     b=$(vh check "$p/out/film.mp4" 2>&1); rc2=$?
     case "$rc2:$b" in 1:*"✗"*"no record of gate ①"*) ok "gate record: check fails a standard film without it" ;; *) bad "check without the gate record (exit $rc2): $(printf '%s' "$b" | head -c 400)" ;; esac
   else skip "check without the gate record" "no ffmpeg"; fi
-  python3 - "$p" <<'PY'
-import sys
-from pathlib import Path
-p = Path(sys.argv[1])
-r = (p / "REVIEW.md").read_text(encoding="utf-8")
-(p / "REVIEW.md").write_text(r.replace("## 关卡 ③ 初版\n", "## 关卡 ③ 初版\n- 用户授权跳过（2026-10-12）。原话：“初版不用给我看”\n", 1), encoding="utf-8")
-PY
+  python3 "$ROOT/tools/ci/py/gate_checks/review_skip_line.py" "$p" </dev/null
   python3 tools/gatecheck.py "$p" >/dev/null; rc=$?
   # the template's "定了：{…}" left unfilled is not a decision, whatever record line follows it ("- 改了：…")
-  python3 - "$p" <<'PY'
-import sys
-from pathlib import Path
-p = Path(sys.argv[1])
-r = (p / "REVIEW.md").read_text(encoding="utf-8").replace('- 原话："……"', '- 原话："选 B"', 1).replace("- 定了：{…}　改了：{…}", "- 定了：{…}　改了：{…}\n- 改了：结尾短一点", 1)
-(p / "REVIEW.md").write_text(r, encoding="utf-8")
-PY
+  python3 "$ROOT/tools/ci/py/gate_checks/review_template_decision.py" "$p" </dev/null
   python3 tools/gatecheck.py "$p" >/dev/null; rc4=$?
   # a decision with no words of the person's is no record (an agent can write that line alone), and a decision still pending is none
-  rev() { cp "$ROOT/templates/REVIEW.md" "$p/" && python3 - "$p" "$1" "$2" <<'PY'
-import sys
-from pathlib import Path
-p, said, decided = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-r = (p / "REVIEW.md").read_text(encoding="utf-8")
-if said: r = r.replace('- 原话："……"', f'- 原话："{said}"', 1)
-if decided: r = r.replace("- 定了：{…}　改了：{…}", f"- 定了：{decided}　改了：无", 1)
-(p / "REVIEW.md").write_text(r, encoding="utf-8")
-PY
+  rev() { cp "$ROOT/templates/REVIEW.md" "$p/" && python3 "$ROOT/tools/ci/py/gate_checks/review_said_decided.py" "$p" "$1" "$2" </dev/null
   }
   rev "" "立意卡 B"; c=$(python3 tools/gatecheck.py "$p"); rc5=$?
   rev "选 B" "待定"; d=$(python3 tools/gatecheck.py "$p"); rc6=$?
@@ -67,21 +47,9 @@ PY
   # row, written as the template asked until 2026-11, is read as before and is no error
   rev "选 B，结尾再短一点" "立意卡 B"; cp "$ROOT/templates/DECISIONS.md" "$p/"
   a=$(python3 tools/gatecheck.py "$p"); rc2=$?
-  python3 - "$p" <<'PY'
-import sys
-from pathlib import Path
-p = Path(sys.argv[1])
-d = (p / "DECISIONS.md").read_text(encoding="utf-8").replace("| concept 立意 | {own / review / delegate} | 见 REVIEW.md 关卡 ① |", "| concept 立意 | own | 已定（关卡 ①）：B |", 1)
-(p / "DECISIONS.md").write_text(d, encoding="utf-8")
-PY
+  python3 "$ROOT/tools/ci/py/gate_checks/decisions_concept_row.py" "$p" </dev/null
   e=$(python3 tools/gatecheck.py "$p"); rc7=$?
-  cp "$ROOT/templates/REVIEW.md" "$ROOT/templates/DECISIONS.md" "$p/" && python3 - "$p" <<'PY'
-import sys
-from pathlib import Path
-p = Path(sys.argv[1])
-r = (p / "REVIEW.md").read_text(encoding="utf-8")
-(p / "REVIEW.md").write_text(r.replace("## 关卡 ① 立意和大纲\n", "## 关卡 ① 立意和大纲\n- 用户授权跳过（2026-10-12）。原话：“你直接做，中间不用我看”\n", 1), encoding="utf-8")
-PY
+  cp "$ROOT/templates/REVIEW.md" "$ROOT/templates/DECISIONS.md" "$p/" && python3 "$ROOT/tools/ci/py/gate_checks/gate_record_pass.py" "$p" </dev/null
   b=$(python3 tools/gatecheck.py "$p"); rc3=$?
   if [ $rc = 1 ] && [ "$rc4" = 1 ] && [ "$rc5" = 1 ] && [ "$rc6" = 1 ] && [ $rc2 = 0 ] && [ "$rc7" = 0 ] && [ $rc3 = 0 ] && printf '%s' "$a" | grep -q "gate ① decided" \
     && ! printf '%s' "$a" | grep -q DECISIONS && printf '%s' "$e" | grep -q "gate ① decided" && printf '%s' "$b" | grep -q "waived in the user's own words (2026-10-12"
@@ -99,73 +67,12 @@ PY
 # says, until the user's own words take it away; a BRIEF with no Stops line is held to what it was held to before
 stop_plan_checks() {
   local t=$1 p q a b c d e i k rc rc2 rc3
-  a=$(python3 - <<'PY'
-import sys
-sys.path.insert(0, "tools")
-import gatecheck as G
-bad = []
-for line, want in (("default", None), ("", None), ("{x}", None), ("1, 3", {"1", "3"}), ("①②③", {"1", "2", "3"}), ("1, E3, 3", {"1", "3", "E3"}), ("每步都看", {"1", "2", "3"}), ("all, E1", {"1", "2", "3", "E1"}), ("13", None),
-                   ("1-3", {"1", "2", "3"}), ("①–③, E3", {"1", "2", "3", "E3"}), ("1, E9, 3", {"1", "3"}), ("1, 2, E3, 3", {"1", "2", "3", "E3"})):
-    if G.named_stops(line) != want:
-        bad.append(f"named_stops({line!r}) = {G.named_stops(line)}")
-for line, want in (("1920x1080, 30 fps, exactly 103.0s (3090 frames)", 103), ("{W}x{H}, {fps} fps, exactly {N}s ({frames} frames)", None), ("1080x1920, 30 fps, {60–90}s", 90),
-                   ("1920x1080, 30 fps, 12 min", 720), ("1920x1080, 30 fps, 约 45 秒", 45), ("1:30", 90), ("3 minutes", 180), ("5 mins", 300), ("120 seconds", 120), ("100 sec", 100),
-                   ("两分钟", 120), ("十五分钟", 900), ("1分30秒", 90), ("2m30s", 150), ("1 min 40 s", 100), ("1 小时 5 分钟", 3900), ("30 fps, 1:02:03", 3723), ("2–3 min", 180),
-                   ("1080x1920, 9:16, 30 fps, exactly 20s", 20), ("h264, 30 fps", None), ("out.mp4 s", None), ("1920x1080, 24 fps, exactly 8s (192 frames)", 8),
-                   ("1920x1080, 30 fps, 12:40（23:42 亲手改稿后估约）", 760), ("1920x1080, 30 fps (about 45s)", 45)):
-    if G.film_seconds(line) != want:
-        bad.append(f"film_seconds({line!r}) = {G.film_seconds(line)}")
-for path, want in (("out/final.mp4", True), ("out/final/film-4k.mp4", True), ("media/film.mp4", True), ("media/videos/s/1080p30/S.mp4", True), ("media/videos/s/480p15/S.mp4", False),
-                   ("out/draft.mp4", False), ("out/animatic.mp4", False), ("out/final.failed.mp4", False)):
-    if G.is_final(path) != want:
-        bad.append(f"is_final({path!r}) = {G.is_final(path)}")
-# which films come after the storyboard: any whole film, whatever it is called; not an animatic, a sample, a failed patch's film, a draft scene of Manim's, a part
-for path, args, want in (("out/final.mp4", (), True), ("out/film.mp4", (), True), ("out/video_4k.mp4", (), True), ("renders/x.mp4", (), True), ("out/draft.mp4", (), True),
-                         ("media/videos/s/1080p30/S.mp4", (), True), ("out/draft.mp4", (100, 120), True), ("out/animatic.mp4", (), False), ("out/animatic-v2.mp4", (), False),
-                         ("out/review/sketch/a.mp4", (), False), ("out/check/x.mp4", (), False), ("out/proxy/final.mp4", (), False), ("out/final.failed.mp4", (), False),
-                         ("media/videos/s/480p15/S.mp4", (), False), ("out/lookdev.mp4", (15, 120), False), ("../elsewhere/final.mp4", (), False)):
-    if G.asks_gate2(path, *args) != want:
-        bad.append(f"asks_gate2({path!r}, {args}) = {G.asks_gate2(path, *args)}")
-print("; ".join(bad))
-PY
-)
+  a=$(python3 "$ROOT/tools/ci/py/gate_checks/stop_plan_parse.py" </dev/null)
   [ -z "$a" ] && ok "stop plan: a Stops line's stops (numbers, ①②③, a range, E0–E5, 每步都看; default and {…} name none), an Output line's length however it is written (s, sec, min, minutes, 1:30, 2m30s added up, 两分钟; a 9:16 frame is none), which film is the final, and which films come after the storyboard" \
     || bad "stop plan, the small readers: $a"
-  rec() { python3 - "$@" <<'PY'
-import re, sys
-from pathlib import Path
-p = Path(sys.argv[1])
-def sub(name, old, new):
-    f = p / name; s = f.read_text(encoding="utf-8")
-    if old not in s: sys.exit(f"{name} has no {old!r}")
-    f.write_text(s.replace(old, new, 1), encoding="utf-8")
-def line(key, value):
-    f = p / "BRIEF.md"; s = f.read_text(encoding="utf-8"); f.write_text(re.sub(rf"(?m)^- {key}: .*$", f"- {key}: {value}", s, count=1), encoding="utf-8")
-for w in sys.argv[2:]:
-    if w.startswith("len="): sub("BRIEF.md", "exactly {N}s ({frames} frames)", f"exactly {w[4:]}s ({int(w[4:]) * 30} frames)")
-    elif w == "g1":
-        sub("REVIEW.md", '- 原话："……"', '- 原话："选 A"'); sub("REVIEW.md", "- 定了：{…}　改了：{…}", "- 定了：立意卡 A　改了：无")
-    elif w == "g2": sub("REVIEW.md", "## 关卡 ② 分镜\n", '## 关卡 ② 分镜\n- 原话："通过"\n- 定了：照分镜做\n')
-    elif w == "g2-decided-only": sub("REVIEW.md", "## 关卡 ② 分镜\n", "## 关卡 ② 分镜\n- 定了：照分镜做\n")
-    elif w == "g2-words": sub("REVIEW.md", "## 关卡 ② 分镜\n- 定了：照分镜做\n", '## 关卡 ② 分镜\n- 原话："可以，照这个做"\n- 定了：照分镜做\n')
-    elif w == "waive1": sub("REVIEW.md", "## 关卡 ① 立意和大纲\n", "## 关卡 ① 立意和大纲\n- 用户授权跳过（2026-11-10）。原话：“立意你定”\n")
-    elif w == "waive1-scope": sub("REVIEW.md", "## 关卡 ① 立意和大纲\n", "## 关卡 ① 立意和大纲\n- 用户授权跳过（2026-11-10）。原话：“立意你定”\n- 范围：只跳过关卡 ①\n")
-    elif w == "g3": sub("REVIEW.md", "## 关卡 ③ 初版\n", '## 关卡 ③ 初版\n- 原话："可以发"\n- 定了：放行\n')
-    elif w == "waive2": sub("REVIEW.md", "## 关卡 ② 分镜\n", "## 关卡 ② 分镜\n- 用户授权跳过（2026-11-10）。原话：“分镜不用给我看，直接做初版”\n- 范围：跳过关卡 ②\n")
-    elif w == "nostops": f = p / "BRIEF.md"; f.write_text(re.sub(r"(?m)^- Stops:.*\n", "", f.read_text(encoding="utf-8"), count=1), encoding="utf-8")
-    elif "=" in w: line(*w.split("=", 1))
-PY
+  rec() { python3 "$ROOT/tools/ci/py/gate_checks/brief_review_edits.py" "$@" </dev/null
   }
-  fill3() { python3 - "$1" <<'PY'
-import json, sys
-f = sys.argv[1] + "/out/review/gate-3.json"
-def fill(x):
-    if isinstance(x, dict): return {k: fill(v) for k, v in x.items()}
-    if isinstance(x, list): return [fill(v) for v in x]
-    return "填好了" if isinstance(x, str) and x.startswith("{") else x
-d = fill(json.load(open(f, encoding="utf-8"))); d.pop("assets", None); d["least_sure"] = []; d["decisions"][0]["recommend"] = "OK"
-json.dump(d, open(f, "w", encoding="utf-8"), ensure_ascii=False)
-PY
+  fill3() { python3 "$ROOT/tools/ci/py/gate_checks/gate3_filled.py" "$1" </dev/null
   }
   plan() { vh status "$1" --json | python3 -c 'import json, sys; d = json.load(sys.stdin); print(" ".join(s["id"] + ":" + s["state"] for s in d["stations"]), "|", ",".join(d["stops"]["gates"]), "|", ",".join(d["stops"]["kept"]))'; }
   # the plan by the film's own facts: its length, its engine, its budget; what the Stops and Director lines add

@@ -7,12 +7,7 @@ components_checks() {   # bin/vh components (tools/components.py, components/): 
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
   a=$(vh components check 2>&1); rc=$?
   cp -R "$ROOT/components" "$t/comp"
-  python3 - "$t/comp/page-turn/slots.json" <<'PY'
-import json, sys
-p = sys.argv[1]; d = json.load(open(p, encoding="utf-8"))
-next(x for x in d["slots"] if x["name"] == "slices")["default"] = 12
-json.dump(d, open(p, "w", encoding="utf-8"))
-PY
+  python3 "$ROOT/tools/ci/py/components_checks/slots_defaults.py" "$t/comp/page-turn/slots.json" </dev/null
   b=$(OVH_COMPONENTS="$t/comp" vh components check 2>&1); rc2=$?
   case "$rc:$rc2:$b" in 0:1:*"slices's default is 48 in component.js, 12 in slots.json"*) ok "components check: each component's defaults are its slots.json's, its painters exported, a sample there; a default that differs is named" ;;
     *) bad "components check ($rc, $rc2): $a | $b" ;; esac
@@ -115,20 +110,7 @@ HTML
   a=$(vh frames "$p/classic.html" --at 0.5 --out "$t/f" 2>&1); rc=$?
   case "$rc:$a" in 2:*"needs a headless Chrome"*) no_chrome "components on a page"; rm -rf "$t"; return ;; esac
   b=$(vh frames "$p/modules.html" --at 1.0 --out "$t/f" 2>&1); rc2=$?
-  if [ "$rc:$rc2" = "0:0" ] && python3 - "$t/f/classic-t0000.500.png" "$t/f/modules-t0001.000.png" <<'PY'
-import struct, sys, zlib
-def rows(f):   # the PNG's pixel rows (8-bit RGB or RGBA, filter bytes kept; enough to tell a drawn frame from an empty one)
-    d = open(f, "rb").read(); i = 8; idat = b""
-    while i < len(d):
-        n, kind = struct.unpack(">I4s", d[i:i + 8]); body = d[i + 8:i + 8 + n]; i += 12 + n
-        if kind == b"IHDR": w, h = struct.unpack(">II", body[:8])
-        if kind == b"IDAT": idat += body
-    return w, h, zlib.decompress(idat)
-for f in sys.argv[1:]:
-    w, h, raw = rows(f)
-    if (w, h) != (640, 360) or len(set(raw[::97])) < 8:   # a frame of one flat colour has a handful of byte values
-        sys.exit(f"{f}: {w}x{h}, {len(set(raw[::97]))} values")
-PY
+  if [ "$rc:$rc2" = "0:0" ] && python3 "$ROOT/tools/ci/py/components_checks/components_on_pages.py" "$t/f/classic-t0000.500.png" "$t/f/modules-t0001.000.png" </dev/null
   then
     a=$(vh determinism "$p/classic.html" --samples 3 2>&1); rc=$?
     b=$(vh determinism "$p/modules.html" --samples 3 2>&1); rc2=$?
@@ -226,27 +208,10 @@ window.film = { duration: 1,
 HTML
   if ! command -v uv >/dev/null; then skip "film-finish's spill on a small light" "needs uv"
   elif a=$(vh frames "$p/spill.html" --at 0,0.0333,0.0667,0.1,0.1333,0.1667 --soft-gl --out "$t/sp" 2>&1) \
-     && a=$(uv run -q --no-project --with pillow python - "$t/sp" <<'PY'
-import glob, sys
-from PIL import Image
-e = []
-for f in sorted(glob.glob(sys.argv[1] + "/spill-t*.png")):
-    k = round(float(f.rsplit("-t", 1)[1][:-4]) * 30); x = 200 + 3 * k
-    im = Image.open(f).convert("L"); px = im.load(); bg = px[30, 30]
-    e.append(sum(max(0, px[i, j] - bg) for i in range(x - 40, x + 42) for j in range(140, 222) if not (x - 4 <= i <= x + 6 and 176 <= j <= 186)))
-spread = (max(e) - min(e)) / (sum(e) / len(e)) if e and min(e) > 0 else 9
-print(f"{len(e)} frames, glow {[round(v) for v in e]}, spread {spread:.0%}")
-sys.exit(0 if len(e) == 6 and spread < 0.2 else 1)
-PY
-  ); then ok "components: film-finish's spill keeps a small moving light's glow steady ($a)"
+     && a=$(uv run -q --no-project --with pillow python "$ROOT/tools/ci/py/components_checks/spill_glow.py" "$t/sp" </dev/null); then ok "components: film-finish's spill keeps a small moving light's glow steady ($a)"
   else bad "components: film-finish's spill on a small moving light: $a"; fi
   # the finishing chain playbook/08 gives for a finished film runs as written, and gives the same bytes twice
-  python3 - "$ROOT/playbook/08-vfx-and-motion-sources.md" "$t/chain.sh" <<'PY'
-import re, sys
-s = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r"<!-- finish-chain:[^>]*-->\n```bash\n(.*?)```", s, re.S)
-open(sys.argv[2], "w").write(m.group(1) if m else "exit 9\n")
-PY
+  python3 "$ROOT/tools/ci/py/components_checks/finishing_chain.py" "$ROOT/playbook/08-vfx-and-motion-sources.md" "$t/chain.sh" </dev/null
   ffmpeg -nostdin -v error -y -f lavfi -i "testsrc2=s=320x180:d=0.5:r=24" -c:v libx264 -pix_fmt yuv420p "$t/in.mp4"
   (cd "$t" && sed 's/ffmpeg -i/ffmpeg -nostdin -v error -y -i/' chain.sh > c1.sh && sed 's/out\.mp4/out2.mp4/' c1.sh > c2.sh && bash c1.sh && bash c2.sh) 2>"$t/chain.err"; rc=$?
   if [ $rc = 0 ] && [ -s "$t/out.mp4" ] && [ "$(ffmpeg -nostdin -v error -i "$t/out.mp4" -f md5 - 2>&1)" = "$(ffmpeg -nostdin -v error -i "$t/out2.mp4" -f md5 - 2>&1)" ]
