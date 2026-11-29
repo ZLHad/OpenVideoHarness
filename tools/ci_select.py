@@ -14,6 +14,9 @@ that names ALL: when in doubt, more. Some files are read for what changed inside
     that call it; in a comment just above a function, that function's groups; anywhere else (tools/ci.sh's top, its
     dispatch) every group. A file taken out, or one tools/ci.sh does not source, runs every group; a new one is a
     change of all its lines;
+  - tools/ci/py/<group>/…: that group's Python, which its file runs (python3 "$ROOT/tools/ci/py/<group>/<name>.py"):
+    a change, a new file or one taken out runs that group; one in a folder that is no group, every group. A file at
+    the top of tools/ci/py/ goes by its line of the table, as any other;
   - tools/ci-shards.txt: a group it adds runs; a change to the seconds runs nothing more.
 The group table is tools/ci-shards.txt, or OVH_CI_SHARDS when tools/ci.sh runs another; OVH_CI_PATHS another path table
 (tools/ci.sh's own checks use both). --why says on stderr, for each path, what it runs.
@@ -21,12 +24,15 @@ The group table is tools/ci-shards.txt, or OVH_CI_SHARDS when tools/ci.sh runs a
 each group is defined in its own tools/ci/groups/<group>.sh and nowhere else, no function is defined twice, each file
 there is a group's, and tools/ci/lib.sh and the group files hold only functions and comments (sourcing them only
 defines); bash finds every group's function in that one script, a line inside each one maps to that group alone, and
-the dispatch maps to every group. And each narrow line covers what its files reach (class Reach): from each file, what
-imports it or names it in code (a .py file's strings but its docstrings; a script's lines but its comments; tools/ci.sh's
-files are not among these), and on from those; then the bin/vh commands that name any of them (bash says where bin/vh's
-functions start; a function goes to the case arms that call it, a line at the top outside an arm to every command) and
-the groups that run those commands, and the groups whose lines in tools/ci.sh's files name any of them (its dispatch
-left out: it only picks the groups). A file is named by
+the dispatch maps to every group. Each .py file of tools/ci/py/<group>/ is in the folder of a group of the table, and
+that group's file names it in code, no other file of tools/ci.sh's (so a change to it needs that group alone). And
+each narrow line covers what its files reach (class Reach): from each
+file, what imports it or names it in code (a .py file's strings but its docstrings; a script's lines but its comments;
+tools/ci.sh's files are not among these), and on from those; then the bin/vh commands that name any of them (bash says
+where bin/vh's functions start; a function goes to the case arms that call it, a line at the top outside an arm to
+every command) and the groups that run those commands (a group's own lines and its Python in tools/ci/py/<group>/),
+and the groups whose lines in tools/ci.sh's files name any of them (its dispatch left out: it only picks the groups).
+A file is named by
 its name when no other file has it, else by its folder and name, or by its name from its own folder; a line's other
 files by its folder (folder/, or the string "folder") or, for one file at the top, by its name. A line that misses a
 group it reaches fails, and so does one that reaches every group. Not seen: a name built at run time (bin/vh's
@@ -41,6 +47,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CI = "tools/ci.sh"
 CI_LIB = "tools/ci/lib.sh"
 CI_GROUPS = "tools/ci/groups"
+CI_PY = "tools/ci/py"
 SHARDS = "tools/ci-shards.txt"
 PATHS = "tools/ci-paths.txt"
 ALL = "ALL"
@@ -110,6 +117,13 @@ def path_table(path):
 def is_ci(path):
     """Whether path is one of the files tools/ci.sh is read from: itself, tools/ci/lib.sh, a tools/ci/groups/*.sh."""
     return path in (CI, CI_LIB) or (path.startswith(CI_GROUPS + "/") and path.endswith(".sh") and "/" not in path[len(CI_GROUPS) + 1:])
+
+
+def py_group(path):
+    """The folder of tools/ci/py/ a path is under (tools/ci/py/<group>/…: that group's Python), or None (a file at the
+    top of tools/ci/py/, or elsewhere)."""
+    rest = path[len(CI_PY) + 1:] if path.startswith(CI_PY + "/") else ""
+    return rest.split("/")[0] if "/" in rest else None
 
 
 class Virtual:
@@ -345,6 +359,12 @@ def select(base, why):
             chosen |= new
             say.append((p, new, "" if new else "(no group added)"))
             continue
+        folder = py_group(p)
+        if folder is not None:   # a group's Python: --check sees that only its group's file runs it
+            g = {folder} if folder in groups else {ALL}
+            chosen |= g
+            say.append((p, g, "" if folder in groups else f"{CI_PY}/{folder}/ is no group of {SHARDS}"))
+            continue
         hit = [r for r in rows if r[1].match(p)]
         g = set().union(*(set(r[2]) for r in hit)) if hit else {ALL}
         chosen |= g
@@ -529,12 +549,20 @@ class Reach:
             commands = set()
         self.vh = VhScript((ROOT / "bin/vh").read_text(encoding="utf-8"), commands)
         self.runs = {g: set() for g in groups}   # the bin/vh commands each group runs (a helper's go to the groups that call it)
+        vh_cmd = r"(?:\bvh|bin/vh)[\"']?[\s,(]+[\"']?([a-z][a-z0-9-]*)"
         for f in self.ci.fns:
             gs = self.ci.of_function(f)
             if ALL not in gs:
-                cmds = set(re.findall(r"(?:\bvh|bin/vh)[\"']?[\s,(]+[\"']?([a-z][a-z0-9-]*)", self.ci.body[f])) & commands
+                cmds = set(re.findall(vh_cmd, self.ci.body[f])) & commands
                 for g in gs & set(groups):
                     self.runs[g] |= cmds
+        for f in names:   # and its Python (tools/ci/py/<group>/), as when it was written into the group's own lines
+            g = py_group(f)
+            if g in self.runs and f.endswith(".py"):
+                try:
+                    self.runs[g] |= set(re.findall(vh_cmd, (ROOT / f).read_text(encoding="utf-8"))) & commands
+                except (OSError, UnicodeDecodeError):
+                    pass
         self.memo_users, self.memo_direct = {}, {}
 
     def file_rx(self, f):
@@ -657,6 +685,26 @@ def layout(virtual, script, groups):
     return out
 
 
+def py_layout(virtual, groups, root=ROOT):
+    """What the Python of tools/ci/py/<group>/ breaks of its layout: each .py file in the folder of a group of the
+    table, named in code (not a comment) by that group's file and by no other file of tools/ci.sh's, so that a change to
+    it needs that group alone (what tools/ci.sh --changed runs). [problems], the number of files."""
+    out, files = [], sorted(p.relative_to(root).as_posix() for p in (Path(root) / CI_PY).glob("*/**/*.py") if p.is_file())
+    code = [re.sub(r"(^|\s)#.*$", "", x) for x in virtual.lines]
+    for f in files:
+        g = py_group(f)
+        if g not in groups:
+            out.append(f"{f}: {CI_PY}/{g}/ is no group of {SHARDS} (a group's Python goes in {CI_PY}/<group>/)")
+            continue
+        own = f"{CI_GROUPS}/{g}.sh"
+        at = [virtual.place[v - 1] for v, x in enumerate(code, 1) if f in x]
+        if not any(rel == own for rel, _ in at):
+            out.append(f"{f}: {own} does not run it (it names it by its path: python3 \"$ROOT/{f}\")")
+        out += [f"{rel}:{n} names {f} too: tools/ci.sh --changed runs {g} alone for it (a Python two groups run goes "
+                f"in neither's folder)" for rel, n in at if rel != own]
+    return out, len(files)
+
+
 def check():
     problems = []
     groups = table_groups(ROOT / SHARDS)
@@ -680,6 +728,8 @@ def check():
     virtual = Virtual()
     script = Script(virtual.text, groups)
     problems += layout(virtual, script, groups)
+    py_problems, n_py = py_layout(virtual, groups)
+    problems += py_problems
     for g in groups:
         if g not in script.fns:
             problems.append(f"{CI}: bash finds no function {g}")
@@ -696,7 +746,8 @@ def check():
         return 1
     print(f"{PATHS}: {len(rows)} patterns, each matching a tracked file, naming groups of {SHARDS}, each narrow one every "
           f"group its files reach (imports, names, bin/vh commands, {CI}); {CI}: bash finds "
-          f"all {len(groups)} groups, a line inside each maps to it alone, the dispatch to every group")
+          f"all {len(groups)} groups, a line inside each maps to it alone, the dispatch to every group; {CI_PY}: "
+          f"{n_py} files, each in its group's folder and run by that group's file alone")
     return 0
 
 

@@ -14,7 +14,8 @@
 # through bin/vh <command> from inside Python; a file read by a path that never spells its name.
 # The groups on the "always" line run whatever changed: they are cheap, and they read the whole tree.
 # tools/ci.sh, the files it sources (tools/ci/lib.sh, tools/ci/groups/*.sh) and tools/ci-shards.txt are read for what
-# changed in them (tools/ci_select.py says how), not by name.
+# changed in them (tools/ci_select.py says how), not by name. A file of tools/ci/py/<group>/ is that group's Python and
+# runs that group (--check sees that only that group's file runs it); a file at the top of tools/ci/py/ has its line here.
 # A full run before a push is still the rule (CONTRIBUTING.md); this table is for the runs while you work.
 
 always                      static_checks doc_checks readpath_report

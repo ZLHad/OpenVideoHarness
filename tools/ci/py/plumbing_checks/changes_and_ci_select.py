@@ -119,8 +119,10 @@ put(s, "tools/ci/groups/c_checks.sh", lines("""
 |c_checks() {
 |  shared
 |  echo c
+|  python3 "$ROOT/tools/ci/py/c_checks/c_check.py"
 |}
 """))
+put(s, "tools/ci/py/c_checks/c_check.py", "print('c')\n")   # its Python
 put(s, "tools/ci-shards.txt", "# the groups\na_checks 1\nb_checks 1\nc_checks 1\n")
 put(s, "tools/ci-paths.txt", "always a_checks\ndocs/**\nsrc/x.py c_checks\nsrc/all.py ALL\n")
 put(s, "docs/a.md", "a\n"); put(s, "src/x.py", "x\n"); put(s, "src/all.py", "y\n"); put(s, "src/other.py", "z\n")
@@ -150,9 +152,13 @@ cases = [
     ("the comment above c_checks taken out", lambda: edit("tools/ci/groups/c_checks.sh", "# what c checks\n", ""), ["a_checks", "c_checks"]),
     ("a new group with its line in the table", lambda: (put(s, "tools/ci/groups/d_checks.sh", "d_checks() {\n  echo d\n}\n"), put(s, "tools/ci-shards.txt", read(s, "tools/ci-shards.txt") + "d_checks 1\n")), ["a_checks", "d_checks"]),
     ("only a group's seconds in the table", lambda: edit("tools/ci-shards.txt", "b_checks 1", "b_checks 9"), ["a_checks"]),
+    ("a group's Python (tools/ci/py/c_checks/)", lambda: put(s, "tools/ci/py/c_checks/c_check.py", "print('cc')\n"), ["a_checks", "c_checks"]),
+    ("a group's Python taken out", lambda: os.remove(os.path.join(s, "tools/ci/py/c_checks/c_check.py")), ["a_checks", "c_checks"]),
+    ("a new file of a group's Python (not added to git)", lambda: put(s, "tools/ci/py/b_checks/new.py", "print('b')\n"), ["a_checks", "b_checks"]),
+    ("Python in a folder of tools/ci/py/ that is no group", lambda: put(s, "tools/ci/py/nogroup/x.py", "x\n"), ["a_checks", "b_checks", "c_checks"]),
 ]
 p = [f"{what}: {got} (want {want})" for what, change, want in cases if (got := sel(change)) != want]
-report(p, f"ci_select.py: {len(cases)} kinds of change map to the groups they need (a path by its line in the table, none or ALL every group; tools/ci.sh by the function a change is in, a helper by its callers, a comment by the function below it, a blank line between functions none, the top and a function taken out every group; a group the table adds)")
+report(p, f"ci_select.py: {len(cases)} kinds of change map to the groups they need (a path by its line in the table, none or ALL every group; tools/ci.sh by the function a change is in, a helper by its callers, a comment by the function below it, a blank line between functions none, the top and a function taken out every group; a group the table adds; a group's Python by its folder, one that is no group every group)")
 git("checkout", "-q", "-f", base, cwd=s); git("clean", "-q", "-fd", cwd=s); put(s, "src/other.py", "z3\n"); put(s, "src/x.py", "x3\n")
 rc, out, err = run(s, "ci_select.py", base, "--why"); rc2, out2, err2 = run(s, "ci_select.py", "no-such-ref")
 p = [] if rc == 0 and "src/other.py" in err and "every group: no line of tools/ci-paths.txt matches it" in err and "src/x.py" in err and "c_checks" in err and "so: every group" in err else [f"--why: {err}"]
@@ -173,16 +179,19 @@ put(d, "tools/ci/lib.sh", lines("""
 put(d, "tools/ci/groups/a_checks.sh", lines("""
 |a_checks() {
 |  vh other
+|  python3 "$ROOT/tools/ci/py/a_checks/twice.py"
 |}
 """))
 put(d, "tools/ci/groups/b_checks.sh", lines("""
 |b_checks() {
 |  vh use x
+|  python3 "$ROOT/tools/ci/py/a_checks/twice.py"
 |}
 """))
 put(d, "tools/ci/groups/c_checks.sh", lines("""
 |c_checks() {
 |  python3 tools/solo.py
+|  python3 "$ROOT/tools/ci/py/c_checks/solo_run.py"
 |}
 """))
 put(d, "bin/vh", "".join(x[1:] + "\n" for x in """
@@ -202,13 +211,19 @@ put(d, "tools/ci-shards.txt", "a_checks 1\nb_checks 1\nc_checks 1\n")
 put(d, "tools/lib.py", "X = 1\n"); put(d, "tools/user.py", "import lib\nfrom pathlib import Path\nprint(Path('.') / 'docs', lib.X)\n")
 put(d, "tools/hubbed.py", "Y = 2\n"); put(d, "tools/hub.py", "import hubbed\n"); put(d, "tools/solo.py", "print(1)\n"); put(d, "docs/a.md", "a\n")
 put(d, "tools/ci-paths.txt", "always a_checks\ntools/lib.py\ndocs/**\ntools/hubbed.py c_checks\ntools/solo.py c_checks\n")
+# c_checks' Python runs bin/vh use (so tools/user.py reaches c_checks too); one run by two groups, one by none, one in a
+# folder that is no group
+put(d, "tools/ci/py/c_checks/solo_run.py", 'import subprocess\nsubprocess.run(["bash", "bin/vh", "use", "y"])\n')
+put(d, "tools/ci/py/a_checks/twice.py", "print(2)\n"); put(d, "tools/ci/py/b_checks/orphan.py", "print(3)\n"); put(d, "tools/ci/py/nogroup/x.py", "print(4)\n")
 git("add", "-A", cwd=d); git("commit", "-q", "-m", "reach", cwd=d)
 rc, out, err = run(d, "ci_select.py", "--check"); rc2, out2, err2 = run(d, "ci_select.py", "--suggest")
 p = [] if rc == 1 else [f"--check: exit {rc}"]
-p += [f"--check said nothing of: {w}" for w in ("tools/lib.py also reaches b_checks (b_checks: tools/lib.py ← tools/user.py ← bin/vh use)",
-      "docs/** also reaches b_checks", "tools/hubbed.py reaches every group (tools/hubbed.py ← tools/hub.py ← bin/vh, outside any one command)") if w not in out]
-if "tools/solo.py" in out: p.append(f"--check flagged tools/solo.py, which only c_checks runs: {out}")
-if rc2 or [x.split() for x in out2.splitlines()] != [["tools/lib.py", "b_checks", "#", "was:"], ["docs/**", "b_checks", "#", "was:"], ["tools/hubbed.py", "ALL"], ["tools/solo.py", "c_checks"]]:
+p += [f"--check said nothing of: {w}" for w in ("tools/lib.py also reaches b_checks, c_checks (b_checks: tools/lib.py ← tools/user.py ← bin/vh use; c_checks: tools/lib.py ← tools/user.py ← bin/vh use)",
+      "docs/** also reaches b_checks, c_checks", "tools/hubbed.py reaches every group (tools/hubbed.py ← tools/hub.py ← bin/vh, outside any one command)",
+      "tools/ci/py/b_checks/orphan.py: tools/ci/groups/b_checks.sh does not run it", "tools/ci/py/nogroup/x.py: tools/ci/py/nogroup/ is no group of tools/ci-shards.txt",
+      "tools/ci/groups/b_checks.sh:3 names tools/ci/py/a_checks/twice.py too") if w not in out]
+if "tools/solo.py" in out or "solo_run.py" in out: p.append(f"--check flagged tools/solo.py or c_checks' own Python, which only c_checks runs: {out}")
+if rc2 or [x.split() for x in out2.splitlines()] != [["tools/lib.py", "b_checks", "c_checks", "#", "was:"], ["docs/**", "b_checks", "c_checks", "#", "was:"], ["tools/hubbed.py", "ALL"], ["tools/solo.py", "c_checks"]]:
     p.append(f"--suggest: exit {rc2}: {out2!r}")
-report(p, "ci_select.py --check: a narrow line misses the group whose bin/vh command runs a tool that imports its module, or names its folder; a module the top of bin/vh reaches reaches every group; --suggest says what each line must name")
+report(p, "ci_select.py --check: a narrow line misses the group whose bin/vh command runs a tool that imports its module, or names its folder; a module the top of bin/vh reaches reaches every group; a group's Python counts with the bin/vh commands it runs; --suggest says what each line must name; a file of tools/ci/py/ in a folder that is no group, one its group's file does not run and one another group's file names too fail")
 print("end")
