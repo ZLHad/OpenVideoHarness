@@ -124,7 +124,7 @@ def status():
     if env:
         p = _path(env)
         if _same(p, ROOT):
-            _say(f"studio: $OVH_STUDIO is this clone, which has no Studio: looked further")
+            _say("studio: $OVH_STUDIO is this clone, which has no Studio: looked further")
         elif (p / "bin" / "vh").is_file():
             studio, src = str(p), "OVH_STUDIO"
         else:

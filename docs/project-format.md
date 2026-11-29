@@ -365,6 +365,8 @@ v0.10.0 体验版 import 它自己那份 `tools/`，这里改 Python 模块碰�
 | `status` | `collect` | 每一支片子到哪了 |
 | `vhdraw` | `project_dir` | 命令行入口 |
 
+App 的页面测试另外 import 这里的 `tools/textcheck/browser.mjs`（Node，`launchTab`：无头 Chrome 开一页），同样当成名单上的一项。
+
 `review.stage_for` 和 `settings.set_studio` 这里自己不用，留着就是给 App 的。私有名字（下划线开头）是 App 先借用的，改掉之前这里不改它们的名字和意思。
 
 反过来也有一处：`tools/standing.py` 的 `in_studio` 判断一个 agent 是不是 Studio 自己那一列起的，靠的是它的父进程里有没有 `tools/desk/desk.py`。私库保留了这个目录，所以照样认得；以后 App 换目录时，改成 Studio 给它起的 agent 设一个环境变量，这里认那个变量。

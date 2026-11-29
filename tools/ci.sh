@@ -7323,7 +7323,7 @@ sys.exit(0 if d["core"] == cff and d["format"] == json.load(open(f"{root}/tools/
 PY
   then ok "version --json: the release from CITATION.cff, the project format and the command table's versions"; else bad "version --json: $a"; fi
   # the names Studio still imports from here (docs/project-format.md, 过渡期): every module on the list imports, every name is there
-  if a=$(cd "$ROOT" && python3 - <<'PY' 2>&1
+  (cd "$ROOT" && python3 - > "$t/imports" 2>&1) <<'PY'
 import importlib, re, sys
 sys.path.insert(0, "tools")
 s = open("docs/project-format.md", encoding="utf-8").read()
@@ -7332,7 +7332,9 @@ gone = [f"{m}.{n}" for m, names in rows for n in re.findall(r"`([A-Za-z_][A-Za-z
 print(f"{len(rows)} modules, {sum(len(re.findall('`', x)) // 2 for _, x in rows)} names" if len(rows) >= 10 and not gone else f"rows {len(rows)}; gone: {gone}")
 sys.exit(0 if len(rows) >= 10 and not gone else 1)
 PY
-  ); then ok "the names Studio imports from here (docs/project-format.md, 过渡期): $a, each there"; else bad "Studio's import list (docs/project-format.md, 过渡期): $a"; fi
+  rc=$?; a=$(cat "$t/imports")
+  grep -q '^export async function launchTab' "$ROOT/tools/textcheck/browser.mjs" || { rc=1; a="$a; tools/textcheck/browser.mjs exports no launchTab"; }
+  if [ $rc = 0 ]; then ok "the names Studio imports from here (docs/project-format.md, 过渡期): $a, each there, and browser.mjs's launchTab"; else bad "Studio's import list (docs/project-format.md, 过渡期): $a"; fi
   rm -rf "$t"
 }
 projects_checks() {   # bin/vh projects and a project's identity: what bin/vh new writes, what a read leaves alone, --assign, a moved
