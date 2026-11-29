@@ -1,0 +1,109 @@
+# shellcheck shell=bash
+
+static_checks() {
+  local f n out
+  # shell: parse with the bash that will run it, lint, and ban commands that only exist on one platform
+  n=0; while IFS= read -r f; do "$VH_BASH" -n "$f" || { bad "bash -n $f"; n=$((n + 1)); }; done < <(files bin/vh '*.sh')
+  [ $n = 0 ] && ok "shell syntax ($("$VH_BASH" -c 'echo $BASH_VERSION'))"
+  # the system's bash too, on a machine whose first bash is another: CI's macOS job runs this very file under bash 3.2, which reads a heredoc
+  # inside $( ) as shell (a \' in a Python string there opens a quote): it would stop at the first line, where a run here says nothing
+  if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo $BASH_VERSION')" != "$("$VH_BASH" -c 'echo $BASH_VERSION')" ]; then
+    n=0; while IFS= read -r f; do /bin/bash -n "$f" || { bad "/bin/bash -n $f"; n=$((n + 1)); }; done < <(files bin/vh '*.sh')
+    [ $n = 0 ] && ok "shell syntax, the system's bash ($(/bin/bash -c 'echo $BASH_VERSION'))"
+  fi
+  if command -v shellcheck >/dev/null; then
+    if out=$(files bin/vh '*.sh' | xargs shellcheck -S warning 2>&1); then ok "shellcheck -S warning"; else echo "$out"; bad "shellcheck"; fi
+  else skip "shellcheck" "not installed; CONTRIBUTING.md shows how to run it through uv"; fi
+  # BSD-only or GNU-only flags, matched where a command starts: a statement start, a pipe, after if / while / until / do /
+  # then / else, after `{`, `(`, `!` or a case arm, and behind a wrapper (xargs, sudo, exec, env, time, nohup, nice, command)
+  # with its flags, VAR=value tokens or arguments. A small quote-aware scanner blanks comments, single-quoted strings,
+  # double-quoted strings without $ or backticks, and heredoc bodies first (line numbers kept): a heredoc opens only at a
+  # `<<name` outside quotes and comments with whitespace before it (not `<<<`, `1<<n` or a `<<EOF` in a comment), and its
+  # terminator is matched ignoring leading tabs and trailing blanks, so a stray `<<` cannot blank the rest of a file.
+  # A line may opt out with a trailing "# portable-ok: <why>"
+  local np='(^|[;&|(){}!`]|\$\()[[:space:]]*((if|while|until|do|then|else|elif|xargs|sudo|exec|env|time|nohup|nice|command)([[:space:]]+(-[^[:space:]]*|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|[A-Za-z0-9_.{}-]+))*[[:space:]]+)*(sed -i|stat -[cf] |md5 -q|md5sum|readlink -f|grep -[a-zA-Z]*P|date -[djv] |xargs -r|find [^;|]*-printf|base64 -D|sort -V|tac( |$))'   # portable-ok: the list itself
+  local awkprog=''; IFS= read -r -d '' awkprog <<'AWK' || true   # a heredoc, not $(…): the awk text has a backtick
+BEGIN { term = "" }
+term != "" { t = $0; sub(/^\t+/, "", t); sub(/[ \t]+$/, "", t); if (t == term) term = ""; print ""; next }
+/portable-ok/ { print ""; next }
+{ line = $0; out = ""; q = ""; buf = ""; n = length(line); i = 1
+  while (i <= n) {
+    c = substr(line, i, 1)
+    if (q == "") {
+      if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;]/)) break
+      if (c == "\\") { out = out c substr(line, i + 1, 1); i += 2; continue }
+      if (c == "'" || c == "\"") { q = c; buf = ""; i++; continue }
+      if (c == "<" && substr(line, i, 2) == "<<" && substr(line, i + 2, 1) != "<" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t]/)) {
+        rest = substr(line, i + 2); sub(/^-/, "", rest)
+        if (match(rest, /^["']?[A-Za-z_][A-Za-z0-9_]*/)) { term = substr(rest, RSTART, RLENGTH); gsub(/["']/, "", term) }
+      }
+      out = out c; i++
+    } else {
+      if (q == "\"" && c == "\\") { buf = buf c substr(line, i + 1, 1); i += 2; continue }
+      if (c == q) { out = out ((q == "\"" && buf ~ /[$`]/) ? q buf q : q q); q = ""; i++; continue }
+      buf = buf c; i++
+    }
+  }
+  print out }
+AWK
+  out=$(while IFS= read -r f; do awk "$awkprog" "$f" | grep -n -E "$np" | sed "s#^#$f:#"; done < <(files bin/vh '*.sh'))
+  if [ -n "$out" ]; then echo "$out"; bad "non-portable shell commands (use a helper that works with both BSD and GNU tools)"
+  else ok "no BSD-only / GNU-only shell commands"; fi
+  # python: compile everything, then pyflakes when available
+  n=0; while IFS= read -r f; do python3 -m py_compile "$f" 2>/dev/null || { bad "py_compile $f"; n=$((n + 1)); }; done < <(files 'tools/*.py' 'styles/_swatch/*.py' 'styles/*/swatch.py')
+  [ $n = 0 ] && ok "python syntax"
+  if python3 -m pyflakes --version >/dev/null 2>&1; then
+    if out=$(files 'tools/*.py' 'styles/_swatch/*.py' 'styles/*/swatch.py' | xargs python3 -m pyflakes 2>&1); then ok "pyflakes"; else echo "$out"; bad "pyflakes"; fi
+  else skip "pyflakes" "not installed; CONTRIBUTING.md shows how to run it through uv"; fi
+  # Blender style scenes: the static check render.sh runs before Blender (no os, subprocess, open, random, handlers …),
+  # and the GPL header every file that imports bpy carries (engines/blender.md, "许可证")
+  n=0; while IFS= read -r f; do
+    python3 styles/_swatch/blender_prep.py scan "$f" || { bad "blender_prep.py scan $f"; n=$((n + 1)); }
+  done < <(files 'styles/*/swatch.py')
+  out=$(files '*.py' | python3 -c '
+import ast, sys
+BLENDER = {"bpy", "bmesh", "mathutils", "bpy_extras", "gpu", "gpu_extras", "freestyle", "bl_math", "idprop", "aud", "imbuf", "blf", "bgl"}
+for f in sys.stdin.read().splitlines():
+    src = open(f, encoding="utf-8").read()
+    try: tree = ast.parse(src, f)
+    except SyntaxError: continue
+    mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    mods |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    if mods & BLENDER and "SPDX-License-Identifier: GPL-3.0-or-later" not in "".join(src.splitlines(True)[:3]): print(f)
+')
+  [ -z "$out" ] || { echo "$out" | sed 's/$/: imports a Blender module but has no GPL-3.0-or-later SPDX header in its first 3 lines/'; n=$((n + 1)); bad "GPL header on Blender scripts"; }
+  [ $n = 0 ] && ok "Blender scenes: static check and GPL headers"
+  # js: node --check detects ES modules by syntax (node ≥ 22)
+  n=0; while IFS= read -r f; do node --check "$f" 2>/dev/null || { node --check "$f"; bad "node --check $f"; n=$((n + 1)); }; done < <(files '*.js' '*.mjs')
+  [ $n = 0 ] && ok "js syntax"
+  if python3 tools/audio/test_music_clock.py; then ok "music clock: JS/Python agree on bar time and invalid maps"; else bad "music clock"; fi
+  if python3 tools/audio/test_time_map.py; then ok "time map: JS/Python agree on maps and every kind of time reference; events.json headers; time_map.py check"; else bad "time map"; fi
+  # the example time-map solver (engines/canvas-film/examples): its synthetic spec solves to a map timemap check takes, and
+  # a card's text made longer between two fixed points (a pin at 15 s, a segment end at 32 s) moves knots in that span alone
+  local ex="$ROOT/engines/canvas-film/examples" d; d=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
+  if python3 "$ex/time-map-solve.py" "$ex/time-map-spec.json" "$d/a.map.json" >/dev/null && vh timemap check "$d/a.map.json" >/dev/null \
+    && python3 - "$ex/time-map-solve.py" "$ex/time-map-spec.json" "$d" <<'PY'
+import json, subprocess, sys
+solve, spec, d = sys.argv[1:]
+s = json.load(open(spec, encoding="utf-8"))
+e = next(e for e in s["events"] if e["id"] == "d0505"); e["text"] += "，比去年同期高出一截"
+json.dump(s, open(f"{d}/b.json", "w", encoding="utf-8"), ensure_ascii=False)
+subprocess.run([sys.executable, solve, f"{d}/b.json", f"{d}/b.map.json"], check=True, stdout=subprocess.DEVNULL)
+A, B = (json.load(open(f"{d}/{n}.map.json", encoding="utf-8")) for n in "ab")
+out = lambda m: [k for k in m["knots"] if not 15 < k[0] < 32]
+pins = lambda m: [(e["id"], e["t"]) for e in m["events"] if e["id"] in ("d0412", "d1010")]
+sys.exit(0 if out(A) == out(B) and A["knots"] != B["knots"] and pins(A) == pins(B) == [("d0412", 15), ("d1010", 48)] else 1)
+PY
+  then ok "time-map solver example: its spec solves to a map timemap check takes; an edit between two pins moves that span's knots alone"
+  else bad "time-map solver example (engines/canvas-film/examples/time-map-solve.py)"; fi
+  rm -rf "$d"
+  # media: videos live in the GitHub releases "media" and "styles-media" (tools/media.txt, tools/fetch_media.sh), so a
+  # clone stays small; a style's 2 s preview.mp4 and the 33 older 5 s swatches are the exception (bin/vh style check, in
+  # style_checks, holds a spec-2 swatch.mp4 out of git). No file over 8 MB either.
+  out=$(files | while IFS= read -r f; do
+      lc=$(printf '%s' "$f" | tr '[:upper:]' '[:lower:]')   # [[ ]], not case: bash 3.2 can't parse case inside $( ); lower-cased: .GIF too
+      if [[ ! "$f" =~ ^styles/[^/]+/media/(swatch|preview)\.mp4$ && "$lc" =~ \.(mp4|mov|webm|mkv|gif)$ ]]; then echo "$f: a video (put it in the media release, see tools/fetch_media.sh)"; continue; fi
+      if [ -f "$f" ]; then s=$(wc -c < "$f"); [ "$s" -gt 8000000 ] && echo "$f: $((s / 1000000)) MB, over 8 MB"; fi
+    done)
+  if [ -n "$out" ]; then echo "$out"; bad "videos or large files in git"; else ok "no videos or files over 8 MB in git"; fi
+}
