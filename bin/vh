@@ -1560,7 +1560,7 @@ case "${2:-}" in -h|--help)   # `bin/vh <command> -h` prints its usage instead o
     *) cmd_usage "$1" && exit 0 ;; esac ;;
 esac
 case "${1:-}" in   # the activity log: every command that works on a project (act_start finds it) but the read-only views
-  ""|help|-h|--help|setup|install-skill|settings|sync-agents|types|effort|recipes|doctor|commands|status|activity|know|artifacts|projects|new|words) ;;   # new logs once the project is made
+  ""|help|-h|--help|setup|install-skill|settings|sync-agents|types|effort|recipes|doctor|commands|status|activity|know|artifacts|projects|new|words|studio|version) ;;   # new logs once the project is made; studio hands the film to Studio, which logs its own
   components) [ "${2:-}" != add ] || act_start "$@" || true ;;   # list, check and sample touch no project
   versions) case "${2:-}" in compare|use) act_start "$@" || true ;; esac ;;   # the list is a read-only view
   sfx) [ "${2:-}" = search ] || act_start "$@" || true ;;   # search only reads
@@ -1602,6 +1602,8 @@ case "${1:-help}" in
   review) shift; cmd_review "$@" ;;
   concept) shift; cmd_concept "$@" ;;
   gate) shift; cmd_gate "$@" ;;
+  studio) shift; exec python3 "$ROOT/tools/studio_link.py" "$@" ;;   # Studio is installed apart from this clone: open a film in it
+  version) shift; exec python3 "$ROOT/tools/version.py" "$@" ;;   # read-only, not logged; stdlib only
   commands) shift; exec python3 "$ROOT/tools/commands.py" list "$@" ;;   # read-only, not logged
   artifacts) shift; exec python3 "$ROOT/tools/artifacts.py" "$@" ;;   # read-only, not logged; stdlib only
   words) shift; exec python3 "$ROOT/tools/words.py" "$@" ;;   # read-only, not logged; stdlib only

@@ -18,12 +18,16 @@
 #      ~/.agents/skills (--skill claude|codex: only one): short stubs that read skills/ in --dir, so a re-run or git pull updates them
 #   4b. with --obscura, bin/vh web install: the pinned Obscura release (a headless browser, about 70 MB from its GitHub releases)
 #      into ~/.local/share/ovh/obscura, linked from ~/.local/bin; bin/vh web checks facts against web pages with it
-#   4c. with --studio, install the v0.10.0 Studio preview from its release into a separate checkout
-#      (~/OpenVideoHarness-Studio-Preview), and put its launcher in your applications
+#   4c. with --studio (--icon, v0.10.0's option, does the same), bin/vh studio --install: the Studio preview, v0.10.0 as released, cloned into a folder of its own
+#      (~/OpenVideoHarness-Studio-Preview, or $OVH_STUDIO_PREVIEW_DIR) with its engines, and OVH Studio in your applications
+#      (Electron, about 130 MB downloaded once); an OVH Studio icon from before moves to it. Without --studio, an icon from
+#      before that opens this clone (which no longer has Studio) gets one line on how to move it
 #   5. run bin/vh doctor --fill-local --first as the last lines: ready for a first film or not, what it still needs and how to get it,
 #      how a voice comes on this machine (the full report: bin/vh doctor); it also writes LOCAL.md's machine lines (硬件, 已装工具,
 #      已装引擎) where they still hold the template, never a line you wrote
 # Nothing asks a question: a missing tool or a failed step says what to do next in one sentence.
+# Exit: 0 ready (or ready but for what the last lines list); 1 when --studio did not finish: OpenVideoHarness itself is
+# installed, and bin/vh studio --install tries the Studio preview again.
 # It never runs sudo and leaves your PATH and shell profile alone. Not done here: the first use of the tools downloads more, into caches under
 # your home directory, without asking:
 #   - the first hyperframes render: HyperFrames' own chrome-headless-shell (about 200 MB, ~/.cache/hyperframes)
@@ -44,39 +48,6 @@ while [ $# -gt 0 ]; do case "$1" in
 case "$SKILL" in claude|codex|all|none) ;; *) echo "unknown --skill '$SKILL' (claude|codex|all|none)"; exit 1 ;; esac
 [ -z "$MIRROR" ] || case "$MIRROR" in cn|off) ;; *) echo "unknown --mirror '$MIRROR' (cn|off)"; exit 1 ;; esac
 say() { printf '\033[1m→ %s\033[0m\n' "$*"; }
-install_studio_preview() {
-  local version=v0.10.0 commit=68ee234e71757c0b77829ec11b25ad3a445aae3b
-  local preview="${OVH_STUDIO_PREVIEW_DIR:-$HOME/OpenVideoHarness-Studio-Preview}" status changed
-  if [ ! -e "$preview" ]; then
-    say "downloading Studio $version to $preview"
-    git clone --quiet --single-branch --depth 1 --branch "$version" "$REPO" "$preview" || return 1
-  fi
-  if [ ! -d "$preview/.git" ] || [ "$(git -C "$preview" rev-parse --verify HEAD 2>/dev/null)" != "$commit" ]; then
-    echo "! $preview is not a Studio $version checkout. Set OVH_STUDIO_PREVIEW_DIR to an unused path and retry." >&2
-    return 1
-  fi
-  changed=$(git -C "$preview" status --porcelain) || return 1
-  if [ -n "$changed" ]; then
-    echo "! $preview has local edits. Set OVH_STUDIO_PREVIEW_DIR to an unused path and retry." >&2
-    return 1
-  fi
-
-  # The preview owns its engine dependencies and its launcher. The skills are registered above for the main checkout.
-  if [ ! -d "$preview/engines/ClaudeAnimationBase/node_modules" ]; then
-    (cd "$preview/engines/ClaudeAnimationBase" && npm ci --silent) || return 1
-  fi
-  if [ ! -d "$preview/styles/_swatch/node_modules" ]; then
-    (cd "$preview/styles/_swatch" && npm ci --silent) || return 1
-  fi
-  status=$("$preview/bin/vh" studio --icon-status --json 2>/dev/null) || status=""
-  case "$status" in
-    *'"state": "ok"'*) ;;
-    *'"running": true'*) echo "! Close the running OVH Studio before installing the $version launcher, then retry." >&2; return 1 ;;
-    *) "$preview/bin/vh" studio --install-icon || return 1 ;;
-  esac
-  echo "  Open OVH Studio from your applications, or run: \\"$preview/bin/vh\\" studio"
-}
-
 if [ "$(uname -s)" = Darwin ] && [ "$(command -v git)" = /usr/bin/git ] && ! xcode-select -p >/dev/null 2>&1; then   # git is Apple's stub until they are there
   echo "✗ First this Mac needs Apple's command line tools (git comes with them): run xcode-select --install, then run this installer again."; exit 1
 fi
@@ -184,9 +155,13 @@ if [ "$SKILL" != none ]; then   # one line for the stubs it wrote (each says whe
 fi
 [ "$OBSCURA" = 0 ] || { say "installing Obscura (an optional page reader that bin/vh web can use to keep web pages for fact checks)"; bin/vh web install || echo "! Obscura not installed; bin/vh web install retries it"; }
 studio_rc=0
-if [ "$STUDIO" = 1 ]; then
-  install_studio_preview || studio_rc=$?
-  [ "$studio_rc" = 0 ] || echo "! Studio preview setup did not finish. You can retry with --studio." >&2
+if [ "$STUDIO" = 1 ]; then   # the Studio preview (tools/studio_link.py): v0.10.0 in a folder of its own, and its icon
+  say "setting up the Studio preview, in a folder of its own"
+  OVH_REPO="$REPO" bin/vh studio --install || studio_rc=$?
+  [ "$studio_rc" = 0 ] || echo "! the Studio preview did not finish (the line above says why); bin/vh studio --install tries again" >&2
+else   # an OVH Studio icon from before that opens this clone, which has no Studio now: one line on how to move it
+  where=$(bin/vh studio --where 2>/dev/null || true)
+  case "$where" in "studio: icon_stale · "*) echo "! ${where#studio: icon_stale · } (bash install.sh --studio does the same)" ;; esac
 fi
 echo
 # the last lines: ready for a first film or not, what it still needs, how a voice comes here (the full report: bin/vh doctor)

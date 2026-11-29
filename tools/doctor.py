@@ -27,9 +27,10 @@ never the value. A module whose needed modules (needs.programs) are not usable h
 that no redirect carries on (a 30x is not followed), over https only (a base address set in the environment may be
 http for this machine alone), and no answer's text is passed on: a failure is its HTTP status and the provider's error
 code, with any run of six or more of the key's characters taken out. A key is never printed, recorded or written.
-The machine and repo lines include two checks about the host: skills, the stubs bin/vh install-skill
+The machine and repo lines include three checks about the host: skills, the stubs bin/vh install-skill
 wrote against the stub it would write now (a stub reads skills/ in the clone, so only the stub itself can fall behind;
-a whole copy stays as it was when the repo moves on); caches, whether the folders a first run downloads into (uv's,
+a whole copy stays as it was when the repo moves on); studio, the Studio bin/vh studio would open (installed apart from
+this clone; optional) and whether an OVH Studio icon still opens a folder with no Studio (tools/studio_link.py); caches, whether the folders a first run downloads into (uv's,
 npm's, Hugging Face's, HyperFrames', bin/vh's own) can be written, tried with a file made and removed.
 Exit 0: it is a report (2 on a usage error or an unreadable table; with --first, 1 when a first film still lacks something, 3
 when nothing is missing but something could not be checked).
@@ -732,8 +733,22 @@ def repo_checks(webgl, found_by):
         same = False
     out.append({"name": "agents_md", "state": "ok" if same else "incomplete", "note": "in sync with CLAUDE.md" if same else "out of sync with CLAUDE.md → bin/vh sync-agents"})
     out.append(skills_check())
+    out.append(studio_check())
     out.append(caches_check(bool(found_by.get("hf-chrome"))))
     return out
+
+
+def studio_check():
+    """Studio, installed apart from this clone (tools/studio_link.py): found or not (optional), and an OVH Studio icon that
+    still opens a folder with no Studio (this clone after an update), with the one command that moves it."""
+    try:
+        sys.path.insert(0, str(ROOT / "tools"))
+        import studio_link
+        st = studio_link.status()
+    except Exception as e:
+        return {"name": "studio", "state": "unchecked", "note": f"could not look ({type(e).__name__}: {e})"}
+    state = {"ok": "ok", "icon_stale": "outdated"}.get(st["state"], "unchecked")
+    return {"name": "studio", "state": state, "note": st["note"]}
 
 
 MACHINE = ("硬件", "已装工具", "已装引擎")   # LOCAL.md's lines doctor can write; a {…} left on any other line is its default

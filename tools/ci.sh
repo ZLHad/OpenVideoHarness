@@ -272,8 +272,7 @@ docs = subprocess.run(["git", "ls-files", "*.md"], capture_output=True, text=Tru
 for d in docs:   # commands written as code: inside `backticks` or a fenced block (prose like "bin/vh · QA tools" is a label)
     if d.startswith(("references/", "changes/")) or d == "CHANGELOG.md":   # what changed, in the words of its day
         continue
-    # The proposals describe the v0.10.0 desk interface. The two READMEs link to that version for Studio.
-    preview_context = {"README.md": "from the preview folder", "README.zh-CN.md": "从体验版目录"}
+    # The proposals describe the v0.10.0 desk interface.
     historical = {"desk"} if d in {"docs/proposals/01-client-and-workflow.md", "docs/proposals/02-studio-client.md", "docs/proposals/README.md"} else set()
     fence = False
     for n, line in enumerate(open(d, encoding="utf-8"), 1):
@@ -281,8 +280,7 @@ for d in docs:   # commands written as code: inside `backticks` or a fenced bloc
             fence = not fence; continue
         for code in [line] if fence else re.findall(r"`([^`]*)`", line):
             for c in re.findall(r"bin/vh ([a-z][a-z0-9-]*)", code):
-                pinned_example = c == "studio" and d in preview_context and preview_context[d] in line
-                if c not in cmds and c not in (historical | {"help"}) and not pinned_example:
+                if c not in cmds and c not in (historical | {"help"}):
                     bad.append(f"{d}:{n}: bin/vh {c} is not a command")
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
@@ -7256,6 +7254,76 @@ sys.exit(0 if d("hook=own, stop=E1, stop=E3") == d("stop=E1,E3") == d("stop = e1
 
 # bin/vh status's next step, stop by stop: who has it, what to do, the commands, what to read. Every section it sends an
 # agent to is there, and the older fields stay as they were
+studio_checks() {   # bin/vh studio, now that Studio is installed apart from this clone (tools/studio_link.py): what it finds and says
+  # with no Studio, an OVH Studio icon left on this clone, a stand-in preview it hands a film to (its projects/ made a link to this
+  # clone's films, $OVH_PROJECTS set), a preview with films of its own, $OVH_STUDIO, an old launcher's --icon, --install's refusals;
+  # bin/vh version. No network, no window: the preview is a stand-in script
+  local t h e a b rc rc2 rc3
+  t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); t=$(cd "$t" && pwd -P); h="$t/home"
+  mkdir -p "$h" "$t/films/2026-01-01-one" "$t/mine/bin"; printf '# BRIEF\n' > "$t/films/2026-01-01-one/BRIEF.md"
+  e=(env -u OVH_STUDIO HOME="$h" XDG_DATA_HOME="$h/.local/share" OVH_PROJECTS="$t/films" OVH_STUDIO_PREVIEW_DIR="$t/preview")
+  a=$("${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio --where --json 2>/dev/null); "${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio one --json > "$t/o1" 2>/dev/null; rc=$?
+  if [ $rc = 1 ] && python3 - "$a" "$t/o1" <<'PY'
+import json, sys
+a, b = json.loads(sys.argv[1]), json.load(open(sys.argv[2]))
+sys.exit(0 if a["state"] == "missing" and a["studio"] is None and "bin/vh studio --install" in a["note"] and b["error"]["code"] == "missing_tool" else 1)
+PY
+  then ok "studio with no Studio here: --where says missing and how to get it; opening a film is exit 1, missing_tool"; else bad "studio with no Studio (exit $rc): $a"; fi
+  # an icon v0.10.0 made, that opens this clone (which no longer has Studio)
+  if [ "$(uname -s)" = Darwin ]; then mkdir -p "$h/Applications/OVH Studio.app/Contents/Resources"
+    printf '{"version": 1, "repo": "%s", "kind": "shell"}' "$ROOT" > "$h/Applications/OVH Studio.app/Contents/Resources/ovh-studio.json"
+  else mkdir -p "$h/.local/share/applications"; printf '[Desktop Entry]\nName=OVH Studio\nX-OVH-Repo=%s\n' "$ROOT" > "$h/.local/share/applications/ovh-studio.desktop"; fi
+  a=$("${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio --where 2>/dev/null)
+  b=$("${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio --icon open --json 2>/dev/null); rc=$?
+  "${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio --icon quit >/dev/null 2>&1; rc2=$?
+  case "$a" in "studio: icon_stale · "*"still opens this folder, which no longer has Studio: bin/vh studio --install"*) a=ok ;; esac
+  if [ "$a" = ok ] && [ $rc = 1 ] && [ $rc2 = 0 ] && case "$b" in *'"missing_tool"'*) true ;; *) false ;; esac
+  then ok "studio: an icon left on this clone is icon_stale with the fix; an old launcher's --icon open says how to get Studio (exit 1), --icon quit is 0"
+  else bad "studio with an icon left on this clone: $a | --icon open exit $rc: $b | --icon quit exit $rc2"; fi
+  # a stand-in preview: what it is handed, its projects/ made a link to this clone's films
+  mkdir -p "$t/preview/bin" "$t/preview/tools/desk" "$t/preview/projects"; : > "$t/preview/tools/desk/studio.py"; printf 'the preview\n' > "$t/preview/projects/README.md"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$OVH_PROJECTS" "$@" > "%s/called"\n' "$t" > "$t/preview/bin/vh"; chmod +x "$t/preview/bin/vh"
+  "${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio one > /dev/null 2>"$t/err"; rc=$?
+  "${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio --icon open > /dev/null 2>&1; rc2=$?; b=$(tr '\n' '|' < "$t/called")
+  if [ $rc = 0 ] && [ -L "$t/preview/projects" ] && [ "$(cd "$t/preview/projects" && pwd -P)" = "$(cd "$t/films" && pwd -P)" ] && [ $rc2 = 0 ] \
+     && [ "$b" = "$t/films|studio|--icon|open|" ] && grep -q 'still opens this folder' "$t/err"
+  then ok "studio: a film is handed to the preview by its full path with \$OVH_PROJECTS set; its projects/ becomes a link to this clone's films; an old launcher's --icon goes on to it"
+  else bad "studio with a stand-in preview (exit $rc, $rc2): called $b; projects/ $(ls -ld "$t/preview/projects" 2>&1)"; fi
+  a=$("${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio one >/dev/null 2>&1; tr '\n' '|' < "$t/called")
+  [ "$a" = "$t/films|studio|$t/films/2026-01-01-one|" ] && ok "studio <film>: the stand-in got this clone's films and the film's full path" || bad "studio <film>: the stand-in got $a"
+  # a preview that keeps films of its own: left as it is, and said
+  rm "$t/preview/projects"; mkdir -p "$t/preview/projects/2026-02-02-made-there"; printf '# BRIEF\n' > "$t/preview/projects/2026-02-02-made-there/BRIEF.md"
+  "${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio one >/dev/null 2>"$t/err"; rc=$?
+  a=$("${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio --where --json 2>/dev/null)
+  if [ $rc = 0 ] && [ ! -L "$t/preview/projects" ] && [ -f "$t/preview/projects/2026-02-02-made-there/BRIEF.md" ] && grep -q 'of its own' "$t/err" \
+     && python3 -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(0 if d["preview_films"] == ["2026-02-02-made-there"] and "move them into" in d["note"] else 1)' "$a"
+  then ok "studio: a preview with films of its own keeps its projects/, and --where and the open say which films and where they belong"
+  else bad "studio with films in the preview (exit $rc): $a"; fi
+  # $OVH_STUDIO: a Studio of your own wins; this clone itself never counts
+  printf '#!/bin/sh\necho mine "$@" > "%s/mine-called"\n' "$t" > "$t/mine/bin/vh"; chmod +x "$t/mine/bin/vh"
+  OVH_STUDIO="$t/mine" HOME="$h" XDG_DATA_HOME="$h/.local/share" OVH_PROJECTS="$t/films" OVH_STUDIO_PREVIEW_DIR="$t/nowhere" "$VH_BASH" "$ROOT/bin/vh" studio >/dev/null 2>&1; rc=$?
+  a=$(OVH_STUDIO="$ROOT" HOME="$h" XDG_DATA_HOME="$h/.local/share" OVH_PROJECTS="$t/films" OVH_STUDIO_PREVIEW_DIR="$t/nowhere" "$VH_BASH" "$ROOT/bin/vh" studio --where --json 2>&1)
+  if [ $rc = 0 ] && [ "$(cat "$t/mine-called" 2>/dev/null)" = "mine studio" ] && case "$a" in *"is this clone"*'"studio": null'*) true ;; *) false ;; esac
+  then ok "studio: \$OVH_STUDIO names a Studio of your own and wins; \$OVH_STUDIO set to this clone is said and passed over"
+  else bad "studio with \$OVH_STUDIO (exit $rc): $(cat "$t/mine-called" 2>&1) | $a"; fi
+  # --install leaves a folder that is not a clean v0.10.0 checkout alone
+  mkdir -p "$t/notgit"; a=$(HOME="$h" OVH_STUDIO_PREVIEW_DIR="$t/notgit" "$VH_BASH" "$ROOT/bin/vh" studio --install --json 2>/dev/null); rc=$?
+  b=$(HOME="$h" OVH_STUDIO_PREVIEW_DIR="$t/notgit" "$VH_BASH" "$ROOT/bin/vh" studio --install --where 2>&1); rc3=$?
+  if [ $rc = 1 ] && case "$a" in *'"refused"'*"not a Studio v0.10.0 checkout"*) true ;; *) false ;; esac && [ $rc3 = 2 ] && [ -z "$(ls -A "$t/notgit")" ]
+  then ok "studio --install: a folder there that is no v0.10.0 checkout is refused and left as it is; --install with --where is a usage error"
+  else bad "studio --install refusal (exit $rc, $rc3): $a | $b"; fi
+  # bin/vh version: the release in CITATION.cff, the format and the command table's versions
+  a=$(vh version --json); rc=$?
+  if [ $rc = 0 ] && python3 - "$a" "$ROOT" <<'PY'
+import json, re, sys
+d, root = json.loads(sys.argv[1]), sys.argv[2]
+cff = re.search(r'^version:\s*"?([^"\s]+)', open(f"{root}/CITATION.cff", encoding="utf-8").read(), re.M).group(1)
+sys.exit(0 if d["core"] == cff and d["format"] == json.load(open(f"{root}/tools/artifacts.json"))["version"]
+         and d["commands"] == json.load(open(f"{root}/tools/commands.json"))["version"] else 1)
+PY
+  then ok "version --json: the release from CITATION.cff, the project format and the command table's versions"; else bad "version --json: $a"; fi
+  rm -rf "$t"
+}
 projects_checks() {   # bin/vh projects and a project's identity: what bin/vh new writes, what a read leaves alone, --assign, a moved
   # folder, a broken project as one row, what is not walked into, and the time on 30 projects
   local t a b rc i base
@@ -8459,7 +8527,7 @@ for cmd, cl in (("render", "node /r/tools/film/render.mjs --browser b p"), ("fra
 for cmd, cl in (("render", "bash /r/bin/vh qa /p/render/x"), ("qa", "sleep 30"), ("", "bash /r/bin/vh qa"), ("music", "python3 /r/tools/audio/music.py p"), ("style", "bash /r/bin/vh qa x"), ("render", "node /elsewhere/render.mjs")):
     if C.is_ours(cmd, cl):
         bad.append(f"is_ours, not: {cmd}, {cl}")
-known = {"doctor.py", "settings.py", "textcheck.mjs", "$tool.mjs", "activity.py", "know.py", "status.py", "projects.py", "gate.py", "desk.py", "studio.py", "render.sh", "resolved.py", "lyria.py", "tts.py", "pace.py", "$1.mjs", "commands.py", "artifacts.py", "words.py"}
+known = {"doctor.py", "settings.py", "textcheck.mjs", "$tool.mjs", "activity.py", "know.py", "status.py", "projects.py", "gate.py", "desk.py", "studio.py", "render.sh", "resolved.py", "lyria.py", "tts.py", "pace.py", "$1.mjs", "commands.py", "artifacts.py", "words.py", "version.py", "studio_link.py"}   # (studio and version are not logged: no run of theirs to cancel)
 for m in re.finditer(r'\bexec\s+(?:python3|node)?\s*"?\$(?:ROOT|sw)/([^"\s]+)', open(f"{root}/bin/vh", encoding="utf-8").read()):
     if m.group(1).rsplit("/", 1)[-1] not in known:
         bad.append(f"bin/vh exec's into {m.group(1)}: say in tools/cancel.py's EXEC what its pid's command line is (a command not named after its tool), and add it here")

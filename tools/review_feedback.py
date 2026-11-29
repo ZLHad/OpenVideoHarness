@@ -1,4 +1,5 @@
-"""Read feedback and revision records saved by earlier releases."""
+"""Read the review submissions and revision records a client such as Studio writes into a project (docs/project-format.md,
+客户端写什么): out/review/feedback/, its .consumed record, out/review/revisions/. bin/vh only reads them."""
 import json
 import math
 import re

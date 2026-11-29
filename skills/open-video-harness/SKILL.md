@@ -22,6 +22,9 @@ Otherwise use the first OpenVideoHarness checkout in this order:
 A checkout has both `bin/vh` and `skills/open-video-harness/SKILL.md`. When working in the Studio preview, use the tools
 from its checkout for the preview's review workflow.
 
+When the user says "打开 Studio" or "open Studio", run `<harness>/bin/vh studio` (with a film: `bin/vh studio <project>`).
+Studio is installed apart from the harness; the command hands it the film, or says how to install it. Tell them what it printed.
+
 If none exists, ask the user for permission, then install it:
 
 ```bash

@@ -23,6 +23,7 @@ review_checks 14
 looks_checks 17
 activity_checks 6
 status_checks 6
+studio_checks 3
 projects_checks 8
 contract_checks 30
 cancel_checks 25

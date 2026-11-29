@@ -126,12 +126,12 @@ The right-hand column also talks straight to the agents on this machine (Claude 
 
 Which model to use and how hard it thinks are picked under “Chat here” in the column, and Studio remembers your last choice. In the Codex column, **Choose model and effort** opens an empty chat and reads out the models your account offers before you send your request.
 
-The interface is bilingual and has three themes: Darkfield, Prism, and Bridge. [Open Studio](#open-studio) · [Studio file contract](https://github.com/ZLHad/OpenVideoHarness/blob/v0.10.0/tools/desk/README.md)
+The interface is bilingual and has three themes: Darkfield, Prism, and Bridge. [Open Studio](#open-studio) · [Project format](docs/project-format.md)
 
 <table>
 <tr>
 <td width="56%" valign="top"><img src="docs/assets/studio/revision.en.webp" width="100%" alt="Studio comparing two cuts at the same timecode. Only the original shows the formula yet."></td>
-<td valign="top"><b>Review the same moment in both cuts.</b><br>Once the agent attaches both cuts to your note, open it in <b>Cut → Revisions</b>. The cuts share a playhead, and you can switch which soundtrack you hear. Accept the revision or send another note on that version. From the terminal, <code>bin/vh desk revision</code> attaches the two cuts to the saved feedback.</td>
+<td valign="top"><b>Review the same moment in both cuts.</b><br>Once the agent attaches both cuts to your note, open it in <b>Cut → Revisions</b>. The cuts share a playhead, and you can switch which soundtrack you hear. Accept the revision or send another note on that version.</td>
 </tr>
 </table>
 
@@ -143,7 +143,7 @@ Install the [Studio v0.10.0 preview](https://github.com/ZLHad/OpenVideoHarness/r
 curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install.sh | bash -s -- --studio
 ```
 
-To open an existing film, run `bin/vh studio <project>` from the preview folder.
+Once it is installed, `bin/vh studio <project>`, run from the Skills folder or the preview's, opens that film in it.
 
 ## What it makes
 
@@ -275,7 +275,7 @@ Say what the film is about, who it's for and where it will be shown; a long brie
 
 ## What's in the box
 
-The tools follow the work: think, gather, make, check and deliver. Each name below is a `bin/vh` command; `bin/vh commands` lists all 72 commands by pipeline stage, and any command takes `-h`.
+The tools follow the work: think, gather, make, check and deliver. Each name below is a `bin/vh` command; `bin/vh commands` lists all 74 commands by pipeline stage, and any command takes `-h`.
 
 | | Command | What it does |
 |---|---|---|
@@ -296,7 +296,7 @@ The tools follow the work: think, gather, make, check and deliver. Each name bel
 | | `edit` | The film as an edit list: pages, images, footage, other films and sounds in a row |
 | | `words` | The script read for the sentence shapes model drafts reach for ("not A, but B", rule-of-three lists, a colon that hands over the verdict): where they are and how often, for you to decide; it never edits |
 | | `tts` · `music` · `captions` · `mix` | Voiceover, a score written as code, subtitles, the mix ([Sound](#sound)) |
-| **Check and deliver** | `gate` | Builds a local review page for your sign-off |
+| **Check and deliver** | `studio` · `gate` | Opens a film in the Studio preview when it is installed; builds a local review page for your sign-off |
 | | `frames` · `sheet` · `determinism` | Lossless frames, contact sheets, and a check that each frame really is a function of t |
 | | `check` | The rendered film against its brief: black, frozen or silent stretches, flashes, subtitles, colour tags, loudness |
 | | `render` | An MP4 drawn in parallel, resumable chunks, each render kept as a version |
@@ -476,7 +476,7 @@ Or `npx skills add https://github.com/ZLHad/OpenVideoHarness --skill open-video-
 | Engines, the page contract, edit lists | [engines/](engines/README.md), [CONTRACT.md](engines/CONTRACT.md), [EDIT.md](engines/EDIT.md) |
 | 15 case studies of community work, and the repo's own films with every step on record | [cases/](cases/README.md), [showcase/](showcase/) |
 | What we measured, and what changed because of it | [docs/research/](docs/research/en/README.md) |
-| Studio: how to open it, what each module reads and writes | [tools/desk/README.md](https://github.com/ZLHad/OpenVideoHarness/blob/v0.10.0/tools/desk/README.md) |
+| The project format: what a film's folder holds, what Studio and other clients read and write | [docs/project-format.md](docs/project-format.md) |
 | The CLI | `bin/vh commands`, `bin/vh help`, any command with `-h` |
 | Tutorials, troubleshooting, FAQ | the [wiki](https://github.com/ZLHad/OpenVideoHarness/wiki) |
 

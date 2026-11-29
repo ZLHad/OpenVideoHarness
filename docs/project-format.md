@@ -1,0 +1,349 @@
+# 工程文件：一支片子的文件夹
+
+OpenVideoHarness 做出来的每支片子是一个文件夹，这个文件夹就是它的工程文件，像 Word 的 docx、剪辑软件的工程文件那样：`bin/vh` 和 agent 读写它，客户端（OVH Studio，或者别的什么程序）打开它。这一篇是它的规范：文件夹里有什么、各种文件怎么读、客户端可以写什么、要数据找哪条命令，以及版本怎么升、怎么保持兼容。
+
+一句话的边界：**客户端只是工程文件和 `bin/vh` 外面的一层壳。** 它要的数据都由文件和 `bin/vh … --json` 给出，终端里的 agent 拿到的是同一份；它自己只写下面"客户端写什么"列出的几类文件，别的改动一律调命令。`tools/` 下的 Python 模块不是接口。
+
+## 文件夹里有什么
+
+| 层 | 例子 | 谁写 | 能不能重建 |
+|---|---|---|---|
+| 身份 | `.ovh/project.json`：`{"version": 1, "id", "created"}` | `bin/vh new`、`bin/vh projects --assign` | 不能：id 随机、永远不变，搬文件夹也不变，客户端拿它认片子 |
+| 人写的文档 | `BRIEF.md`、`STORYBOARD.md`、`SCRIPT.md`、`NOTES.md`、`DECISIONS.md`、`REVIEW.md`、`PACKAGING.md` | 人和 agent | 不能；读法见下面"人写的文档怎么读" |
+| 机器记录 | `shots.json`、`edit.json`、`out/review/gate-<n>.json`、`audio/timeline.<lang>.json`、`assets/ledger.json`、`out/versions/versions.json`…… | agent 和 `bin/vh` 的命令 | 大多不能；有 schema 的按 schema 写 |
+| 产物 | `out/` 下的渲染、代理、缩略图、检查记录 | `bin/vh` 的命令 | 能（`bin/vh clean` 知道哪些能删） |
+| 日志和历史 | `.ovh/activity.jsonl`、`.ovh/history/` | `bin/vh` | 不能，只追加 |
+
+每一类文件的路径、格式、谁写谁读、何时必须有、版本字段叫什么、schema 在哪、怎么判断过期，只有一份机读的来源：`tools/artifacts.json`。`bin/vh artifacts spec [--json]` 打印它，`bin/vh artifacts list <项目> --json` 拿一支片子对着它查。其中 `made_by` 是 `app` 的几类由客户端写，`bin/vh` 只读。记录的 schema 在 `tools/schemas/*.schema.json`，各带好坏样例（`tools/schemas/fixtures/`）。
+
+## 版本和兼容
+
+- **格式版本**：`tools/artifacts.json` 的 `version`，现在是 1。`bin/vh version --json` 的 `format` 报它。只有删掉一类文件、给它改名、搬它的路径时才加一，同时 Core 给出迁移的办法。
+- **每份记录的版本**：版本字段有两种拼法，已有的不改名，新文件一律用 `version`；每种文件用哪个，`bin/vh artifacts spec --json` 的 `version_key` 写着。
+- **只加字段**：写的一方加字段不升版本；改了已有字段的意思，这类文件的版本加一。
+- **读的一方**：不认识的字段一律放过；见到比自己新的版本，只读不写，并说清是哪个文件。
+- **命令的输出**也照这个规矩：`--json` 输出各有一份 schema（`tools/schemas/output/`），只钉必需的字段和类型。`tools/ci.sh` 每次真跑这些命令对着 schema 查，少了字段、改了类型都会红。
+- **客户端握手**：客户端启动时跑一次 `bin/vh version --json`（`{"core", "commit", "format", "commands"}`），Core 比它要的旧，就照实说要更新什么，不要猜。
+- **样例**：`tools/fixtures/review/` 是几支编出来的片子，覆盖下面每一种读法和客户端写回的反馈；Core 改读法时，旧客户端写下的东西也要照样读得懂。
+
+## 人写的文档怎么读
+
+表格按表头的**开头几个字**认列（中英文都行，英文不分大小写），列的顺序随意，多出来的列不管。读不出来时退回原文，不报错。`tools/project_reader.py` 照这些规则读，`bin/vh status`、`bin/vh review` 用的是同一份。
+
+### BRIEF.md
+
+| 位置 | 读什么 | 英文项目 |
+|---|---|---|
+| 第一行 `# BRIEF：片名` | 片名 | `# BRIEF: title` |
+| `## Spec` 的 `- 键: 值` | 全部读出；常用的是 `Effort`、`Review language`（`zh` / `en`，审阅页和客户端用的语言；这一轮的 gate JSON 写了 `lang` 时以它为准，和 `bin/vh review` 同一条规则）、`Output`、`Watch on` | 同左 |
+| `## Content` 的 `- 键: 值` | `Concept (one line)`、`Spine (one line)`、`Recurring motif`、`What the viewer should know/feel at the end`；`Specifics` 下面缩进的几条 | 同左 |
+| `## Outline`（或 `## 大纲`）里的表 | 每段一行，见下 | `## Outline` |
+
+大纲表的列：
+
+| 列（开头是） | 用途 | 英文 |
+|---|---|---|
+| `#` | 段号；不写就按顺序编 | `#` |
+| `段落` | **段名，按内容或阶段起**（"按下发送""信道编码与调制"） | `Segment` |
+| `标签` | 可选的小标签，起承转合、幕之类 | `Tag` |
+| `环节` / `阶段` | 可选，这一段讲的环节 | `Stage` |
+| `时间` | `0–10 s`、`1:30–1:52`；时间条按它画 | `Time` |
+| `小节` | `4–7`；没有"时间"列时，用配乐的节拍表换成秒 | `Bars` |
+| `观众` | 观众看完知道 / 感到什么 | `Viewer`、`Takeaway` |
+| `关键画面` / `画面` | 关键画面 | `Key visual`、`Visual` |
+
+旧写法的段名"承 · 发出去"会拆成标签"承"和段名"发出去"。
+
+### SCRIPT.md
+
+第一张带 `字幕`（字幕稿）或 `旁白`（旁白稿）列的表。
+
+| 列（开头是） | 用途 | 英文 |
+|---|---|---|
+| `#` | 条目编号，点评按它记 | `#`、`ID` |
+| `段` / `段落` | 属于大纲哪一段：写段名或段号；对不上时按时间归段 | `Segment` |
+| `时间` 或 `小节` | 同大纲 | `Time`、`Bars` |
+| `术语` | 可选，术语卡上的词（`video-types/02` 的"术语卡"） | `Term` |
+| `字幕` / `旁白` | 正文；读速按"这一条占的时间"粗算 | `Caption`、`On-screen`、`Narration`、`VO` |
+| `画面` | 画面 | `Visual` |
+| `素材` | NOTES 素材清单的编号（`#2 #4`） | `Facts`、`Source` |
+
+### NOTES.md
+
+- `## 素材清单` 里的表：`#`、`素材`、`类别`、`上屏说法`（可选）、`出处`。不再用的素材整格划掉 `~~…~~`（老写法"（关卡 ① 后不用）……"也认），事实核对页把它淡化、不给点评。英文：`## Material`，列 `#`、`Item`、`Kind`、`On screen`、`Source`。
+- `## 待核实的事实` 里的 `- [ ]` / `- [x]`。英文：`## To verify`。
+- `## 点子` 里的每条；其中写"同题的视频都长什么样：……"（或"常见的样子"）的那一条，立意模块放在素材清单下面。英文：`## Ideas`，`Videos on the same topic look like: …`。
+
+### DECISIONS.md
+
+- 表头以 `决定` 开头的表：`决定`、`谁拍板`、`状态`、`在哪看`（导演模式的账本）。英文：`Decision`、`Who`、`Status`、`Where`。
+- `## agent 定的事` 下的每条 `- 日期 话题 · 定了什么 — 理由：… — 翻案：…`，中间可以有 `###` 小标题（分组）。**作废的整行划掉**，后面写原因：`- ~~2026-10-03 style · 夜色画面 — 理由：…~~（关卡 ① 后作废）`，客户端把它当成已经作废的，不再提供"翻案"。英文：`## Decided by the agent`，`— why: … — undo: …`。
+
+### REVIEW.md
+
+每个 `## ` 小节是一轮（"页面"那一行的日期，没有就是小节里第一个 `YYYY-MM-DD`，是这一关的日期，账本用它；`关卡 ②`、`Gate ②`、`gate 2`、`E2` 都认）：`- 原话（说明）："……"` 是人的原话，`- 定了：…`、`- 改了：…`（同一行写 `定了：A　改了：B` 也行）是之后的处理。只有空占位的小节（模板里还没填的关卡 ②③）和模板最后两节参考文字不算历史。标题以"暂停"开头、又没写"恢复"的小节，让这支片子算"暂停"。英文：`- Verbatim: "…"`、`- Decided: …`、`- Changed: …`，`Paused`。
+
+### PACKAGING.md
+
+平台那一行、`## 标题` 的表（`#`、`标题`、`类型`、`里面的数字或事实`、`核实`）、`## 封面` 的表（`#`、`画面`、`封面字`、`原图`、`信息流大小`）、「简介和章节」「署名」小节的 `- 键：值`，和「发布文案」下每个 `### 平台` 的标题、简介、标签（`tools/packcheck.py` 怎么读，这里就怎么读）。占位的 `{…}` 不算。交付模块用它。
+
+### 镜头表：shots.json 或 edit.json
+
+和 `bin/vh storyboard` 同一份（`tools/shot_source.py` 找它）。有剪辑表（`edit.json`，`engines/EDIT.md`）时读它的段，起止是解好的秒，段上的 `transition` 写成文字（`turn 0.8 s`）；剪辑表解不开时，原因写进 warnings。否则读 `shots.json`（格式见 `bin/vh storyboard -h`）：一个列表，或 `{"video", "note", "shots": [...]}`；每镜 `id`、`start`、`end`、`segment`、`label`、`reads`、`caption`、`transition`、`unsure`、`frame`。关键帧取 `frame`，没有就取 `bin/vh storyboard` 写的 `out/check/storyboard/frames/<id>.png`。分镜页播放的视频：`shots.json` 的 `video`，否则最新审阅页的 `animatic`，否则 `out/animatic.mp4`、`out/draft.mp4`。
+
+### out/review/gate-<n>.json
+
+和 `bin/vh review` 是同一份文件，字段见 `playbook/01-pipeline.md` 的"审阅页"（`include` 照样生效）。"这一轮"是 `bin/vh review <项目> <n>`（`bin/vh gate` 也一样）最后做的那一页：它每次把页名写进 `out/review/.current`，客户端也先读它；违反规则、没发出去的那一页照样写出来，但不写进 `.current`，这一轮还是正在外面的那一页；`out/review/.gate-<n>.refused.json` 记着它哪里违反规则，下一次发成功就删，`bin/vh status` 据此不把它算成发给了人。所以关卡 ② 之后回头出一页立意 `1b`、关卡 ③ 之后重定配音出 `E3b`、自己起名的 `final`，都会是"这一轮"。`.current` 没有，或者它指的那一页已经删了，才按流程顺序取最后一页：先按站（1、E0、E1、2、E2、E3、E4、3、E5），同一站再按页（1、1b、1c……，不分大小写）；不合这个写法的页名排在最前，彼此之间看修改时间。复制项目、碰一下旧文件，都不会改变哪一页是"这一轮"。`bin/vh review <项目>` 不写页名时，渲染的也是这一轮；要出新的一页，写上它的名字。页名是 1–24 个字母、数字、`-` 或 `_`，按磁盘上文件本来的写法算（APFS 不分大小写：写 `1D` 找到的是 `gate-1d.json`，这一页就叫 `1d`）；链接到项目外面的 gate 文件不读。客户端另外认几个可选字段（只加不改，老的页照样出得来）：选项的 `frame`（这张卡的那一帧，立意卡用它，卡就并排放大）；`least_sure` 每条的时间，可以写 `t`、`t1`（秒），也可以把 `id` 写成时间（`12.4 s`、`0–5 s`、`1:05–1:12`），写镜头号的取那一镜的起点：有时间的落在标尺上；还有下面三个：
+
+```json
+{
+  "listen": [{"t": 9.4, "note": "17 个字飞出手机：每个字一个八音盒的音"}],
+  "music": {"audio": "audio/film_mix.wav", "beats": "audio/film.beats.json", "roll": "audio/film.roll/overview.png",
+            "labels": {"type": "打字", "send": "发送"}},
+  "film": "out/review/open-F2.mp4"
+}
+```
+
+- `listen`："请你听这几处"，`t` 是秒：审阅页和客户端把它标在时间上。
+- `music`：听声音时播哪条音轨、读哪份节拍表、乐段在色块上叫什么（`labels` 把乐段的 `name` 换成人看得懂的名字）。不写时，读 `audio/` 里最新的 `*.beats.json`，音轨取同名的 `*_mix.wav`，没有再取 `*.wav`，谱面取同名的 `.roll/overview.png`。节拍表也用来把"小节"换成秒。只有审阅台用它。
+- 选项的 `needs_note`：`true` 是"选它就是要改"（关卡 ③ 骨架的 FIX 带着它）：人选了它、却一条意见、一句整体意见都没写，交之前问一句改哪里（"回去写"或"就这样交"）。不带它的选项从来不问，Studio 不从选项的字面去猜。
+- `film`：这一页播哪支视频，逐秒点评也对着它；不写就用 `assets` 里第一支视频，再没有用 `animatic`。时长从视频本身读。
+
+路径都相对项目目录；客户端只读项目目录里的文件（不读隐藏文件，不出项目目录）。
+
+## 客户端写什么
+
+客户端只写 `tools/artifacts.json` 里 `made_by: "app"` 的那几类，加上 `REVIEW.md` 里的一节。最主要的是**一份提交**：人在客户端里看完一页、点评完、交出去，客户端按这个顺序写：
+
+1. `out/review/feedback/<轮>-<YYYYMMDD-HHMMSS>.md`：一条一行的文字版，人的话原样不动；
+2. `REVIEW.md`：插一节，插在模板的"授权跳过怎么记"之前，没有这一节就接在文末。v0.10.0 的 Studio 这样写，客户端照着写：
+   ```
+   ## 审阅台反馈 · 关卡 <轮> · <日期 时间>
+   - 页面：<在哪交的>；反馈原件 `out/review/feedback/<轮>-<YYYYMMDD-HHMMSS>.json`
+   - 原话（审阅台里逐条写的，照抄）：
+   （一个代码块，装着第 1 步那份 .md 的全文）
+   - 定了：　改了：
+   ```
+   英文是 `## Review desk feedback · Gate <轮> · …`、`- Page: …; the original \`…json\``、`- Verbatim (…):`、`- Decided:　Changed:`。节名照旧叫"审阅台反馈"，旧片子里的也是它。`bin/vh status` 靠代码块**外面**点名的那份 `.json` 把这一节和那份提交对上；agent 在"定了"后面写了东西，这份提交就算答过了。没点名 `.json` 的一节，它的提交永远算没答。
+3. `out/review/feedback/<轮>-<YYYYMMDD-HHMMSS>.json`：最后写，原子替换。同一秒里的第二份、第三份加 `-2`、`-3`，按数字排。
+
+一份提交只在三种状态里的一种：**还没人取**；**取走了**（客户端把它交给 agent 时记在 `out/review/feedback/.consumed`：`files` 是名字，`taken` 记着每一份是什么时候、被哪一次运行取走、在哪个 agent 程序下）；**答过了**（它在 REVIEW.md 里的那一节写了"定了"）。`bin/vh status` 照这三种状态说：有还没答过的提交，下一步先让 agent 读 REVIEW.md 里那一节、把决定记进去，不管是哪一轮的。
+
+JSON 的格式：
+
+```json
+{
+  "round": "1c", "lang": "zh", "project": "2026-10-01-glass-of-water", "submitted_at": "2026-10-04T02:38:50",
+  "decisions": {"look": "F2"}, "defaulted": [],
+  "items": [
+    {"target": "seg:9", "status": "change", "label": "大纲 第 9 段 这一次", "text": "这个压根没有升华主题……"},
+    {"target": "cap:c11", "status": "change", "label": "字幕 c11", "text": "", "orig": "信号好，一次装 8 个；信号差，只装 2 个。", "suggest": "……"},
+    {"target": "time:12.4", "status": "ask", "label": "小样 0:12.4", "text": "这里看不清", "t": 12.4},
+    {"target": "range:20-24.5", "status": "change", "label": "小样 0:20.0–0:24.5", "text": "这一段太慢", "t": 20, "t1": 24.5}
+  ],
+  "general": "大体可以"
+}
+```
+
+- `decisions`：这一页每个决定选了哪个选项；`defaulted` 列出人没动、按推荐算的。
+- `items[].status`：`ok` 可以、`change` 要改、`ask` 疑问。没标的条目都算通过。
+- `items[].target` 的前缀说明点评的是什么：`dec:` 决定、`least:` 没把握的、`deleg:` 替人定的（gate JSON `delegated` 的序号）、`concept:line` 立意、`seg:` 大纲段、`cap:` 字幕或旁白条、`shot:` 镜头、`fact:` 素材、`time:` 小样的某一秒、`range:<a>-<b>` 小样的一段（秒，ASCII 数字，存到百分之一秒后仍要 a < b；小样页按 I、O 选）、`atime:` 音轨的某一秒、`chapter:<id>` 一章、`asset:<路径>` 项目里的一件素材（相对项目的路径，不出项目；路径前后、每一段前后都不能有空格）、`card:<id>` 一张立意卡、`led:` DECISIONS 里 agent 定的事（序号）、`doc:<文件>#<小节>` 文档的某一节。整个 target 都要合这个写法：结尾多一个换行、带控制字符的都不收。
+- `t` 是秒；`range:` 的条目另有 `t1`，两个都按 target 里的数存，页面发来的不算。没写 `label` 的，REVIEW.md 里按 target 起一个（"片段 0:12.4–0:15.0""章节 c2""素材 assets/a.jpg""立意卡 B"）；一段的 `label` 后面总带着它的起止。
+- `suggest` 是人直接写的"改成"，`orig` 是原句。
+
+客户端写之前要检查：轮次对得上一份 `gate-<轮>.json`（还没有审阅页时用 `notes`），决定和选项都在那一页里，每个字段的类型、状态和 target 合法，单条文字不超过 4000 字、整份不超过 256 KiB，正文和 Content-Length 对得上；不合的不写。
+
+## 要数据，找哪条命令
+
+| 要什么 | 哪条命令 | 只读吗 |
+|---|---|---|
+| 这个 Core 是哪一版、讲第几版格式 | `bin/vh version --json` | 是 |
+| 这台机器上所有项目，各自到哪了 | `bin/vh projects --json` | 是（`--assign` 写 id） |
+| 一个项目的全貌和下一步 | `bin/vh status <项目> --json` | 是 |
+| 这支片子该有哪些文件，缺什么、什么过期了 | `bin/vh artifacts list <项目> --json` | 是 |
+| 播放和拖动用的文件（当前片子、代理、缩略图、波形） | `bin/vh status --json` 的 `media`；还没有的，对着 `media.film` 跑 `bin/vh proxy`、`thumbs`、`peaks` | `media` 是 |
+| 整条时间线：镜头、旁白、字幕、节拍，秒和帧 | `bin/vh timeline <项目> --resolved --json` | 是 |
+| 版本和两版对比 | `bin/vh versions <项目> --json` | 列表是 |
+| 一条命令跑得怎么样 | `bin/vh activity <项目> --follow --json` | 是 |
+| 停下一条命令 | `bin/vh cancel <项目> [run] --json` | 写结束行 |
+| 出一页审阅 | `bin/vh gate <项目> <n> --json` | 写页面 |
+| 文本的退路 | `bin/vh history save\|list\|diff\|restore` | `list`、`diff` 是 |
+| 检查记录 | `bin/vh check <片子> --json` | 写记录 |
+| 素材台账 | `bin/vh assets <项目> --json` | 是 |
+| 每条命令读什么、写什么 | `bin/vh commands --json`，`bin/vh <命令> -h` | 是 |
+| 这台机器能用什么 | `bin/vh doctor --json` | 是 |
+
+每条命令的字段以它的 `-h` 和 `tools/schemas/output/<命令>.schema.json` 为准，这里不再抄一遍。
+
+### 错误的形状
+
+加了 `--json` 的命令失败时，stdout 是一行 `{"version": 1, "error": {"code", "message", "hint"}}`，给人看的那一行照旧在 stderr，退出码和不加 `--json` 时一样（`tools/jsonerr.py`）。`code` 是稳定的，按它分支，别按文字：`usage`、`no_project`、`not_found`、`invalid`、`exists`、`refused`、`missing_tool`、`no_key`、`timeout`、`failed`。几种记录有自己的 `error` 字段，是字符串而不是对象（`bin/vh check --json` 读不了片子时，`bin/vh doctor --json` 没有 python3 时），所以先看 `error` 是不是对象。
+
+## 各条命令给出的数据
+
+下面是客户端最常用的几条命令，各自的数据怎么来、字段什么意思。完整的字段以各自的 schema 为准（`tools/schemas/output/`）。
+
+### 所有项目：`bin/vh projects [--root DIR …] [--assign] [--json]`
+
+在 `$OVH_PROJECTS`、`<仓库>/projects` 和每个 `--root` 下面找带 `BRIEF.md` 的文件夹（不进 `out/`、`node_modules`、隐藏文件夹这些；一个文件夹只算一次），一行一个项目，最近动过的在前。每行：`id`（还没有时是 `null`）、`name`（文件夹名，和项目根之间隔着文件夹时带上它们：`旧片/docs`）、`title`、`path`（真实路径，和 `bin/vh status` 的一样）、`type`、`effort`、`state`、`station`（停在哪一站：`{"id", "name"}`）、`waiting_on`、`next_step`（这两个和 `bin/vh status --json` 同一个形状）、`running`（正在跑的命令名）、`last_activity`（`t`、`at`、`cmd`、`run`、`state`、`exit`）、`film`（当前片子：`path`、`size`、`mtime`、`version`、`check`、`stale`）、`delivered`（交付了的片子哪天交付的，`YYYY-MM-DD`；没交付是 `null`）、`same_id_as`（同一个 id 的别的路径：整个文件夹拷过一份）、`error`（读不了时为什么，其余字段是 `null`，列表照常往下）。
+
+`state` 是一个词：`paused`、`delivered`、`waiting_person`、`waiting_agent`、`in_progress`、`no_record`（模板有 REVIEW.md 之前的项目）、`not_started`。它用 `bin/vh status` 自己的读法（`tools/status.py` 的 `collect`，不读素材台账、cast 和调研，列表用不上），30 个项目 0.2 s 左右，不用缓存。每行另有 `now`、`plan`：和 `bin/vh status --json` 的同名字段一样（这一支现在怎么样、它的打算），空间的卡片照 `now` 写。
+
+**身份**：`.ovh/project.json`（`"version": 1`、`id`、`created`）。`id` 随机，和路径无关，从不改，文件夹搬走还是它：客户端用它认项目。`bin/vh new` 写它；老项目没有，`bin/vh projects --assign` 才写（`created` 是这时的时间），只读的命令从不写。整个文件夹拷过一份，两份同一个 `id`，列表用 `same_id_as` 说出来：删掉副本里的 `.ovh/project.json`，再 `--assign` 一次。
+
+### 跟着一条正在跑的命令
+
+每条作用在项目上的命令都往日志写，所以客户端不用自己起命令也能跟：`bin/vh activity <项目> --follow --json`，一行一个 JSON（`start`、`progress`、`note`、`end`，见下面"活动记录"），先是最近的，然后新的一行来一行，不会自己结束，不要了就结束这个进程。
+
+**崩溃没有行可写**，所以只跟 `--follow` 看不出来：命令被 `kill -9`、机器重启、bash 被 TERM 杀掉，都不会有 `end`。客户端在有命令 `running` 又好一阵没新行时，隔几秒问一次 `bin/vh activity <项目> --json`，看这个 `run` 的 `state`：
+
+- `running`：没有结束行，进程还在；
+- `ok`：退出码 0；
+- `failed`：别的退出码。`error`（`{"code", "message"}`）是工具说的原因，有的工具说不出来就是 `null`，看 `exit`；`cancelled` 为 `true` 是 `bin/vh cancel` 停的，不算出错；
+- `gone`：没有结束行，进程也没了：这就是崩溃，或者被杀掉、机器重启过。它留下了什么，看 `outputs` 和 `kept`。
+
+### 停下一条命令：`bin/vh cancel <项目> [run] [--timeout S] [--json]`
+
+只停这份日志起的：没有结束行、pid 活着、开始的时间对得上（pid 会被复用）、命令行还是那条命令（`./vh` 也算，exec 进去的工具也算：`music` 的 `lyria.py`）、开始行写的项目（`project`，真实路径）就是这个文件夹。日志谁都能复制、能写，里面的话不照单全收：pid 没了或者是别的时间起的，状态 `not_that_process`，这个 run 从此读出来是 `gone`；开始行是别的文件夹的（这里是复制出来的一份，或者挪过），也是 `not_that_process`，什么都不发、不写；时间对得上而命令行对不上、开始行没写项目（旧版 `bin/vh` 写的）、run 的 id 不是 `bin/vh` 写的那种，状态 `not_confirmed`，什么都不发、不写，退出码 1：它可能还在跑，要人看一眼。`ps` 说不出来（失败了、不让看）时同样什么都不写，接着等，最后是 `still_running`。不写 `run` 就停所有在跑的，但只是在等人的（Studio 的服务和它等提交的命令）要点名才停。
+
+怎么停：`bin/vh` exec 进去的工具（render、patch、页面工具）只给它自己发 SIGINT，浏览器和编码器它自己收；`bin/vh` 等着的工具（tts、deliver、proxy……）给它和它底下的进程发 SIGINT，和 Ctrl-C 一样，3 s 没停再发 SIGTERM（脚本里用 `&` 起的命令忽略 SIGINT）。还不停就不再加码，说出来，退出码 1；记号留着，工具卡在收不到信号的一步（`spawnSync` 的 ffmpeg）时，这一步结束它自己停，结束行还是写 `cancelled`。
+
+结束行都写清楚：`"cancelled": true`，`exit` 是 130 或 143，不是 `gone`。工具留了什么可以接着做，`kept` 一句话（render 的 chunk，tts 的句子），`--json` 的每个 `run` 里都有；没有就是什么也没留。字段见 `bin/vh cancel -h`。
+
+### 波形：`bin/vh peaks <音频|片子|项目> [--bins 1000] [--json]`
+
+每一格的最小和最大值（`peaks`：`[[min, max], …]`，-1 到 1，各声道放在一起算），ffmpeg 解成 48 kHz、声道不混、分块读，只用标准库，两小时的片子半分钟，内存 130 MB 上下，和片长无关。看不到的：两个采样点之间的峰值（真峰值可能更高），和 24 kHz 以上的内容。记录放在代理旁边（`out/proxy/<名字>.peaks.json`，别的 `--bins` 是 `<名字>.peaks-<N>.json`），带着来源的大小和修改时间，来源没变再跑一次只读记录，不起 ffmpeg。字段见 `bin/vh peaks -h`。
+
+### 一条时间线：`bin/vh timeline <项目> --resolved [zh|en] [--words] [--json]`
+
+`shots`（剪辑表的段，或 `shots.json` 的镜头，或页面渲染时记在 `.render.json` 里的镜头）、`narration`、`captions`、`beats`，每一项都有秒和帧（`start`、`end`、`start_frame`、`end_frame`，`end_frame` 是下一段的第一帧；节拍是 `t`、`frame`），`sources` 是每个来源文件的路径和 sha256。有剪辑表时读 `bin/vh edit build` 解出来的东西（`out/edit.resolved.json` 还是这份 `edit.json`、读的文件也都没变时就用它，否则同一段代码在内存里解一次，不写文件）。每一行带着表里的其他字段；章节来自剪辑表或片子的 `.render.json`；只渲了一段的片子，镜头从它自己的第一帧算，超出的不要、跨边界的截断。少的部分（读不了、不是 UTF-8、时间是 NaN 也算）是空列表，`missing` 说哪部分、为什么，退出码还是 0；模板自带的示例时间轴不算旁白。只读，不开浏览器，不记日志。字段见 `tools/resolved.py` 开头。
+
+### 文本的退路：`bin/vh history save|list|diff|restore`
+
+`tools/artifacts.json` 里 `made_by` 是 person 或 agent、格式是 markdown、json、text 的文件（不超过 1 MiB），按内容存在 `.ovh/history/objects/<sha256>`，每个快照是 `.ovh/history/index.jsonl` 的一行。`save` 没有变化就什么都不写；`bin/vh gate` 每发出一页存一次，存不了也不挡页面，锁被占着最多等 2 s，跳过时说一声；`restore <文件> [--at <快照>]` 先存当下的状态，读回来确认存下的就是这些字节，所以能撤销（`undo` 就是那条命令）；存不下（超过 1 MiB、里面像有 key）就什么都不写，退出码 1，`code` 是 `refused`；路径上有链接、那个位置是文件夹，同样拒绝。里面像有 key 的文件不进快照，`skipped` 说是哪个文件，不说内容；`.ovh/history/.gitignore` 让项目自己的 git 不提交这个库。`diff` 是 unified diff。很多项目不在 git 下，这是它们唯一的退路。字段见 `bin/vh history -h`。
+
+### 命令表：`bin/vh commands [--stage <阶段>] [--json]`
+
+命令面板读它：每条命令的名字、一句话、什么时候用、属于哪几个阶段（playbook/01 总表的 0–9，加 `env`、`any`；`stages[0]` 是主站）、读写什么、用法和子命令，来源是 `tools/commands.json`。`reads`、`writes` 是给人看的文字，带 `<project>`、`<x>` 这类占位，不是能直接解析的路径；子命令名带尖括号的（`style` 的 `<preset>`）也是占位。字段见 `bin/vh commands -h`。
+
+### 这台机器能用什么：`bin/vh doctor [--json] [--probe]`
+
+每个外接模块（`tools/modules.json`：程序、包、模型、服务、agent）在这台机器上的状态：找到没有、版本对不对、服务的 key 设了没有（只说有没有，从不给值），再加上页面工具的浏览器和 WebGL、参考仓库、LOCAL.md、AGENTS.md。`--probe` 给每个设了 key 的服务在不花钱的接口上打一次。字段见 `bin/vh doctor -h`。
+
+### 项目里的文件：`bin/vh artifacts spec|list|check [--json]`
+
+每种中间文件的规范在 `tools/artifacts.json`，`spec` 打印它；`list <项目>` 只读，不开浏览器（零点几秒）：这支片子每种文件有哪些路径、版本、schema 的结果、过期没有和为什么、还剩几处 `{…}`，以及到现在该有而没有的。字段见 `bin/vh artifacts -h`。schema 在 `tools/schemas/`：字段只加不改，所以 schema 只钉必需的字段和类型。
+
+### 一个项目到哪了：`bin/vh status <项目> [--json]`
+
+只读，只看已有的文件，不开浏览器、不跑 ffprobe（`tools/status.py`，零点一秒左右）。默认几行字；`--json` 的字段：
+
+- `project`：`id`（`.ovh/project.json` 的 id，还没有时是 `null`；见 `bin/vh projects`）、`path`、`slug`、`title`（BRIEF 第一行）、`type`（类型文档，如 `02-knowledge-short`）、`effort` 和 `effort_from`（BRIEF、LOCAL.md 或默认）、`director`（BRIEF 的 Director 一行）、`lang`（审阅语言）、`spec`（BRIEF 的 Spec 各行，原样的键）。
+- `stops`：这支片子在哪几处停（`tools/gatecheck.py` 的 `plan_of`）：`gates`（计划里的关卡，`["1", "3"]` 或 `["1", "2", "3"]`；quick 是空的）、`checkpoints`（Stops 行和 Director 行点名的检查点）、`line`（BRIEF 的 `Stops:` 一行，没有这一行是 `null`：按三道关卡算）、`costly`（关卡 ② 为什么在计划里：片长、3D、付费）、`kept`（Stops 行没写、片子自己留下的关卡）、`note`（一句话）。
+- `stations`：按流程顺序的各站。计划里的关卡总在（① 和 ③；② 在片子长、3D 渲染重、有付费调用，或 Stops、Director 行点名时在；没有 `Stops:` 行的项目和 quick 的项目照旧列 ①②③），关卡 ② 不在计划里但有页面或有记录时也列出来；检查点 E0–E5 有页面、REVIEW.md 有它的一节或 Stops、Director 要它（写了 `stop=E3`，或者 `voice=own` 这种人要亲自定的事，按 `playbook/01` 导演模式的表落到最早的那一站：`voice`、`script` 在 E1，`character`、`theme` 在 E0）时才在；别的名字的审阅页（`final`）自成一站；最后是交付。每站：`id`、`name`、`kind`（gate、checkpoint、page、deliver）、`state`、`pages`（这一站的页名）、`page`（最新一页的路径）、`current`（是不是这一轮）、`record`（`decided`、`said`、`waived`、`from`：从哪读出来的，`gate1`（关卡 ① 按 gatecheck 的规则）、`page`（写了这一页的节）、`stop`（这一站的节，还没有页）、`stop_by_date`（这一站的节没写页面，按日期算它是关于这一页的）、`stop_older`（这一站的节有定了，但没写页面、又早于这一页，不算）；关卡 ① 另有 `concept_on_record`）、`feedback`（这一页之后的提交：`submitted`、`handed`、`pending`、`last`）、`note`（一句为什么）；交付那一站交付了还有 `delivered`（`date`：哪天交付的；`films`：记录里点名的成片，可能已经不在本机。来自交付记录、成片过了检查、REVIEW.md 里写了日期的成片那一行，或者更早的片子写完了 LESSONS.md：做在交付记录之前、日志里没有 render、关卡 ③ 已过或跳过的片子，日期取 NOTES.md 或 REVIEW.md 里写定稿的那一行）。
+- `state` 七种：`done`（REVIEW.md 里有它的"定了"：先看关于最新那一页的最后一节，客户端为提交写的那节、或写了 `gate-<n>.html` 的那节，模板的三节都预先写了；没有这种节，就看这一站自己的节，而且 REVIEW.md 要晚于这一页，`note` 里会说是按日期算的。关卡 ① 和 `bin/vh render`、`check` 用同一条规则（`tools/gatecheck.py`）：关卡 ① 的节里有定了和人的原话；`record` 另有 `concept_on_record`、`concept_from`（`REVIEW.md`，或者老项目 DECISIONS.md 里立意那一行）和 `concept`（关卡 ① 定了那一行的原文：写的是哪张卡就是哪张卡，只写"通过"就是"通过"））、`skipped`（quick 档：这一站没有自己的页面，Director 也没要它（`stop=`、`x=own`）；或者 REVIEW.md 里有用户原话授权跳过）、`waiting_person`（这一页发出去了（`bin/vh gate` 出的页面：写好还没发的 gate JSON 不算，上一次被 `bin/vh gate` 拒绝、退出码 1 的也不算，那一次什么都没发给人），是这一轮（`out/review/.current`），还没有回音）、`waiting_agent`（人提交了还没交给 agent，或者交了但 REVIEW.md 还没写定了；或者这一轮已经往后走、这一页没有记录；或者关卡 ① 定了，但缺人的原话，render 和 check 会拒绝）、`in_progress`（前面都过了，agent 正朝这一站做）、`not_started`、`no_record`（standard、studio 的项目没有 REVIEW.md，模板有它之前做的：无从读起，gatecheck 也不查）。交付：`bin/vh deliver` 写过记录，或成片（`out/final*`、`out/final/`、直接放在 `media/` 下的文件、Manim 1080p 及以上的渲染；不含它 480p15、720p30 的草稿，也不含 `bin/vh patch` 留下的 `.failed`）有一份通过的检查记录、而且就是这支成片的（记录里的 `size` 和 `mtime_ns` 和它现在的一样；没有这两个字段的老记录，要比它晚），而且关卡 ③ 过了（`done` 或 `skipped`），就是 `done`；关卡 ③ 还没过时 `note` 会说；各站都过了是 `in_progress`；没有 REVIEW.md 是 `no_record`。
+- `waiting_on`：`person`、`agent`、`nobody`（交付了）或 `unknown`（没有 REVIEW.md，又没有命令在跑）；REVIEW.md 写了暂停（`paused: true`）也是 `person`。机器写的记录（检查记录、`.render.json`、`.deliver.json`、客户端的提交）里类型不对的字段当作没有。`next`：一句话，谁下一步做什么。
+- `next_step`：下一步，按项目停在哪一站算出来：`who`（`person`、`agent`、`nobody`、`unknown`）、`do`（一句话，还没填的 `{…}` 和 gate 骨架里的占位有几处都说出来；Director 写了 `x=own`、还没有记录的事排在最前面，记录是它那一站过了，或者 DECISIONS.md 里它那一行写了已定）、`commands`（能直接跑的命令，`<Scene>` 这类尖括号是要换的）、`read`（该读的：`<文件>#<节>` 由 `bin/vh know --show` 打印，没有 `#` 的整篇读）、`unfilled`（`BRIEF.md`、`STYLE.md`、`STORYBOARD.md` 各还有几处 `{…}`，不算代码块和行内代码里的，也不算模板的 `{none}` 和 `{fill: #e33}` 这种带值的花括号；交付以后 `who` 是 `nobody`，这里是空的，没有要填的了）。
+- `now`：这支片子现在怎么样，说给人听的（`tools/standing.py`，Studio 说的也是这些字；字都在它开头的 `WORDS` 表里，中英文挨着）。只说磁盘能证明的：最后记下的事和它在什么时候（命令的开始和结束、交出的意见、Studio 对话的事件、片子自己文件的改动）、现在有没有进程在跑、等着的进程和它等的 agent 活不活着、Studio 的一轮怎么结束的、一条命令是在哪个 agent 程序下跑的（那个 agent 还活着，就是有 agent 开着这支片子）。磁盘不知道 agent 是不是正在两条命令之间想事情，所以安静的片子只说"12 分钟前，渲染做完了。"，从不说没人在做；"停下了"要有正面的证据；"让 AI 接着做"是一个可以点的选项，不是"没人在做"的断言。字段：`code`、`who`（下一步该谁动，和 `waiting_on` 一致）、`you`（人跟它有什么事：`decide` 在等人定，`nudge` 要人说一声，`offer` 人可以点，`none`）、`tone`（点的颜色：`you` 琥珀、`busy` 紫、`quiet` 灰）、`say`（`{zh, en}` 一句短话，两秒读完）、`more`（`{zh, en}` 或 `null`：下面那一行）、`short`（`{zh, en}` 卡片上的几个字，不带路径，也不带不在词表里的命令名）、`act`（至多一件事：`{kind: "open", mod, sub, label}` 去 Studio 的哪个模块；`{kind: "settings", sub, label}` 去设置页的哪一节（片子等一家服务的 API Key 时：`code` 是 `needs_key`，`facts.keys` 是还没设的 key 名，`facts.service` 是哪一家，`facts.need` 是 key 拿来做什么：`voice`、`timing`、`music`、`image`；下面那一行按它和这台电脑有什么来说不用 key 的办法，没有就直说没有。从整份记录里找（`activity.key_stop`），不看最近几条：有一个 key 设上了、后来同类的活做成了（配音成了，配音和对时间的停都算过去）、或者后来有别的命令失败了，就不再这么说。只在终端的环境变量里设了 key、Studio 又是从别处打开的，Studio 看不到这个变量，会一直说在等，直到那条命令在那个终端里再跑一次）；`{kind: "tell", label, text, confirm, secondary}` 对 agent 说的那句话，`confirm` 是先问一次（最近 30 分钟里还有动静，或者有 agent 开着），`secondary` 是它不是主要该做的事、写成第二行的小字；`{kind: "none"}`）、`facts`（`paths`：这些话里点到的项目文件，Studio 里点得开；还有 `stop`、`listening`、`pending`、`cmd`、`film`、`subtitles`、`version`、`keys`、`service` 这些）。
+
+  `code` 按这个先后取第一个对上的：`paused`（REVIEW.md 写了暂停）；`revision_ready`（有一条复审等人看）；`waiting_you`（一站的页发出去了等人：`facts.listening` 在这个 Core 里总是 `false`（只有 v0.10.0 的审阅台会等着收提交），所以说的是"发出去以后，回到 Claude Code 那边说一句"我发了""（不知道是谁时写"做这支片子的 AI"）；声音那一站是"等你听"）；有意见还没人取、又不只是这一站刚交的那一份时（补交的，或别的轮的），排在等人的页之前先说它们：`notes_late`（"文案那一轮被取走以后，你又发了 3 条，还没有 AI 来取。"）或 `notes_left`，下面一行说谁会来取：一个活着的 `wait` 正等着现在这一轮，"正在等的 Claude Code 马上会取"；做这支片子的 agent 在 Studio 窗口外面，"回到它那边说一声“我交了”"；都没有，"现在没有 AI 在等。下次有 AI 接着做这支片子，会先拿到它们。"；同时有页在等人，再加一句"大纲也出来了，等你看"。这一站刚交的那一份还没人取时，不管别的在不在跑都先说它：一个活着的 `wait` 正等着现在这一轮（`.listening` 里记着它等的 `round`）是 `notes_sent`，不然 `notes_unheard`（有命令在跑时写"渲染还在跑，但你 21:30 交的这一份没人取"；做这支片子的 agent 在窗口外面时，说回到它那边说一声，不给另起一个的按钮）；`notes_taken`（意见交到 agent 手里了，而且这会儿真有东西在为这支片子做：`bin/vh` 命令在跑，或 Studio 的一个对话拿着锁；没东西在跑时不说"正在改"）；`running`（`bin/vh` 命令在跑，带进度；pid 被后来的进程占去的不算在跑）；`working`（Studio 的一个对话拿着锁，锁的 pid 也照这样核对）；`delivered`（最新的一份交付记录：哪支成片、旁边的字幕、`versions` 里正好是它的那一版）；`no_record`；然后是轮到 agent、现在没东西在跑的几种。先把所有动静排一遍（结束了的命令：做完了、结束时报了问题、被停下了、中断了；发出的审阅页；开始等你的意见；它取走了你的意见；Studio 对话的最后一件事；片子自己的文件里最新改的那个：先看片子的文件夹，再一层层往下（广度优先，四层），不看 `out/`、`media/`、`renders/` 和 Studio 自己写的 `REVIEW.md`；`assets/`、`audio/`、帧序列这种重的文件夹（按名字，或者一个文件夹里超过 300 项）只看文件夹自己的时间，不一个个看；看到 4000 项还没看完就停，这时说的是"看到的最近一次动静"，"之后没有别的动静"这种话不说），取最新的那一件：它是一条没有结束记录、进程也没了的命令，或者 Studio 的一轮被停下、出错、做到一半断了，而且没有 agent 开着，才是 `stopped`（"AI 停下了：渲染中断了。"，下面一行是什么时候、到第几帧、之后没有别的动静、下一站）；做这支片子的 agent 还开着：它不是 Studio 自己那一列起的（往上找它的父进程，没有 `tools/desk/desk.py`），是 `agent_outside`（"这支片子开在这个窗口外面的 Claude Code 里；在这里打的字，它收不到。"，下一行"要它接着做，回到它那边说一句。"，"在这里另起一个 AI 做这支片子"降成第二行，点之前先问一次，问的话就是"外面那个 Claude Code 还开着。两个一起做，可能改到同一处。"（`act.sure`、`act.sure_note`）；`facts.program` 是它的程序名）；是 Studio 自己那一列起的，是 `agent_open`（"现在没在做什么；上次做这支片子的 Claude Code 还开着。"，"让 AI 接着做"降成第二行、点之前先问一次）：只在这个 agent 程序最近一次做的就是这支片子，或者这支片子最新的动静在 6 小时以内时这么说；一个开了很久、做过许多支片子的程序（比如 Studio 那一列背后的那个）不让它做过的每支片子都显得"开着"，那些片子照常说它们自己的情况，再加一句"做过它的 agent 程序还开着，可能在忙别的片子。"；各站都过了还没交付是 `ship_missing`；下一步是装引擎是 `setup`；其余是 `idle`（"现在没有命令在跑。"，下面一行"12 分钟前，……"）。一条命令出错结束（`check` 没过、`gate` 拒绝）是它的结果，不是停下了：写成"3 分钟前，检查查出 2 处要改"，下一步还是 agent 的。
+
+  终端里 `bin/vh status` 在 `next:`、`run:`、`read:` 那几行后面打印 `now: <英文那一句>`，有 `more` 时下一行缩进两格，要人在 Studio 里做的再一行（"the person does this in Studio: …"）：不写要对 agent 说的话，也不印 `bin/vh studio` 这种命令，读它的常常是 agent 自己。`idle`、`setup`、`agent_open`、`no_record` 时不打印，`next:` 那一行已经说了，这一屏要短。原来的各行（`stops:` 在第二行、`next:`、`read:`）字和先后都不变：agent 每一站都读它们。
+- `plan`：这支片子的打算，一句（`{zh, en}`，比如"30 秒竖屏，有旁白，中间停两次给你看：立意和初版"）：BRIEF 的 Output 一行的时长（`exactly 30s`、`2 min 30 s`、`1:30`、`60–90s`，`tools/gatecheck.py` 的读法；还是模板的 `{…}` 不算）和画幅、Language 一行的 narration（这一格就是否定、或者以否定开头的（none (music only)、无旁白、不要）才是没有旁白，"TTS voice, no music""Charon，不要背景音乐"里的否定说的是别的，照样是有旁白；以 song / 歌开头是配一首歌；待定、TBD、? 这种说不清的不写；其余是说了一个声音，就是有旁白），和这支片子自己的停（`stops` 的 gates 和 checkpoints，不看档位：①③ 是"先看方向和初版"，①②③ 是"立意、分镜、初版都给你看"，带检查点时一个个列出来，比如"停在立意、锁时、初版"，什么都不停是"中间不停，做完给你看"）。只在 `--json` 和 Studio 里：终端那一屏的 `stops:` 已经说了在哪几处停。
+- `review`：`current`（这一轮的页名）、`page`、`desk`（总是 `null`：这个 Core 不起审阅台服务，字段留给旧客户端）、`unread`（人交了、还没有 agent 取走也还没答过的提交，哪一轮的都算，从旧到新：`round`、`file`、`late`（这一轮被取走以后补交的）、`items`、`decisions`；有就排在下一步的最前面，文字版另起一行 `unread:`）、`taken`（每份取走的提交：`t`、`program`、`by`）。
+- `holder`：开着这支片子的 agent 程序（`program`：claude、codex……），和它是不是在 Studio 窗口外面（`outside`）；没有就是 `null`。Studio 说"谁会来取你的意见"时叫它的名字。
+- `open`：`review_items`（客户端提交里标了要改、疑问，而 REVIEW.md 那一节还没写定了 / 改了的条目：`round`、`file`、`target`、`status`、`label`、`text`）、`facts_to_verify`（NOTES.md 待核实里没打勾的）。
+- `renders`：`out/`（不含 `out/versions/` 和 `out/proxy/`）、`renders/`、`media/` 往下三层的视频（不含 Manim 的 `partial_movie_files/`），新的在前，最多 10 个：`path`、`size`、`mtime`、`render`（`.render.json` 的帧数、帧率、像素、时间段）、`patches`、`delivery`（它是 `bin/vh deliver` 出的上传版时）、`check`（它最近的检查记录）、`version`（它是哪一版的当前文件，见下面"版本"）。`deliveries`：`bin/vh deliver` 的记录。
+- `versions`：版本记录（下面"版本"）的摘要，还没有记录时是 `null`：`record`、`keep`、`current`、`kept_bytes`、`list`（每版 `id`、`at`、`t`、`film`、`file`、`state`、`made_by`、`from`、`note`、`changed`、`frames`、`pixels`、`check`）；记录读不了时是 `{"error"}`。
+- `check`：最近一次 `bin/vh check` 的记录摘要：`record`、`video`、`at`、`verdict`、`exit`、`counts`、`fails`（前三条）、`stale`（视频不是检查时的那一支了：检查记录里的 `size` 或 `mtime_ns` 和视频现在的不同；没有这两个字段的老记录，看视频的修改时间是不是比记录晚，见"检查记录"）。
+- `activity`：`running`（正在跑的命令）、`listening`（在跑的 Studio 服务和它等提交的命令：是在等人，不是在干活）、`recent`（最近结束的五条），每条是下面活动记录里的一个 run。
+- `media`：客户端播放和拖动要的文件，都是相对项目的路径，只读、不算什么：`film`（当前片子：最新的当前版，否则 `bin/vh check` 取的那支；都没有是 `null`）、`version`、`from`（`versions` 或 `newest`）、`proxy`、`thumbs`（它的 `thumbs.json`）、`peaks`（它的记录），还没做的是 `null`；`stale`：其中不是这支片子做的（记录里的大小和修改时间对不上），比如 `["proxy"]`，对应的命令再跑一遍就是新的。
+- `assets`：素材台账的摘要（`tools/assets/uses.py` 的 `overview`，下面"素材台账"）：`ledger`（有台账时是 `assets/ledger.json`，否则 `null`）、`records`（没删的记录条数）、`removed`、`uncleared`（许可有风险的：NC、ND、BY-SA、未知）、`not_taken`（其中这一档许可策略不收的）、`aigc`、`unregistered`（成片的页面载了、台账没有的素材个数；还没有一支成片记下载了哪些文件时是 `null`）、`films_known`（记下了的成片数）、`policy`、`policy_from`、`budget`（和 `bin/vh assets list --json` 的 `budget` 同一个形状，见下面"素材台账"）、`error`（台账或 Budget 一行读不了时）。不算哈希，很快。
+- `cast`：项目 `cast/` 里的定稿参考（`tools/cast.py` 的 `overview`，`bin/vh cast`），没有这个文件夹时是 `null`：`entries`（条数）、`by_kind`（`character`、`costume`、`prop`、`set` 各几条）、`final`（定稿的条数）、`failures`（`bin/vh cast check` 会报的失败数，例如参考图在记录之后改过）；读不了时是 `{"error"}`。只读文件，算参考图的哈希。
+- `research`：项目 `research/` 里的调研（`tools/scout/scout.py` 的 `overview`），没有这个文件夹时是 `null`：`scout`（`bin/vh scout` 的记录：`file`、`records` 行数、`latest` 看过的视频和帖子数、`films` 其中当作自己的片子记的、`last` 最后一条的 `fetched_at`）、`hot`（`days` 有热榜快照的天数、`first`、`last`）、`refs`（`bin/vh ref` 的参考：`file`、`records`、`error`）、`web`（`bin/vh web` 存下的网页：`file`、`records`、`error`、`last` 最后一条的 `retrieved`）；读不了时是 `{"error"}`。只读文件，不联网。
+
+### 活动记录：`bin/vh activity <项目> [--json] [--follow] [--limit N]`
+
+每条作用在项目上的 `bin/vh` 命令往 `<项目>/.ovh/activity.jsonl` 追加 JSON 行；只读的 `status`、`activity`、`artifacts`、`projects`、`doctor`、`timeline --resolved`、`history list`、`history diff` 不记，找不到项目的命令也不记。项目从参数里找：第一个是文件夹或文件（含 `--out=f`、`voice=f` 这种）的参数，往上最近的带 BRIEF.md 的文件夹；`review`、`gate` 这些也认 projects/ 下的项目名。每行都有 `v`（1）、`event`、`t`（epoch 秒），属于某条命令的还有 `run`：
+
+| event | 字段 | 谁写 |
+|---|---|---|
+| `start` | `cmd`、`args`（照打的写，但不写秘密：名字（`=` 前那段）里带 key、token、secret、pass、auth、cred、cookie、header、bearer 的选项和 `名字=值` 的值，大写的 `NAME=值`、单字母选项后面的值，URL 里的 `用户:密码@`、查询参数的值和 `#` 后面，Bearer token，名字像秘密的 header，像 key 的参数，都写成 `…`；最多 24 个）、`cwd`、`pid`、`project`（这条命令所在文件夹的真实路径，复制出来的一份不算它；路径太长时没有）、`parent`（由另一条 `bin/vh` 起的）、`agent`（不是由另一条 `bin/vh` 起的那一条：往上最近的一个 agent 程序（claude、codex、dsh、opencode、gemini……，或者跑着其中一个的 node、bun），`{pid, start}`，`start` 是它开始的时刻（epoch 秒，`ps` 的 `etime` 算的）；名字整个对上才算；没找到、没有 `ps`、或者 `OVH_ACTIVITY_AGENT=0`（检查用：它们自己的命令不该算到跑检查的那个 agent 头上）时没有。同时把这个 agent 最近做的是哪支片子写进 `$XDG_CACHE_HOME/ovh/agent-work/<pid>.json`（一个程序一个小文件，整个替换）。Studio 靠这两样知道做这支片子的 agent 还开不开着） | `bin/vh` |
+| `progress` | `done`、`total`、`unit`（`render`：frames，开头、每 15 s、结尾各一行；`patch`、`proxy`：frames；`tts`：lines；`thumbs`：pictures；`deliver`：percent，另有 `pass`、`passes`：这一行是第几遍；这些最多 5 到 10 s 一行，第一行和到头的一行总写） | 工具 |
+| `note` | `summary`（一行）、`outputs`（写了哪些文件，项目里的写相对路径）；为什么失败的那一条：`level`（`error`）、`code`（`tools/jsonerr.py` 的错误码）、`summary` 是那句话；`kept`（工具被停下时，留了什么可以接着做：`render` 的 chunk、`tts` 的句子）；`gone`（`true`：`bin/vh cancel` 发现这个 pid 已经是别的进程，这条命令读出来是 `gone`） | 工具：render、patch、review、gate、mix、qa、tts、check、`versions compare`、Studio 等提交的命令、`versions use`；为什么失败：`tools/jsonerr.py` 和 `bin/vh` 的 `vh_fail`，render、patch 自己 |
+| `end` | `exit`（退出码；Ctrl-C 是 130，写完 `bin/vh` 再用 SIGINT 结束自己，调用它的 shell 才知道是 Ctrl-C；自己处理信号 n 的工具（Studio 的服务和它等提交的命令）停下时是 128 + n；被 TERM、HUP 直接杀掉的命令当场结束，没有这一行，读出来是 `gone`）、`duration`（秒；没有 `EPOCHREALTIME` 的 bash，比如 macOS 自带的 3.2，只到整秒）、`cancelled`（`bin/vh cancel` 停的：`true`，`exit` 是 130 或 143） | `bin/vh` 的 EXIT trap；`bin/vh` exec 进去的工具（render、patch、frames 这些页面工具，gate；Studio 的服务）自己写 |
+| `feedback` | `round`、`file`、`items`（按状态计数）、`decisions` | 客户端存下一份提交时；不属于哪条命令 |
+
+`bin/vh` 把这条命令交给它起的进程：环境变量 `OVH_ACTIVITY_LOG`、`_RUN`、`_PID`、`_T0`、`_CMD`。不写进去的：环境变量、key、文件内容。每行一次 O_APPEND 的 write，几条命令同时写也不会把行写乱：`bin/vh` 写的不超过 1 KiB（bash 的 printf 会把更长的一行拆成 1024 字节一段段写），Python、Node 写的不超过 4 KiB；写不进去（磁盘满、项目只读）就丢掉这一行，命令照常跑完、不多说一句。
+
+`--json` 是 `{"version", "project", "log", "runs", "events"}`。`runs` 里每条命令一项：`run`、`cmd`、`args`、`cwd`、`pid`、`parent`、`start`、`end`、`exit`、`duration`、`summary`、`outputs`、`progress`、`state`、`error`（为什么失败，工具说得出时是 `{"code", "message"}`，否则 `null`）、`cancelled`（`bin/vh cancel` 停的）、`kept`（留了什么可以接着做，否则 `null`）。`state` 是 `running`（没有结束行，进程还在，开始不到 7 天）、`ok`（退出码 0）、`failed`、`gone`（没有结束行，进程也没了：被杀掉，或者机器重启过）。`events` 是不属于命令的行（`feedback`）。`--follow` 先打印最近的，再一行一行跟着打印新的；加 `--json` 是一行一个 JSON。读的时候，读不了的行跳过，类型不对的字段丢掉（`outputs` 不是列表、`summary` 不是字符串……），一行坏了不会让 `activity`、`status` 或客户端停下来。只读日志最后 4 MB。
+
+### 复审记录：`out/review/revisions/<id>.json`
+
+人在客户端里拿一条意见和两版成片对照复审时，客户端写这份记录（`made_by: "app"`，schema 是 `tools/schemas/review-revision.schema.json`），两版成片的完整副本放在 `out/review/revisions/media/`，按内容摘要复用，以后重渲染同名文件，已经发去复审的一对仍能播放。复审通过或要求再改，和其他提交一样进 `out/review/feedback/` 和 `REVIEW.md`。`bin/vh status --json` 的 `review.revisions` 带上每条的答复和文件状态；`bin/vh clean` 保留记录和副本。
+
+### 版本：`bin/vh versions <项目> [--json]`
+
+项目里的视频每经 `bin/vh render`、`bin/vh patch` 出一次，就是这支片子的一版（`tools/versions.py`），记在 `<项目>/out/versions/versions.json`。项目外的视频不记；`OVH_VERSIONS=off` 也不记，这时 render 照旧直接盖掉原来的文件。
+
+- **旧的片子怎么留**：render 或 `patch --in-place` 要盖掉的那支片子，先整个挪进 `out/versions/<id>/`（连同 `.render.json` 和它的检查记录；只是改名，不复制，不花时间）。路径上原有的文件不是这两条命令出的（`mux` 出的、手放的、有记录之前渲的），先记成一版 `found` 再留。`out/versions/` 里的东西从不被覆盖（编号也跳过那里已有的文件夹），记录跟着字节走：片子一挪就记它的新位置。路径上是一个链接时，换掉的是链接本身，它指向的文件不动（和有版本之前一样，`OVH_VERSIONS=off` 也是）。输出落在 `out/versions/` 里的 render 和 patch 在画之前就拒绝（退出码 2）。`patch --in-place` 只在路径上还是它切开的那支片子时（大小和修改时间）才放进去；中途被换过就不动它，新片放在旁边，退出码 1。新片放不进去时放在旁边一个没人用的名字（`<stem>.new.mp4`、`.new-2.mp4`……）。
+- **默认按磁盘留**：挪走之后磁盘还剩它两倍大小、并且至少 5 GB，才留在项目里；每支片子最多留 `OVH_KEEP_VERSIONS`（默认 3）个旧版，多出来的最旧那个、或者磁盘留不下的，移到废纸篓（`<项目名> v2` 这样一个文件夹），在命令的输出、活动记录和这份记录里都写明；从不直接删。`bin/vh clean` 按它的规矩修剪旧版（先列出，`--yes` 才移到废纸篓，`--keep-versions N` 每支片子留最新的 N 个）。
+- **`versions.json`**（`"version": 1`）：`next`（下一个编号）、`versions`、`events`（`use` 的记录：`t`、`at`、`event`、`id`、`film`、`displaced`）。每版：`id`（`v1`、`v2`……不复用）、`n`、`t`、`at`、`film`（出片时的路径，`use` 放回这里）、`file`（现在字节在哪：当前就是 `film`，留着的在 `out/versions/<id>/`，进了废纸篓是 `null`）、`sidecar`、`made_by`（`render`、`patch`、`found`）、`from`（render：它替掉的那一版；patch：它从哪一版改来）、`note`（`--note`）、`changed`、`size`、`mtime`、`frames`、`fps`、`pixels`、`span`、`edit`（剪辑表的片子：`path`、`sha256`、`resolved`，它从哪份剪辑表渲来）、`check`（留下时一起存的检查记录）、`problems`（render 报了问题的帧数，有才写）、`gone`（`at`、`why`：为什么不在了）。
+- **`changed`**：render 是 `{"whole": true}`（剪辑表的片子另有 `entries`：画了哪些段）；patch 是 `{"whole": false, "frames": [[a, b]…], "seconds": [[s, e]…], "drawn": [[A, B]…], "shots": [...], "asked": {"shots", "chapters"}}`：点名的帧（含两端）、对应的秒、为了对上关键帧实际重画的帧、这些帧跨过的镜头（项目有 `shots.json` 用它，否则用页面的 `window.film.shots`），`asked` 是 `--shot`、`--chapter` 原样点的名；剪辑表的片子另有 `entries`：重画的窗口碰到的段。
+- **`--json`** 输出 `{"version": 1, "project", "record", "keep", "current": {片子路径: id}, "kept_bytes", "versions", "events"}`；每版另算 `state`：`current`（它的路径上就是这些字节）、`kept`（在 `out/versions/` 里）、`trashed`、`gone`（不在记录说的地方了）、`changed`（它的路径上现在是别的字节：在 render 和 patch 之外被换掉了），按文件大小和修改时间判断；`check` 是它的检查记录摘要（当前版取 `out/check/` 里属于它的那份：记录里的 `size` 和 `mtime_ns` 和它现在的一样，没有这两个字段的老记录看是不是比它新；留着的版本，记录若带着这两个字段而和它们不一样就不给）：`verdict`、`at`、`counts`、`record`。读不了的记录：退出码 2；render 和 patch 遇到它会把它改名成 `versions.json.bad-<时间>` 留着，另起一份，不因此失败。
+
+`bin/vh versions compare <项目> <vA> <vB> --t <秒> [--wipe [0.5]] [--out f.png] [--json]`：两版在 `--t` 秒显示的那一帧（第 floor(t·fps) 帧），并排（vA 在左）或擦除对比（线左 vA、线右 vB，默认在一半处），每边最宽 1920 px；默认写到 `out/check/versions/<vA>-<vB>-t<秒>.png`。PSNR（dB，RGB；尺寸不同时把 vB 缩到 vA 的大小）是从两支编码后的片子解出来的帧算的，两边都带着 x264 的损失，所以它说的是两支片子在那一刻差多远，不是两版页面画得差多远。`--json`：`{"version", "project", "t", "a": {"id", "file", "frame", "fps"}, "b", "psnr"（数，或 `"inf"`）, "layout", "wipe", "image", "from": "the encoded films"}`。
+
+`bin/vh versions use <项目> <vN>`：让 vN 重新成为它路径上的当前片子。路径上现在的那支先挪进 `out/versions/` 留着（这里从不进废纸篓，也不按数量修剪），它在 `out/check/` 的检查记录跟着挪走；vN 的文件、`.render.json` 和它自己的检查记录放回原处。所以换完以后，这个路径的检查记录要么是 vN 自己的，要么没有，不会把别的片子的结论算在 vN 头上。render 或原地 patch 正在写这支片子时（它们的锁）拒绝。什么都不删。退出码：0；1 这一版不在项目里（进了废纸篓或不见了）、ffmpeg 失败；2 用法错、没有这个项目、记录读不了。`compare` 和 `use` 记进活动记录，列表不记。
+
+### 拖动用的代理和缩略图：`bin/vh proxy`、`bin/vh thumbs`
+
+都只用 ffmpeg（`tools/proxy.py`），参数给一支片子或一个项目；项目指它的片子：最新的当前版（`bin/vh versions`），否则 `out/` 里最新的、旁边有 `.render.json` 的视频，否则 `out/` 里最新的视频（不看 `out/check`、`out/review`、`out/proxy`、`out/versions`）。输出在 `<项目>/out/proxy/`（项目外的片子：它旁边的 `proxy/`），文件名照检查记录的起法（`out/review/sketch.mp4` 是 `review-sketch`）。`bin/vh clean` 把 `out/proxy/` 当作工具能重做的东西。退出码：0 做好了或本来就是新的；1 ffmpeg 或页面失败；2 用法错、`proxy` 没有片子、`thumbs` 既没片子也没页面。
+
+`bin/vh proxy <片子|项目> [--size 360] [--gop N] [--crf 28] [--full] [--out 目录] [--json]`：`<名字>.mp4`，短边 `--size` 像素（不放大），H.264，每 `--gop` 帧一个关键帧（默认五分之一秒，30 fps 是 6），没有 B 帧，按快速解码调过，带片子的声音（AAC）：任意一处拖过去，最多解 `--gop` 帧。旁边的 `<名字>.mp4.json`（`"version": 1`）：`source`、`source_ident`（片子的 `size`、`mtime`）、`source_version`、`proxy`、`settings`（`size`、`gop`、`crf`）、`fps`、`frames`、`duration`、`audio`、`made`（`full`、`refreshed`）、`windows`（refreshed 时重编的帧段）、`t`、`at`、`seconds`。再跑一次：片子没变就什么都不做（`up to date`）；片子在那之后只经过原地 patch（版本记录里从代理那一版到现在每一步都是这支片子的 `patch --in-place`），就只把重画的帧所在的代理关键帧段从新片子重编、接进去，其余照拷，声音照旧；别的情况（重新 render、换了参数、`--full`）整支重做。接进去的几段和整支重做的同一段可能差一点点（x264 的码率控制会看段外的帧），在测试片上最差的一帧约 65 dB。`--json` 打印这份记录，另加 `state`。
+
+`bin/vh thumbs <片子|项目> [--every 2] [--width 160] [--shot-width 320] [--full] [--out 目录] [--json]`：`<名字>.thumbs/` 里每 `--every` 秒一格（`--width` 宽），每 10×10 格拼一张 `sheet-01.jpg`……；每个镜头一张 `shots/<id>.jpg`（`--shot-width` 宽），取它的 `at`，没有就取镜头 60% 处，和 `bin/vh storyboard` 一样；`thumbs.json` 是对照表。镜头表：项目的 `shots.json`；没有的话，给的是片子就用它 `.render.json` 里记的（渲的时候页面的 `window.film.shots`；对片子不开浏览器，sidecar 里没有镜头就不出镜头图），还没有片子就读页面的。帧从同一支片子做的代理里取（快），没有就从片子取，没有片子就画页面（`bin/vh frames`，要 Chrome）。片子只经过原地 patch 时，只重取落在重画帧里的格子和镜头。`thumbs.json`（`"version": 1`）：`source`、`from`（`proxy`、`film`、`page`）、`source_ident`、`source_version`、`fps`、`duration`、`frames`、`settings`、`tile`（`[宽, 高]`）、`shot`（镜头图的 `[宽, 高]`）、`sheets`（每张 `file`、`tiles`、`size`）、`tiles`（每格 `i`、`t`、`frame`、`sheet`、`x`、`y`：在那张拼图里的左上角）、`shots`（每镜 `id`、`t`、`frame`、`start`、`end`、`file`）、`shots_from`、`made`（`full`、`refreshed`）、`taken`（这次取了几格、几个镜头）、`t`、`at`、`seconds`。时间都是片子的秒（从 `--range` 渲的片子，镜头时间已经减去它的起点）。
+
+### 检查记录：`bin/vh check <视频> --json`
+
+`bin/vh check` 每跑一次，都把结果存成视频所在项目的 `out/check/<名字>.check.json`（名字是文件名去掉扩展名，前面加上 `out/` 之后的文件夹：`out/review/sketch.mp4` 是 `review-sketch`；项目外的视频不存），`bin/vh clean` 留着它。`--json` 把同一份打到标准输出，给人看的那些行改去标准错误；检查本身、退出码和不加 `--json` 时一样（`tools/checkrec.py`）。
+
+顶层：`version`、`tool`、`video`（项目里的写相对路径）、`project`、`record`、`t`、`at`、`size` 和 `mtime_ns`（检查开始时视频文件的字节数和修改时间，纳秒，都是整数，取自 `os.stat`，不算哈希；读不了视频时是 `null`）、`args`（`allow`、`against`）、`exit`、`verdict`（`pass` / `fail`，和退出码一致）、`counts`（`fail`、`warn`、`info` 各几条）、`probe`（时长、大小、各条流）、`motion`（动着的帧对占比、静止占比、硬切数）、`findings`、`skipped`（没跑成的检查和原因）。读不了视频时只有 `error`。建不了临时文件夹（`mktemp -d` 失败，比如 `TMPDIR` 指向不存在的地方）时，检查照跑，输出和退出码不变，多一行提示，不存记录；`--json` 只打 `verdict`、`exit` 和 `error`。
+
+`size` 和 `mtime_ns` 是用来认片子的：`bin/vh status`（`check.stale`、各个 render 的 `check.stale`、交付那一站）和 `bin/vh versions`（每一版的 `check`）拿它们和视频现在的大小、`mtime_ns` 比，有一个不同，这份记录就不是这支片子的了（`stale` 为真，或这一版没有 `check`）。只看记录的时间认不出被换回来的旧片子：`cp -p`、`rsync -a`、`bin/vh versions use` 会把旧的修改时间一起放回去，视频看上去比记录还早；检查跑到一半被换上的片子也一样（记录存的是检查开始时的那一支）。没有这两个字段的老记录照旧：视频的修改时间比记录晚就算改过（`versions` 留 1 s 的宽限）。`mtime_ns` 超过 2^53，JavaScript 的 `JSON.parse` 读成数会丢低位：客户端要自己比就用 BigInt，一般直接看 `stale`。
+
+每条 finding：`kind`、`severity`（`fail` 让退出码是 1，`warn` 要看一眼，`info` 只是说一声）、`message`、`t` 和 `t1`（秒，有时间或时间段的才有）、`frame` 和 `frames`（`[第一帧, 最后一帧]`）、`evidence`（判断依据：量到的数、BRIEF 那一行、画面的 key、确认它的那一条……）、`confirmed`（confirmed.json 盖住了是 true，能确认但没确认是 false，这一类从来不在那里确认就是 null）。没确认的孤立帧还带 `confirm`：填上 why 和 evidence 就能贴进 confirmed.json 的那一条。`kind` 用 confirmed.json 的名字：`check.spec`、`check.gate`、`check.black`、`check.freeze`、`check.silence`、`check.iso`（孤立帧；`declared: true` 是这次 `--allow` 声明的，`lapsed: true` 是确认失效了）、`check.periodic`、`check.static`、`check.cut`（从暗到亮的硬切）、`check.blind`（动得太多、扫描判断不了的一段）、`check.subtitles`、`check.captions`（字幕比它依据的时间轴旧：`audio/captions.args.json` 记的 sha256 和时间轴现在的不同）、`check.colour`、`check.packaging`、`check.scale`、`check.confirmed`（confirmed.json 里没用上、失效或没收下的条目）。
+
+### 素材台账：`bin/vh assets <项目> [--json]`
+
+一个项目用到的素材，一个文件（或一个文件夹，比如从片段烘出来的一组帧）一条记录，记在 `<项目>/assets/ledger.json`（`tools/assets/`，只用标准库）。记录的格式是 `tools/assets/asset.schema.json` 的 v1；仓库外的声音库、跨片的外观账本以后也是这种记录，只是放在别处（库是 `ledger.jsonl`，一行一条）。
+
+- **一条记录**（`"v": 1`）：`id`（不复用）、`kind`（`image`、`video`、`audio`、`font`、`model`、`data`、`other`）、`path`（相对项目；文件夹以 `/` 结尾）、`sha256`（文件夹是它的清单的 sha256：每个文件一行"相对路径\tsha256\n"，按路径排）、`bytes`、`license`（`class`、`name`、`url`、`by`：分类器认的还是登记时给的）、`source`（`origin`：`download`、`generated`、`self`、`user`、`library`、`purchased`；`url`、`file_url`、`provider`、`provider_id`、`title`、`author`、`retrieved`、`range`）、`attribution`、`aigc`、`model`、`prompt`、`prompt_file`、`seed`、`cost`（`amount`、`currency`）、`added_at`、`updated_at`、`used_by`、`tags`、`derived_from`、`note`、`removed`（`at`、`why`）。没命名的字段原样留着（厂商条款、请求号、输入素材）。
+- **`license.class`** 十三类（`tools/assets/licenses.py`）：`pd`、`cc0`、`cc-by`、`cc-by-sa`、`cc-by-nc`、`cc-by-nc-sa`、`cc-by-nd`、`cc-by-nc-nd`、`free`、`managed`、`own`、`generated`、`unknown`。认不出的一律 `unknown`。风险标签 `nc`、`nd`、`sa`、`unknown`；`Assets: strict` 收 `pd`、`cc0`、`cc-by`、`free`、`managed`、`own`、`generated`。
+- **`ledger.json`**：`{"v": 1, "note", "assets", "events"}`；`events` 每条 `t`、`at`、`event`（`add`、`update`、`remove`）、`id`、`sha256`、`by`、`why`。记录从不删：`remove` 只是标上 `removed`。整份在 `assets/.ledger.lock` 的 flock 下先写临时文件再 `os.replace`，和 `versions.json` 一样。项目里以前每个生成片段一份的 `assets/genclips/<id>/ledger.json`（没有 `v`）照读成记录，台账里有同 id 或同路径的就以台账为准（`references/genvideo-ledger.md` 有字段对照）。
+- **`assets/spend.jsonl`**：花钱的记录，一行一条，在 `assets/.spend.lock` 的 flock 下追加写（一次 O_APPEND）：`v`、`kind`、`t`、`at`、`amount`、`currency`、`what`、`tool`、`asset`、`estimate`、`run`。`kind` 三种：`payment`（花掉的钱，没有 `kind` 的老行也算）、`hold`（调用前预占的估价，另有 `id`，结算前算作已花）、`settle`（那次调用实际花了多少，另有 `hold`；没计费是 0）。预算读 BRIEF 的 `Budget:`，没有就读 LOCAL.md 的"默认预算"；按货币分别累计，不换算（`tools/assets/budget.py`）。
+- **`list --json`**：`{"version": 1, "tool", "project", "ledger", "policy": {"assets", "from"}, "budget", "counts": {"assets", "removed", "uncleared", "aigc", "missing"}, "assets", "said"}`。`assets` 每项：`record`（原样），加上现在看到的 `from`（哪份台账）、`exists`、`class`、`risks`、`accepted`（这一档许可策略收不收）、`attribution`（`required`、`agreement`、`courtesy` 或 `null`）、`removed`、`problems`（对 schema 不合的地方）。`budget`：`limit`（上限，按货币）、`unlimited`（`不限`）、`from`、`raw`、`error`、`spent`、`held`（预占还没结算的）、`left`（都按货币）、`over`（超了的货币）；`bin/vh status --json` 的 `assets.budget` 是同一个形状。不算哈希，很快。
+- **`check --json`**：`{"version": 1, "tool", "project", "ledger", "policy", "exit", "verdict", "counts": {"fail", "warn", "info"}, "records", "findings", "said", "uses"}`；每条 finding：`kind`、`severity`、`id`、`path`、`message`。台账自己的：`record`（对 schema 不合）、`missing`、`sha256`（另有 `sha256_now`）、`prompt_file`、`license`（另有 `class`、`risks`）、`credit`（要署名却没记作者）、`derived`（`derived_from` 指向不存在的记录，或者从别的素材做出来却登记了更宽的许可）。和成片两头比的（`tools/assets/uses.py`）：`unregistered`（页面载了、台账没有的素材，失败）、`stale`（成片载的这个文件和台账的字节不一样）、`unused`（没有成片载、没有混音用、也没写 `used_by` 的记录；至少有一支成片记下了文件时才报）、`mix`（混音用了、台账没有的声音文件，`info`，另有 `paths`）。`uses`：`films`（每支 `film`、`sidecar`、`page`、`files` 个数）、`older`、`unknown`（记下文件之前渲的成片）、`mixes`。要读每个文件算哈希，大项目要几秒。
+- **成片用了什么**：`bin/vh render` 把浏览器加载过的、页面文件夹里的每个文件和它的 sha256 写进 `<成片>.render.json` 的 `files`（从页面所在的文件夹算的相对路径；宿主自己的脚本只记在续渲用的 `plan.json` 里）；`bin/vh patch` 把新画的帧载的文件并进去，成片原来没有这张表就不写（几帧的表不是整支片子的）。一个页面出过几支成片时只比最新的一支（按 `versions.json` 里当前那一版的时间，没有就按文件时间，整支的排在只渲一段的前面），`check --film <片子>` 只比那一支，`--all-films` 全比；`uses` 另有 `older`（没比的旧片子）。混音用的文件来自 `<混音>.mix.json` 的 `inputs`。不改页面合约（`engines/CONTRACT.md`）。
+- **`credits --json`**：`{"version": 1, "tool", "project", "film", "lang", "left_out", "required", "courtesy", "aigc": {"count", "kinds", "models", "public", "declare", "notice"}, "missing", "text"}`；`required`、`courtesy` 每项 `id`、`ids`（合进这一行的所有记录）、`line`、`merged`（被合掉的不同写法）。`text` 是可以直接贴的文字，AI 那一段只有 `public`；`declare` 是给发布人的话，`notice` 是两句连起来（原有字段）。`--film` 给了时，`left_out` 是没列进去的记录。
+
+## 把片子交给客户端：`bin/vh studio`
+
+`bin/vh studio [<项目>]` 找到这台机器上装着的 Studio，把片子的完整路径交给它，片子留在原处（`tools/studio_link.py`）。按这个顺序找：`$OVH_STUDIO`（自己的 Studio 目录，开发私库时用：有 `bin/vh` 就算，这个仓库自己不算），OVH Studio 图标打开的那个目录，体验版目录（`$OVH_STUDIO_PREVIEW_DIR`，否则 `~/OpenVideoHarness-Studio-Preview`）。后两个要像 v0.10.0 那样带着 `tools/desk/studio.py` 才算。交过去时 `$OVH_PROJECTS` 设成这个仓库放片子的地方，Studio 新建的片子也落在这里。
+
+体验版的 `projects/` 文件夹会变成一个指向这里片子目录的链接（`--install` 时，和每次从这里打开体验版时），所以体验版的 Studio 列出的就是这里的片子，以后新做的片子不用再做什么就出现在那边。体验版里已经有自己的片子时，`projects/` 不动，`--where` 和 `bin/vh doctor` 说是哪几支、该挪到哪。`bin/vh studio --where --json` 说找到的是哪一个、图标指向哪里；`bin/vh studio --install` 装 v0.10.0 体验版，图标原来开着另一个带 Studio 的目录时不去动它。v0.10.0 的小启动器图标在这个仓库里跑 `bin/vh studio --icon open|alive|quit`，也照样交给找到的 Studio。
+
+## 现在还没有的
+
+这些是故意没做的，不要指望它们：
+
+- **写入的命令**：改一句旁白、改 BRIEF 的一行，都还是直接改文件；改之前 `bin/vh history save`，出了错能退。
+- **项目锁**：两个进程同时写同一个项目没有东西拦着。各命令自己的写是原子的、记录有各自的锁，但没有项目一级的。
+
+## 过渡期
+
+现在的两个 Studio，v0.10.0 体验版和私库，都 import 它们自己那份 `tools/`，不 import 这里的，所以这里改 Python 模块碰不到它们。两边真正共享的是**片子的文件夹**：体验版的 Studio 用它自己的 v0.10.0 `bin/vh` 读写片子，agent 用这里的 `bin/vh` 读写同一支片子。所以这一篇写下的文件格式，就是两边的接口；改一类文件的写法之前，先想 v0.10.0 读到它会怎样（读的一方放过不认识的字段，这一条两边都守）。
+
+私库以后瘦身成只放 App、要直接用这里的 Python 模块时，先在这里写下一份白名单；白名单上的函数改名字、改参数，当成接口变更，在 `changes/` 里写一条。
+
+反过来也有一处：`tools/standing.py` 的 `in_studio` 判断一个 agent 是不是 Studio 自己那一列起的，靠的是它的父进程里有没有 `tools/desk/desk.py`（v0.10.0 体验版的布局）。新版 Studio 换了目录时，改成 Studio 给它起的 agent 设一个环境变量，这里认那个变量。

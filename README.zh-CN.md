@@ -126,12 +126,12 @@ curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install
 
 用哪个模型、想多深，都在“在这里聊”那一栏里选，Studio 记得你上次的选择。Codex 那一栏点 **选模型和思考深度**，它先开一个空对话，读出你的账号能用的模型，选好再发送需求。
 
-界面有中文和英文，三套深色主题：暗场、棱镜、舰桥。[打开 Studio](#打开-studio) · [Studio 文件约定](https://github.com/ZLHad/OpenVideoHarness/blob/v0.10.0/tools/desk/README.md)
+界面有中文和英文，三套深色主题：暗场、棱镜、舰桥。[打开 Studio](#打开-studio) · [工程文件规范](docs/project-format.md)
 
 <table>
 <tr>
 <td width="56%" valign="top"><img src="docs/assets/studio/revision.zh.webp" width="100%" alt="Studio 在同一时间点对比两版成片，左边的原版已经出现公式"></td>
-<td valign="top"><b>同一段改完了，接着复审。</b><br>agent 把两版成片关联到你的意见后，从<b>成片 → 复审</b>打开。两版同步播放，可切换试听音轨。可以通过，也可以针对改后版本再提意见。终端用 <code>bin/vh desk revision</code> 提交这组对照。</td>
+<td valign="top"><b>同一段改完了，接着复审。</b><br>agent 把两版成片关联到你的意见后，从<b>成片 → 复审</b>打开。两版同步播放，可切换试听音轨。可以通过，也可以针对改后版本再提意见。</td>
 </tr>
 </table>
 
@@ -143,7 +143,7 @@ curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install
 curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install.sh | bash -s -- --studio
 ```
 
-如需打开已有影片，从体验版目录运行 `bin/vh studio <影片目录>`。
+装好以后，在 Skills 目录或体验版目录运行 `bin/vh studio <影片目录>`，都会在 Studio 里打开那支影片。
 
 ## 能做出什么
 
@@ -275,7 +275,7 @@ curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install
 
 ## 工具一览
 
-工具跟着做片子的顺序走：想、找料、做、查和交付。下表每个名字都是一条 `bin/vh` 命令；`bin/vh commands` 按流程阶段列出全部 72 条命令，每条命令加 `-h` 看用法。
+工具跟着做片子的顺序走：想、找料、做、查和交付。下表每个名字都是一条 `bin/vh` 命令；`bin/vh commands` 按流程阶段列出全部 74 条命令，每条命令加 `-h` 看用法。
 
 | | 命令 | 做什么 |
 |---|---|---|
@@ -296,7 +296,7 @@ curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install
 | | `edit` | 把片子写成剪辑表：页面、图片、实拍素材、别的片子和声音排成一列 |
 | | `words` | 查旁白稿和字幕稿里模型顺手的句式（"不是 A 而是 B"、三连排比、下结论的冒号这些）：在哪、多密，由你决定改不改；它不改稿 |
 | | `tts` · `music` · `captions` · `mix` | 配音、用代码写的配乐、字幕、混音（见[声音](#声音)） |
-| **查和交付** | `gate` | 生成本地审阅页，在关卡等你拍板 |
+| **查和交付** | `studio` · `gate` | 装了 Studio 体验版时在里面打开片子；生成本地审阅页，在关卡等你拍板 |
 | | `frames` · `sheet` · `determinism` | 无损取帧、联系表，以及查每一帧是不是真的只由 t 决定 |
 | | `check` | 对着 Brief 查成片：黑场、定格、静音、闪烁、字幕、色彩标记、响度 |
 | | `render` | 分块并行渲 MP4，中断了能续渲，每次渲染都留一个版本 |
@@ -476,7 +476,7 @@ codex plugin add open-video-harness@open-video-harness
 | 引擎、页面合约、剪辑表 | [engines/](engines/README.md)、[CONTRACT.md](engines/CONTRACT.md)、[EDIT.md](engines/EDIT.md) |
 | 社区作品的 15 个案例拆解，以及本仓库自己做的片子和全部过程记录 | [cases/](cases/README.md)、[showcase/](showcase/) |
 | 我们量过什么、因此改了什么 | [docs/research/](docs/research/README.md) |
-| Studio：怎么打开、每个模块读什么写什么 | [tools/desk/README.md](https://github.com/ZLHad/OpenVideoHarness/blob/v0.10.0/tools/desk/README.md) |
+| 工程文件规范：一支片子的文件夹里有什么，Studio 等客户端读什么、写什么 | [docs/project-format.md](docs/project-format.md) |
 | 命令行 | `bin/vh commands`、`bin/vh help`，每条命令加 `-h` |
 | 新手教程、排错、常见问题 | [Wiki](https://github.com/ZLHad/OpenVideoHarness/wiki) |
 

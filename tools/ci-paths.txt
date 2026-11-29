@@ -33,7 +33,7 @@ ACKNOWLEDGMENTS.md
 CONTRIBUTING.md             plumbing_checks review_checks hdri_checks
 CODE_OF_CONDUCT.md
 SECURITY.md
-CITATION.cff                plumbing_checks review_checks
+CITATION.cff                plumbing_checks review_checks studio_checks
 LICENSE                     hf_checks
 showcase/**                 smoke_checks timeline_checks decision_checks review_checks web_checks model3d_checks
 cases/**                    gate_checks review_checks status_checks contract_checks cancel_checks history_checks know_checks artifacts_checks
@@ -50,5 +50,5 @@ tools/hf.py                 hf_checks
 tools/know.py               gate_checks review_checks status_checks contract_checks cancel_checks history_checks know_checks artifacts_checks
 tools/readpath.py           gate_checks review_checks status_checks contract_checks cancel_checks history_checks know_checks artifacts_checks
 tools/artifacts.py          gate_checks review_checks status_checks contract_checks cancel_checks history_checks artifacts_checks
-tools/artifacts.json        gate_checks review_checks status_checks contract_checks cancel_checks history_checks artifacts_checks
+tools/artifacts.json        gate_checks review_checks status_checks studio_checks contract_checks cancel_checks history_checks artifacts_checks
 tools/textcheck/fixture/**  textcheck_checks render_checks film_engine_checks

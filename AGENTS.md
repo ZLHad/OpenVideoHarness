@@ -9,6 +9,8 @@
 
 接手已有影片或换会话时，先运行 `bin/vh status <项目>`，按 `next:` 的归属和 `read:` 恢复现场。读项目的 `BRIEF.md`、`REVIEW.md`、`DECISIONS.md`，沿用已经定下的要求。`next: person` 表示等审阅，提交后按 `status` 给出的轮次取反馈。影片在仓库外时，用工作台里的 `bin/vh` 加影片的绝对路径。
 
+用户说"打开 Studio"时运行 `bin/vh studio`，需要时带上项目。Studio 装在这个仓库之外；没装时，命令会说怎么装。
+
 ## 接到"做视频"的请求时
 
 0. **定档位、停在哪和导演模式**：这支片子做多认真（`quick` / `standard` / `studio`），在哪几处停下来给人看，人要亲自拍板哪些事，规则见下面三节。`quick` 照 `playbook/quick.md` 做（走路由表第一行"不用引擎"时照 `engines/page/README.md`）。
@@ -138,7 +140,7 @@ OpenVideoHarness/
 ├── CLAUDE.md / AGENTS.md     入口（本文件；AGENTS.md 由 bin/vh sync-agents 生成，内容相同）
 ├── README.md / README.zh-CN.md  给人看的说明；CONTRIBUTING.md 是改本仓库时的规则；install.sh 一键安装
 ├── LOCAL.md                  本机环境（不入库；模板是 LOCAL.example.md）
-├── bin/vh                    命令行：doctor · setup · settings · install-skill · sync-agents · sound · commands · status · projects · cancel · history · activity · know · artifacts · types · effort · new · footage · assets · scout · ref · web · review · gate · concept · breakdown · cast · style · recipes · storyboard · rhythm · words · edit · bgm · tts · pace · voices · captions · timeline · remap · timemap · beats · music · sfx · hf-init · determinism · image · model3d · hdri · hf · components · frames · cues · readcheck · textcheck · fonts · sheet · proxy · thumbs · peaks · render · patch · versions · check · mix · qa · mux · deliver · looks · clean · gif · cover-preview
+├── bin/vh                    命令行：doctor · setup · settings · install-skill · sync-agents · sound · commands · status · projects · cancel · history · activity · know · artifacts · studio · version · types · effort · new · footage · assets · scout · ref · web · review · gate · concept · breakdown · cast · style · recipes · storyboard · rhythm · words · edit · bgm · tts · pace · voices · captions · timeline · remap · timemap · beats · music · sfx · hf-init · determinism · image · model3d · hdri · hf · components · frames · cues · readcheck · textcheck · fonts · sheet · proxy · thumbs · peaks · render · patch · versions · check · mix · qa · mux · deliver · looks · clean · gif · cover-preview
 ├── tools/                    bin/vh 背后的脚本；commands.json 是命令表（`bin/vh commands` 按阶段列出），modules.json 是外接模块表（`bin/vh doctor` 报这台机器能用哪些），audio/README.md 是声音命令的参数手册；ci.sh 是仓库自检
 ├── skills/                   轻量 skill（`bin/vh install-skill` 装上的是指回这里的短桩，`git pull` 后不用重装）：open-video-harness 在任何目录把做视频的请求引到本仓库；open-video-harness-web 用已装浏览器查网页事实、存参考页
 ├── video-types/              12 类视频（09、11 实验中）：工作流、审美、禁止项、Prompt 增量块、自查重点、案例
@@ -149,6 +151,7 @@ OpenVideoHarness/
 ├── components/               能复用的动效（弹簧场景、翻页、纸面转场、章节进度条、教程里的操作台），各带参数表和样片；lib/ 是它们和样片共用的库
 ├── cases/                    真实案例拆解；opus55-gallery 是社区作品精选
 ├── showcase/                 本仓库自己做的片子（成片在 GitHub Release `media`，tools/fetch_media.sh 下载）
+├── docs/project-format.md    工程文件规范：一支片子的文件夹里有什么、怎么读、客户端（Studio）能写什么、版本怎么升
 ├── docs/research/            研究笔记：量过的几件事和因此改了什么；是实验记录，不是规则
 ├── engines/                  ClaudeAnimationBase、canvas-film（内置）、page（不用引擎，只守页面合约）+ 其他引擎的说明
 ├── references/               fetch.sh 拉取的参考仓库（repos/，只读，不入库）、community-skills.md、open-source.md

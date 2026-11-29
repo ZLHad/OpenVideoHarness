@@ -412,6 +412,61 @@
       ]
     },
     {
+      "name": "studio",
+      "summary": "Open a film in Studio, which is installed apart from this clone (Studio left this repository after v0.10.0): it finds a Studio checkout ($OVH_STUDIO, the one the OVH Studio icon opens, the preview folder) and hands it the film by its full path; --install sets up the Studio preview (v0.10.0) in a folder of its own and moves an OVH Studio icon from before to it; --where says which Studio is found and where the icon points.",
+      "when": "whenever the person wants to open Studio or a film in it (\"打开 Studio\"); --install once per machine, or when bin/vh doctor's studio line says the icon opens a folder with no Studio",
+      "stages": ["any", "env"],
+      "reads": [
+        "$OVH_STUDIO, $OVH_STUDIO_PREVIEW_DIR (else ~/OpenVideoHarness-Studio-Preview)",
+        "the OVH Studio icon's record of the checkout it opens (macOS: ~/Applications/OVH Studio.app; Linux: ~/.local/share/applications/ovh-studio.desktop)",
+        "where this clone keeps its films ($OVH_PROJECTS, else projects/): the preview's projects/ points there"
+      ],
+      "writes": [
+        "the preview's projects/: made a link to where this clone keeps its films (left as it is when the preview keeps films of its own)",
+        "--install: the preview folder (a v0.10.0 clone and its engines' node_modules) and the OVH Studio icon, made by the preview's own bin/vh studio --install-icon"
+      ],
+      "usage": [
+        {
+          "synopsis": "studio [<project>] [--print-address] [--json]",
+          "text": [
+            "open Studio (tools/studio_link.py), on that film when one is named: the Studio found runs its own bin/vh studio",
+            "with the film's full path, so the film stays where it is. An agent runs it too when the person asks to open",
+            "Studio. No Studio here: exit 1 (missing_tool), and the line says bin/vh studio --install. --print-address and",
+            "--json are handed to Studio, with $OVH_PROJECTS set to this clone's films. --icon open|alive|quit (what v0.10.0's",
+            "launcher icons run in the clone they were made in) goes on to the Studio found too"
+          ]
+        },
+        {
+          "synopsis": "studio --install [--json] | studio --where [--json]",
+          "text": [
+            "--install: the Studio preview, v0.10.0 as released, cloned into $OVH_STUDIO_PREVIEW_DIR or",
+            "~/OpenVideoHarness-Studio-Preview, its engines installed, OVH Studio put in your applications (macOS, a Linux",
+            "desktop) and an icon from before moved to it (one that opens another checkout with Studio is left alone); a folder",
+            "there that is not a clean v0.10.0 checkout is left alone",
+            "(exit 1). bash install.sh --studio runs it. --where: ok, icon_stale (the icon opens a folder with no Studio, such",
+            "as this clone after an update) or missing, the fix, and the films the preview keeps of its own"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "version",
+      "summary": "Which OpenVideoHarness this clone is (the release in CITATION.cff and the commit), and which version of the project format (tools/artifacts.json) and of the command table it speaks: what a client such as Studio checks when it starts.",
+      "when": "a client starting up against this clone, or to say which release a report comes from",
+      "stages": ["any", "env"],
+      "reads": ["CITATION.cff", "tools/artifacts.json, tools/commands.json (their version)", "git: this clone's commit"],
+      "writes": [],
+      "usage": [
+        {
+          "synopsis": "version [--json]",
+          "text": [
+            "one line: the release, the commit, the project format and the command table's version (tools/version.py);",
+            "--json: {\"version\": 1, \"tool\": \"version\", \"core\", \"commit\", \"format\", \"commands\"}"
+          ]
+        }
+      ]
+    },
+    {
       "name": "types",
       "summary": "The video types and their docs.",
       "when": "choosing the type doc for a request (CLAUDE.md, 路由表)",

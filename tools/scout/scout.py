@@ -775,7 +775,7 @@ def cmd_list(a):
 
 
 def overview(project):
-    """What a project's research/ holds, for bin/vh status (tools/desk/README.md, 给客户端的数据): the scout records,
+    """What a project's research/ holds, for bin/vh status (docs/project-format.md, 一个项目到哪了): the scout records,
     the days with a hot-list snapshot, the references (bin/vh ref). Files read, nothing fetched; None with no research/."""
     d = Path(project) / "research"
     if not d.is_dir():
