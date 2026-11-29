@@ -1,6 +1,6 @@
 ---
 name: open-video-harness
-description: Make videos with code (video-as-code / code2video) through the OpenVideoHarness workbench. Covers 3Blue1Brown-style math and science explainers, knowledge shorts (vertical or horizontal; 抖音, B站, 小红书, Shorts), product launch films and promos, lyric videos and music videos, data stories, paper explainers, hand-drawn or watercolour shorts, meme or fast-cut edits, long landscape explainers, recaps from the user's own photos and clips (weddings, trips, a year; 照片回顾), and cutting the user's own footage (talking heads, interviews, vlogs; 剪口播). Also covers voiceover (Chinese or English), bilingual captions, code-composed music, sound effects, and reverse-engineering a reference video. Use it whenever the user asks to make, animate, render, remake or cut a video, 做视频, 做动画, 做科普视频, 做宣传片, 做 MV, 讲解视频, 片头, 剪用户自己录的素材, or 剪口播, even if they don't name the harness.
+description: Make videos with code (video-as-code / code2video) through the OpenVideoHarness workbench. Covers 3Blue1Brown-style math and science explainers, knowledge shorts (vertical or horizontal; 抖音, B站, 小红书, Shorts), product launch films and promos, lyric videos and music videos, data stories, paper explainers, hand-drawn or watercolour shorts, meme or fast-cut edits, long landscape explainers, software tutorials whose on-screen operations are rebuilt in code instead of screen-recorded (使用教程), recaps from the user's own photos and clips (weddings, trips, a year; 照片回顾), and cutting the user's own footage (talking heads, interviews, vlogs; 剪口播). Also covers voiceover (Chinese or English), bilingual captions, code-composed music, sound effects, and reverse-engineering a reference video. Use it whenever the user asks to make, animate, render, remake or cut a video, 做视频, 做动画, 做科普视频, 做宣传片, 做 MV, 讲解视频, 教程视频, 片头, 剪用户自己录的素材, or 剪口播, even if they don't name the harness.
 ---
 
 # OpenVideoHarness
@@ -12,12 +12,18 @@ This skill is a thin pointer. All workflows, rules and tools live in the OpenVid
 ## 1. Locate the harness
 
 Sent here by the stub `bin/vh install-skill` writes? Then you have found it already: it is the clone this file is in.
-Otherwise use the first of these that exists and contains `bin/vh`:
+Otherwise use the first OpenVideoHarness checkout in this order:
 
 1. `$OVH_DIR`
-2. the path on the "Harness path" line above
-3. `~/OpenVideoHarness`
-4. the current working directory
+2. the checkout containing the current working directory
+3. the path on the "Harness path" line above
+4. `~/OpenVideoHarness`
+
+A checkout has both `bin/vh` and `skills/open-video-harness/SKILL.md`. When working in the Studio preview, use the tools
+from its checkout for the preview's review workflow.
+
+When the user says "打开 Studio" or "open Studio", run `<harness>/bin/vh studio` (with a film: `bin/vh studio <project>`).
+Studio is installed apart from the harness; the command hands it the film, or says how to install it. Tell them what it printed.
 
 If none exists, ask the user for permission, then install it:
 
@@ -34,7 +40,7 @@ get it). Tell the user what is missing before starting a film.
 Read `<harness>/CLAUDE.md` (Codex: `<harness>/AGENTS.md`, which is identical) and follow it:
 
 - for an existing film or a resumed conversation, run `<harness>/bin/vh status <project>` first and use the reported next step, review record, and reading list;
-- route the request to one of the 11 `video-types/` docs (09, editing the user's own footage, and 11, a recap of the user's own photos, are experimental);
+- route the request to one of the 12 `video-types/` docs (09, editing the user's own footage, and 11, a recap of the user's own photos, are experimental);
 - create the project with `<harness>/bin/vh new <type> <slug>`;
 - stop for the user where CLAUDE.md says ("停在哪" and "导演模式"): a `standard` or `studio` film stops at the **concept** and the **first draft**, and at the **storyboard** too when the next step is expensive (a film longer than about 90 s, a heavy 3D render, paid calls); a short film's storyboard is shown on the draft's page. `quick` renders straight through. Say at the first stop where this film will stop; only the user's own words take a stop away. Anything the user said they want to decide themselves (hook, main character, theme music, title and cover …) adds a stop before anything downstream needs it, or rides on the next gate if it can wait. Each stop is one command, `bin/vh gate <project> <n>`: by default a local review page with at most three decisions; send the user the lines it prints, then wait;
 - follow the hard rules: every frame is a pure function of t; picture, sound and text share one timing source (the narration's word times, the score's beats, or an event table); plan the shots and their reads before code; look at the real frames of what you made or changed; facts are copied from the source, never made up; no API key in a file;
@@ -46,8 +52,6 @@ Audio tools:
 - `bin/vh music` — code-composed soundtrack;
 - `bin/vh sfx` — sound effects;
 - `bin/vh mix` and `bin/vh mux` — mixing and muxing.
-
-When the user says "打开 Studio", "打开控制台" or "open Studio", run `<harness>/bin/vh studio` (with a project: `bin/vh studio <project>`): Studio's own window opens, or comes to the front when it is open already, also when you run it. Tell them what it printed. There is no address to pass on.
 
 Run `bin/vh doctor` if anything looks missing, and before the first film in a host that only lets you write the workspace (a sandbox): its `caches` line names the download folders it cannot write and what to set, and its `skills` line says when the installed skill needs `bin/vh install-skill` again (a stub reads this file in the clone, so a `git pull` keeps it current; a whole copy does not).
 
@@ -80,5 +84,4 @@ The harness prints paths and chat lines because every agent can read those. When
 - **Show the page and the film beside the chat.** If the host can display a local file next to the conversation (a side panel, a preview pane, a file card), open the stop's review page (`out/review/gate-<n>.html`), the contact sheet and the draft or final film there when you stop or deliver. Give the path as well.
 - **Ask with the host's question tool.** If the host has a tool that asks the user a question with options (Claude Code's `AskUserQuestion`, for one), put the stop's decisions there: one question a decision, at most three, the options and the recommended one taken from the gate JSON, the recommended one first. What the user picks and any note they type are their words: copy them into `REVIEW.md` verbatim, as you would a chat reply.
 - **Carry on in the same turn.** When the answer comes back, record it and go on to the next step at once. Do not end the turn to say that you will.
-- **Resume a Studio review in Codex.** Publish with `bin/vh gate <project> <n> --desk` and tell the reviewer to return to the conversation after submitting. On return, run `bin/vh status`: notes nobody has taken yet are listed first, and `bin/vh desk wait <project>` hands them all over at once. Use `--wait` in hosts that wake the agent after the command completes.
 - **No such tools** (a plain terminal, another agent): send the lines `bin/vh gate` prints and wait for the reply, as CLAUDE.md says.

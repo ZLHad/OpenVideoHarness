@@ -2,6 +2,106 @@
 
 What changed since the last release is in `changes/`, one file a change; `python3 tools/changes.py show` prints it.
 
+## v0.10.0 — 2026-11-28
+
+A minor release: start a film with no engine (`--engine page`), the `source-plate` citation component, Research Note 10 (no-engine vs. default workflow), Linux portability fixes (`textcheck` sizing and no `rsync` dependency), and final README/homepage polish.
+
+*(Note: `v0.9.9` was merged to `main` right before `v0.10.0` without a separate GitHub Release tag, so users upgrading from `v0.9.1` also get `v0.9.9`'s 12th video type for product tutorials, `components/ui-stage`, the 5-minute walk-through film, and the moving homepage walls — see `## v0.9.9` below.)*
+
+### What's new
+
+- **No-engine path (`bin/vh new <type> <slug> --engine page`):** create a bare `film.html` that keeps the `window.film` page contract (`engines/CONTRACT.md`) with nothing to install, at any type and aspect ratio (`--dpr 2` for 4K), paired with a concise ~4,500-character card (`engines/page/README.md`). Routed from the first row of `CLAUDE.md` for creative/experimental shorts or "decide how yourself" requests; `bin/vh status`, `readpath.py`, `components add`, `engine_copy.py`, and all render/check/review tools support it out of the box.
+- **Research note 10 (`docs/research/en/10-page-vs-workflow.md`):** blind comparison across three requests (no-engine page path vs. default workflow, six finished films). Core ideas came out nearly identical (8–9/10 similarity) and mean scores tied (6.92 vs. 7.09), so default required reading stays unchanged while `--engine page` gives a lighter route.
+- **Storyboard and review ask for picture beyond narration:** `templates/STORYBOARD.md` and `templates/TASTE_CHECKLIST.md` now ask what each shot adds beyond what the voiceover already says, preventing literal illustration of narration.
+- **8th motion component — `source-plate` (`components/source-plate/`):** citation/attribution lower-third plates for people, papers, datasets, and quotes, with built-in reading-time floor matching `bin/vh readcheck`, minimum text-size `floor`, auto-contrast tag chips, `texts()`/`boxes()` hooks, and canvas + DOM painters.
+- **Cross-platform and tool fixes:** `bin/vh textcheck` now sizes non-HyperFrames pages from their viewport meta and `window.film.width/height` instead of defaulting to 1920×1080; `bin/vh new` replaces `rsync` with Python's `shutil.copytree`, fixing project creation on minimal Linux containers (verified with seven films with sound on Ubuntu 24.04 x86_64).
+- **README and homepage sync:** both READMEs and `docs/site/index.html` now cover `--engine page`, Research Note 10, the Linux x86_64 verification, 8 components, and consistent Studio terminology (fixing two English README wording/link slips).
+
+Known and not fixed: the 17-second Studio film still shows the old words.
+
+The full entries follow, newest first.
+
+**`bin/vh new` 不再需要 rsync：精简的 Linux 上也建得出 canvas-film 和手绘项目**
+- Why: 在一台云端容器（Ubuntu 24.04.5，x86_64）上，`bin/vh new … --engine canvas-film`、长讲解、照片回顾、教程和手绘类的项目都建不出来，报 `rsync: command not found`；Docker 镜像和精简的 Linux 默认没有 rsync，`bin/vh doctor` 也不查它。
+- 复制引擎模板、Three.js 层和手绘引擎改用 Python 自带的 `shutil.copytree`（Python 3 本来就是必需的）：时间和权限照旧保留，`out`、`node_modules` 照旧不复制，任何一层都不复制，和原来 `rsync -a --exclude` 一样。
+
+**不用引擎也能开片：`bin/vh new … --engine page`，只守页面合约，怎么画由 agent 自己定**
+- Why: 仓库的取帧、出片、检查和审阅本来就只认页面合约 `window.film`、不认引擎，可开片时只能按类型分到一个引擎，没有一条路通向"自己写一个页面"；现在的模型几十行代码就能写出一个只由 t 决定的页面，按类型分配引擎、开工前读完类型文档，反倒把它往同一种做法上推。只守底线的那组片子在研究笔记 06 的盲评里两次被选去发布。
+- `bin/vh new <type> <slug> --engine page`：任何类型、任何画幅（`--aspect`，4K 渲染时 `--dpr 2`），复制一个按合约写好的占位 `film.html`（尺寸按 BRIEF 的 Output 写好，带种子随机、缓动和按旁白字词取时间的 `at()`）和它的说明 `ENGINE_README.md`，不装任何依赖。BRIEF 的 Engine 一行写 `page`。
+- 新的说明卡 `engines/page/README.md`：合约的几个字段，取帧、出片、只重画几秒、分镜、字体检查和声音的命令，CLAUDE.md 底线里有命令在查的那几样各由哪条命令查、没有命令能查的几样要自己盯，时间怎么从旁白、音乐和事件表里取，动手前先用三种明显不同的做法各画一帧再挑，交之前看什么，想用组件、Three.js 和剪辑表时怎么拿进来。
+- CLAUDE.md 路由表的第一行是"不用引擎"：用户说"自由发挥""不用照模板""你自己定怎么做"，或者没有贴切的类型时走这条路（起初写在表下面的一段里，试跑的 agent 读完表就照类型选了引擎，没读到它），开工前只读那张卡，类型文档、playbook、配方、风格按需用 `bin/vh know` 查，档位、关卡和底线照旧。`playbook/00` 的引擎选型表、`engines/README.md`、quick 卡各加了一处。
+- `bin/vh status` 认得 page 项目：必读从类型文档和 quick 卡换成那张卡（关卡要用的几节照旧），写场景时只列命令查不到的几节（预算、事实核查、有声片的音频 QA），出 4K 终版时带 `--dpr 2`；`tools/readpath.py` 的读量表多了一行 page。`bin/vh components add` 给 page 项目的提示是直接 `import`。
+- 修了一处 `bin/vh textcheck` 的毛病：不是 HyperFrames 的页面，它只认 `data-width`，竖屏、方形的页面会按 1920×1080 去查；现在和出片的宿主一样，先看 viewport，载入后以 `window.film` 给的尺寸为准。
+
+**分镜每一镜写一件旁白没说的事，评审也问画面多给了什么**
+- Why: 从旁白稿拆分镜时，模型常常只把旁白说的那件事画出来：旁白说"水汽遇冷"，画面就画一团气，片子成了给旁白配的图。分镜模板的"画面"一列只要求写看到什么、事件和镜头运动，打分层问的是"关掉旁白，这一镜在说什么"，没有一处要求画面比旁白多说一点。
+- `templates/STORYBOARD.md`：画面一列写到能照着画（主体、构图、动作从哪到哪、什么变了），再写一句旁白没说、画面要多说的那一件事：一个比喻、一组对比、一个细节、一个数字的形状。说不出这一句的镜头，要么想出这一件，要么让旁白少说一点、交给画面。表头多了"旁白没说的那一件"。
+- `templates/TASTE_CHECKLIST.md` 的打分层：答完只看帧的两问以后，再对着每一镜的旁白问画面多给了什么；只把旁白说的那件事画出来的镜头列出来，算进"立意"和"变化"。
+- CLAUDE.md 路由表第一行写明创意短片、实验短片走"不用引擎"；page 的说明卡指向旁白稿的写法（`playbook/09-narrative.md` 第 10 节）和 `bin/vh words`。
+
+**README 和官网同步补全 `--engine page`、研究笔记 10、Linux 实测与术语统一**
+- Why: 合入 `--engine page` 和研究笔记 10 后，README 与官网正文中还没把无引擎路线、研究笔记 10 与 Linux x86_64 七支有声片实测写齐，英文 README 还有两处语言小错，Studio 术语也残留两处旧词。
+- 英文 `README.md`：修正第 415 行指向中文研究笔记 10 的链接为英文版 `docs/research/en/10-page-vs-workflow.md`，把 `words` 一行夹杂的中文例子改写成英文表达。
+- 两份 README 与 `docs/site/index.html`：在“引擎”与官网能力地图补上 `--engine page`（不用引擎、守 `window.film` 合约）的定位，在自测透明度段落与官网 FAQ #1/#8 同步研究笔记 10 和 Linux x86_64 实测；统一 Studio 术语（“一次发出去”“意见”，官网步骤补上“文案 / script”）。
+
+**研究笔记 10：不用引擎和默认流程，同一句需求各做一支，盲评**
+- Why: 这个 PR 加了"不用引擎"这条路，主张是放开"怎么做"以后片子不比走流程差；默认流程的必读要不要减，也要看数据。
+- `docs/research/10-page-vs-workflow.md`（中英两版）：三句需求、两组各一支、全新上下文的盲评。两组的点子几乎一样（相似度 8、9、8），新意和做工互有胜负，平均 6.92 对 7.09；不用引擎的输在开头不动、停顿多，默认流程的有一支画错两处。"不用引擎"写在路由表下面时 agent 读不到，挪进表的第一行才走得上。
+- 因此：路由放进表的第一行，`quick` 的 page 片照说明卡做；默认流程的必读这次不减；建议以后把"开头静止"做成 `bin/vh check` 的一项警告。
+- 两份 README 和 `engines/README.md` 的 Linux 一节记下：x86_64 的云端容器里做过七支有声片。
+
+**新组件 `source-plate`：标明出处的铭牌，停多久、字多大由组件兜住**
+- Why: 人名、论文、数据和原话的出处，每支片子都在手写一块牌子，常见的两处翻车都是底线：牌子没停够读一遍的时间，标签和 DOI 这类小字低于辅助字的下限。把这两条做成组件的默认行为，比每支片子各自记得要可靠。
+- `components/source-plate`：一块铭牌写人物（名字、身份）、论文（题目，作者、刊物和年份，DOI）、数据或原话的出处，标签按 `kind` 和 `lang` 自动给（人物、论文、数据、原话、出处）。不写 `hold` 时，它按 BRIEF 的 Pace 算够读完全部字的时间，算法和 `bin/vh readcheck` 一样；给的 `hold` 低于底线（快读一遍，至少 1.5 秒）会被拉长到底线。没有一行字小于 `floor`（默认 44 px，`feed` 档写 80）。长的论文题目按词换行，中文按字。
+- `texts()` 把铭牌上的每一行交给 `window.film.texts`，`bin/vh readcheck` 和 `textcheck` 直接量得到；`boxes()` 给 `window.film.ui(t)`；canvas 和 DOM 两种落笔，DOM 只动 transform、opacity 和 clip-path。标签放在强调色的小色块上，字用黑或白，按色块颜色挑对比高的那个。
+- 在这台 Linux x86_64 机器上用 `--engine page` 做了一支 10 秒的有声验证片来试它：第一版里强调色的红字标签压在深色底板上只有 2.5:1，`bin/vh textcheck` 判了失败，所以改成了现在的色块。README、官网和概览图里的组件数从 7 改成 8。
+
+## v0.9.9 — 2026-11-27
+
+A minor release: product tutorials without screen recording, a 5-minute walk-through film, a moving homepage (film wall, one-shot reel, and live 43-style stage), and five pre-release fixes.
+
+### What's new
+
+- **12th video type — Product tutorial (`video-types/12-product-tutorial.md`):** step-by-step software tutorials redrawn in code rather than screen-recorded (`bin/vh new tutorial <slug>`), backed by the new `components/ui-stage` component (terminal/browser/app frames, IME pinyin typing with a synced keyboard, cursor presses, step tags, real screenshot playback in canvas or DOM, audio `events()`, and per-frame `loader()`) and five new recipes (`ime-typing`, `caret-character`, `step-capture`, `sentence-to-shot`, `window-assemble`).
+- **A 5-minute walk-through film:** a 5 min 17 s tour covering setup, three workflows, how a 33-minute film was made, and reviewing in Studio — placed right beside Quick Start on the homepage (`#tour`) and in both READMEs, with 1080p and 4K copies on Release `media` (Chinese voice-over and subtitles).
+- **Moving film wall, one-shot reel, and live 43-style wall on the homepage:** a full-width wall of 55 shots from 16 films, a scroll-driven one-shot zoom page (`docs/site/reel/`) threading 31 shots into the full wall, and a live style section where all 43 swatches move around a central stage with an auto-cycle progress hairline and `←` / `→` lightbox browsing across every style (all 10 spec-2 styles now play their full sound swatch in the lightbox). Wall clips load lazily only when scrolled into view.
+- **Pre-release fixes and polish:** `bin/vh status` locks onto the passing `bin/vh check` final instead of a newer sample or `-silent` cut; `bin/vh tts --align local` records the local Whisper model name; static gate ① pages without concept cards mount only the outline module; `BRIEF.md` `Output:` duration parsing ignores timestamps inside parenthetical notes; `bin/vh` `mktemp -d` honors `TMPDIR`; signal tests avoid tight `sleep` races on slower Macs; and the READMEs and homepage unify multi-agent wording, Keychain key storage, and the tutorial example.
+
+Known and not fixed: the 17-second Studio film still shows the old words.
+
+The full entries follow, newest first.
+
+**v0.9.9 发版前收尾：修 5 处小毛病，润色 README 和官网**
+- Why: 发 v0.9.9 前把近期真片子暴露的 5 处细节问题一次清掉，并把 README 与官网里过时的表述和互动细节补齐。
+- 已交付片子认准通过检查的正式成片（`tools/status.py`）：按 `bin/vh check` 通过判定交付时记下对应成片路径，并在有多个通过的成片时优先非 `-silent` 版；不再退回去把更新的局部小样或无声循环版当成正式成片。
+- 本地 Whisper 对时（`bin/vh tts --align local`）在 `timeline.json` 里如实记录本机 Whisper 模型名，不再写成 `gemini-3.5-transcribe`；`BRIEF.md` 的 `Output:` 行里括号说明自带的时刻（如 `23:42 改稿`）不再盖过主干里的片长（`tools/gatecheck.py`）；`bin/vh` 一处裸写 `mktemp -d` 补齐 `${TMPDIR:-/tmp}`；`CLAUDE.md`（同步 `AGENTS.md`）顺清"不用审、直接出"与默认档位的断句。
+- 关卡 ① 没有立意卡（立意已由人定）的静态审阅页只挂大纲模块，不再先摆满屏素材、不再显示"等你挑一张"或混入旧的 `gate-1.json` 卡片（`tools/review.py`、`tools/desk/static/modules.js`）；`tools/ci.sh` 里信号检查的替身 `uv` 去掉 `sleep 0.05` 循环改用可中断 `wait`，消除 macOS 慢机器上的偶发超时。
+- README 和官网：补全"API Key 也可存在 Studio 钥匙串"的口径、给需求示例补上第 12 类产品教程、拆清安装缓存与国内镜像两段说明；官网把残留的 5 处"Claude"统一为"agent"、同步"选模型和思考深度"用词、组件区换上新组件 `ui-stage` 联系表；风格墙中央主画面加上自动轮播进度细线，灯箱里打开风格支持 `←` / `→` 翻看全部 43 种风格并在关闭后还原焦点，统一卡片悬停聚光与视频播放键动效，"一镜到底"补上悬停反馈与开屏滚动提示线。
+
+**介绍片挪到"快速开始"旁边**
+- Why: 介绍片放在最前面太抢，先看到 Studio 再看怎么上手更顺。
+- 官网：介绍片一节挪到 Studio 之后、"快速开始"之前；侧栏里它叫"5 分钟上手"，不和下面 103 秒的那支"介绍片"重名；首页按钮按页面顺序排，先 Studio 后介绍片。
+- 两份 README：封面和说明从页首挪进"快速开始"的开头，第一行的链接保留。
+
+**README 和官网放上 5 分钟介绍片**
+- Why: 一支 5 分 17 秒的介绍片做完了：怎么装，三种用法，一支 33 分钟的真片怎么一步步做出来，在 Studio 里怎么审。第一次来的人先看它，比读一屏字快。
+- 两份 README 加了它：第一行的链接，"快速开始"开头一张带播放键的封面（中文 `docs/assets/films/tour.zh.jpg`，英文 `tour.en.jpg`），点开到官网带声音看，旁边给 1080p 和 4K 的下载。GitHub 免费账号的 README 只能内嵌 10 MB 以内的视频，所以片子本身不内嵌。
+- 官网首页在 Studio 之后、"快速开始"之前新加一节"介绍片"（`#tour`），和 Studio 短片用同一个播放器，按下播放才从 Release 加载；首页按钮多了一个"看 5 分钟介绍片"。封面跟着页面语言换。
+- 片子在 Release `media`：`tour-film-1080p-3750c1a5.mp4`（164 MB）、`tour-film-4k-1cf1059a.mp4`（740 MB）。中文配音和字幕，英文页写明了。
+
+**第 12 类视频：产品使用教程，操作用代码重做、不录屏**
+- Why: 一支 5 分 17 秒的使用教程做完了，它的做法（真界面一步一张截图按时间放、拼音打字和键盘、逐处定停顿、只看节奏的一轮评审）值得每支同类片子直接用，不用再从头摸。
+- 新类型文档 `video-types/12-product-tutorial.md`：先在干净的副本里把产品真走一遍，大纲按"看完能做"排，一步一镜，停顿加在新画面出来以后，字幕句号处断，单独一轮只看叙事节奏；带单位的数都是那支片子上量的。`bin/vh new tutorial <slug>` 建 canvas-film 项目，路由表、`bin/vh types`、两份 README、官网和 Studio 的类型名都加上了它。
+- 新组件 `components/ui-stage`：终端、浏览器或应用的窗口，逐字打出、粘贴、打印的行（中文走拼音和候选框），跟着按下的键盘，光标和按压，步骤标签，真截图回放（镜头在截图自己的像素里推、聚光、光圈）；canvas 和 DOM 两种落笔，`events()` 给出音效的时刻，`loader()` 按帧载入截图。
+- 五张新配方：`ime-typing`（拼音打字，键盘跟着按）、`caret-character`（光标是个角色）、`step-capture`（真界面逐步回放）、`sentence-to-shot`（一句话散开，落成新镜头）、`window-assemble`（真窗口一块块拼起来），各带联系表和那支片子里用户的判例。`bin/vh recipes list --type tutorial` 连带列出发布片的界面和交互配方。
+
+**官网：成片墙、"一镜到底"和会动的风格墙**
+- Why: 官网上看不到做出来的片子有多好：作品只有 4 支样片，风格是一片不动的小图，README 里的成片片段官网一段都没有。
+- 首页开屏后紧跟一面全幅的成片墙：16 支片子里的 55 个镜头一排排地动，指着一个它就放大、清楚地播，点开能翻这支片子的其他镜头。画面只写看到的是什么、哪类片子、用什么引擎。
+- 新的一页"一镜到底"（`docs/site/reel/`，导航第一项和成片墙的按钮都进得去）：31 个镜头连成一个不切的推进，从星系推到一点光。镜头的位置只由滚动决定，往回滚就退回去；空格或按钮自动走；最后炸开成 55 个镜头的整面墙，指着一个，同一支片子的镜头一起亮。手机竖屏上，上一个世界留在画面外围。
+- 风格一节改成"同一句话，43 种画法"：43 种样片同时在动，围着中间一张大的；中间自己换，指哪个换哪个，接着同一个时钟演，点开听声音、复制一句需求；10 种新规格的风格点开以后也放带声音的完整样片（原来只放 2 秒无声预览）。
+- 省着用：两面墙各是一个拼好的无声视频（4.7 MB、2.7 MB），滚到才取、离开就停，首屏一个视频都不加载；减少动态、省流量或者取不到视频时是仓库里的静帧。片段在 Release `media`，登记在 `tools/media.txt`。
+
 ## v0.9.1 — 2026-11-25
 
 A patch release: the pictures and two layout faults that v0.9.0 left behind.

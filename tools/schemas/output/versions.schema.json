@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/versions.schema.json",
  "title": "bin/vh versions <project> --json",
- "description": "The record of a project's films as bin/vh versions lists it, each with its state now (tools/versions.py; tools/desk/README.md 版本).",
+ "description": "The record of a project's films as bin/vh versions lists it, each with its state now (tools/versions.py; docs/project-format.md 版本).",
  "type": "object",
  "required": ["version", "project", "record", "keep", "current", "kept_bytes", "versions", "events"],
  "properties": {

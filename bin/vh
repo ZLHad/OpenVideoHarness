@@ -31,6 +31,7 @@ declare -a TYPES=(
   "edit:09-editing-talking-head:真人素材剪辑/口播，用户自己的素材（实验中；HyperFrames）"
   "long:10-long-explainer:长讲解，10 分钟以上的横屏（canvas-film）"
   "recap:11-photo-recap:照片回顾，用户自己的照片和片段：婚礼、旅行、一年回顾（实验中；canvas-film + 剪辑表）"
+  "tutorial:12-product-tutorial:产品使用教程，操作用代码重做、不录屏，一步一镜（canvas-film + ui-stage 组件）"
 )
 type_doc() { for t in "${TYPES[@]}"; do IFS=: read -r k f _ <<<"$t"; [ "$k" = "$1" ] && { echo "$f"; return; }; done; return 1; }
 type_key() { # type_key <word>: a type's short name, from the short name, its number (02), its doc's name (02-knowledge-short, also as video-types/02-knowledge-short.md) or that name's stem (knowledge-short)
@@ -39,6 +40,11 @@ type_key() { # type_key <word>: a type's short name, from the short name, its nu
   return 1
 }
 sedi() { local e=$1 f; shift; for f in "$@"; do sed "$e" "$f" > "$f.vh$$" && mv "$f.vh$$" "$f"; done; }   # in-place sed on both BSD/macOS and GNU/Linux
+copy_tree() { # copy_tree <from> <to> [name…]: the folder's files into <to> (made if need be), times and modes kept, every
+  # file or folder called one of the names left out at any depth: what rsync -a --exclude <name> did, without rsync, which
+  # a minimal Linux (a Docker image, a cloud container) does not have
+  python3 -c 'import shutil, sys; shutil.copytree(sys.argv[1], sys.argv[2], symlinks=True, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*sys.argv[3:]))' "$@"
+}
 
 chrome_path() { # the Chrome render.mjs would use: CHROME_PATH, system installs, then Playwright's Chromium builds (newest first)
   local p d n
@@ -217,31 +223,6 @@ cmd_install_skill() { # writes a stub for each skill in skills/: its frontmatter
   echo "   restart Claude Code / Codex so it picks up the skill; then ask for a video from any folder."
   echo "   a git pull here updates the skill; run this again only when bin/vh doctor's skills line says so (a renamed skill, a new one, a changed description)."
   return $rc
-}
-cmd_studio() { # stdlib only; the desk it starts runs under this same bash. Before it opens (not for -h or the icon's own
-  # status, install and removal), this clone's stubs that are behind are written again (skills_refresh), quietly for
-  # --print-address and --json, whose output is read by a program
-  export OVH_BASH=$BASH
-  case " $* " in *" -h "*|*" --help "*|*" --icon-status "*|*" --install-icon "*|*" --remove-icon "*) ;;
-    *" --print-address "*|*" --json "*) skills_refresh quiet ;; *) skills_refresh ;; esac
-  exec python3 "$ROOT/tools/desk/studio.py" "$@"
-}
-skills_refresh() { # skills_refresh [quiet]: before Studio opens, the stubs install-skill wrote for this clone and nobody changed
-  # since, that are behind skills/ (a changed description, a stub of the shape before the mark), written again; only those files
-  # (tools/doctor.py --stale-skills): never a skill folder of someone else's, a whole copy (npx skills add), a stub edited by hand
-  # or one pointing at another clone, and no skill added that was not installed for that host. One line on stderr when it wrote
-  # something or could not; none otherwise, and none with quiet
-  local f n w=0 no=0
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    n=$(basename "$(dirname "$f")")
-    [ -f "$ROOT/skills/$n/SKILL.md" ] || continue
-    if stub_write "$(dirname "$(dirname "$f")")" "$n"; then w=$((w + 1)); else no=$((no + 1)); fi
-  done < <(python3 "$ROOT/tools/doctor.py" --stale-skills 2>/dev/null)
-  [ "${1:-}" = quiet ] && return 0
-  [ $w = 0 ] || echo "skills: $w stub$([ $w = 1 ] || echo s) this clone wrote brought up to date (restart Claude Code or Codex to see them)" >&2
-  [ $no = 0 ] || echo "skills: $no stub$([ $no = 1 ] || echo s) could not be written; bin/vh doctor says which" >&2
-  return 0
 }
 cmd_settings() { # this machine's settings (tools/settings.py, -h); the mirror turned on also fetches HyperFrames' Chrome from it now,
   # since HyperFrames cannot be pointed at a mirror itself
@@ -477,7 +458,7 @@ act_project() { # act_project <command> <args…>: into ACT_PROJ, the project th
   local cmd=$1 a d m n base
   ACT_PROJ=""; shift
   case "$cmd:${1:-}" in   # a subcommand is no folder and no project's name (bin/vh history save real, with a project called save)
-    history:save|history:restore|assets:add|assets:remove|assets:credits|versions:compare|versions:use|footage:get|footage:sync|footage:frames|image:gen|image:cutout|bgm:pick|sound:add|sfx:lib|sfx:place|sfx:audition|sfx:pick|desk:wait|desk:feedback|desk:agents|desk:link|scout:topic|scout:channel|scout:post|scout:hot|scout:add|ref:add|web:fetch|web:shot|concept:board|looks:add|cast:add|cast:frames|hf:add|components:add|style:apply|style:check|style:compare|style:gallery|style:register|style:readme|style:list) shift ;;
+    history:save|history:restore|assets:add|assets:remove|assets:credits|versions:compare|versions:use|footage:get|footage:sync|footage:frames|image:gen|image:cutout|bgm:pick|sound:add|sfx:lib|sfx:place|sfx:audition|sfx:pick|scout:topic|scout:channel|scout:post|scout:hot|scout:add|ref:add|web:fetch|web:shot|concept:board|looks:add|cast:add|cast:frames|hf:add|components:add|style:apply|style:check|style:compare|style:gallery|style:register|style:readme|style:list) shift ;;
   esac
   for a in "$@"; do
     case $a in -*=*|[A-Za-z_]*=*) a=${a#*=} ;; -*) continue ;; esac
@@ -495,7 +476,7 @@ act_project() { # act_project <command> <args…>: into ACT_PROJ, the project th
       d=${d%/*}
     done
   done
-  case $cmd in review|gate|desk|storyboard|rhythm|clean|style|versions|proxy|thumbs|peaks|assets|footage|image|sfx|bgm|ref|scout|web|concept|looks|check|cancel|history) ;; *) return 0 ;; esac
+  case $cmd in review|gate|storyboard|rhythm|clean|style|versions|proxy|thumbs|peaks|assets|footage|image|sfx|bgm|ref|scout|web|concept|looks|check|cancel|history) ;; *) return 0 ;; esac
   base=$(projects_base)
   for a in "$@"; do
     case $a in -*|*/*|"") continue ;; esac
@@ -687,7 +668,7 @@ PY
 cmd_new() {
   local x; for x in "$@"; do case "$x" in -h|--help) cmd_usage new; return ;; esac; done   # also as the slug or among the options: not a name for a folder
   VH_OWN=new; [ -z "$VH_JSON" ] || vh_trap   # (a step that stops it unsaid: vh_exit says so)
-  [ $# -ge 2 ] || { x="usage: bin/vh new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] [--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] [--engine canvas-film [--three]] [--from <project>] [--dir <folder>] [--no-install] [--json]"; echo "$x" >&2; cmd_types >&2; vh_said usage "$x"; exit 2; }
+  [ $# -ge 2 ] || { x="usage: bin/vh new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] [--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] [--engine canvas-film [--three] | --engine page] [--from <project>] [--dir <folder>] [--no-install] [--json]"; echo "$x" >&2; cmd_types >&2; vh_said usage "$x"; exit 2; }
   case "$2" in -*) vh_fail usage 2 "bin/vh new: $2 is no slug: bin/vh new <type> <slug> [options]" ;; esac
   local type slug=$2 doc style="" effort="" aspect="" res="" parent="" wh="" watch="" outres="" lang="" frameh="" engine="" three="" from="" fromdir="" given="" fromsaid="" eff="" json="" todo="" noinst=""
   type=$(type_key "$1") || { echo "unknown type: $1" >&2; cmd_types >&2; vh_said usage "unknown type: $1" "bin/vh types lists them"; exit 2; }
@@ -703,7 +684,7 @@ cmd_new() {
     --watch)  needv $# "${2:-}" "--watch needs phone, feed or desktop"; watch=$2; shift 2 ;;
     --res)    needv $# "${2:-}" "--res needs 1080p or 4k"; outres=$2; shift 2 ;;
     --lang)   needv $# "${2:-}" "--lang needs zh or en"; lang=$2; shift 2 ;;
-    --engine) needv $# "${2:-}" "--engine needs canvas-film (engines/canvas-film/README.md)"; engine=$2; shift 2 ;;
+    --engine) needv $# "${2:-}" "--engine needs canvas-film (engines/canvas-film/README.md) or page (engines/page/README.md)"; engine=$2; shift 2 ;;
     --three)  three=1; shift ;;
     --from)   needv $# "${2:-}" "--from needs a project (a folder, or a name under the projects folder)"; from=$2; shift 2 ;;
     --json)   json=1; shift ;;
@@ -716,6 +697,7 @@ cmd_new() {
     [ -f "$fromdir/BRIEF.md" ] || vh_fail no_project 2 "--from: $fromdir is not a project (no BRIEF.md)"
     for x in aspect:"$aspect" watch:"$watch" res:"$outres" lang:"$lang" effort:"$effort" engine:"$engine" style:"$style"; do [ -z "${x#*:}" ] || given="$given${given:+,}${x%%:*}"; done
     [ -n "$engine" ] || ! grep -q '^- Engine: canvas-film' "$fromdir/BRIEF.md" || engine=canvas-film
+    [ -n "$engine" ] || ! grep -q '^- Engine: page' "$fromdir/BRIEF.md" || engine=page
     if [ -z "$aspect" ] && [ -z "$engine" ]; then
       case "$type:$(sed -n 's/^- Output: \([0-9]*x[0-9]*\).*/\1/p' "$fromdir/BRIEF.md" | head -1)" in
         short:1920x1080|promo:1920x1080|data:1920x1080|meme:1920x1080) aspect=16:9 ;; short:1080x1920|promo:1080x1920|data:1080x1920|meme:1080x1920) aspect=9:16 ;;
@@ -728,9 +710,9 @@ cmd_new() {
         1080x1920) aspect=9:16 ;; 1080x1080) aspect=1:1 ;; 1080x1350) aspect=4:5 ;; 1080x1440) aspect=3:4 ;; esac
     fi
   fi
-  [ -n "$engine" ] || case "$type" in long|recap) engine=canvas-film ;; esac   # these two types' own engine
+  [ -n "$engine" ] || case "$type" in long|recap|tutorial) engine=canvas-film ;; esac   # these types' own engine
   case "$lang" in ""|zh|en) ;; *) vh_fail usage 2 "unknown --lang: $lang (zh | en: the language of the review pages, from the user's first request)" ;; esac
-  case "$engine" in ""|canvas-film) ;; *) vh_fail usage 2 "unknown --engine: $engine (canvas-film; leave it out for the type's own engine)" ;; esac
+  case "$engine" in ""|canvas-film|page) ;; *) vh_fail usage 2 "unknown --engine: $engine (canvas-film | page; leave it out for the type's own engine)" ;; esac
   [ -z "$fromdir" ] || [ "$engine" != canvas-film ] || [ ! -f "$fromdir/three/layer.js" ] || three=1   # an episode keeps the series' Three.js layer
   [ -z "$three" ] || [ "$engine" = canvas-film ] || vh_fail usage 2 "--three is canvas-film's Three.js layer: add --engine canvas-film (engines/canvas-film/README.md, Three.js 层)"
   local s styles=""; if [ -n "$style" ]; then styles=$(parse_styles "$style") || { cmd_style list >&2; vh_said usage "--style $style: no such preset" "bin/vh style list shows the presets"; exit 2; }; fi
@@ -744,6 +726,11 @@ cmd_new() {
       4:5:recap) res=portrait; frameh=1350 ;; 3:4:recap) res=portrait; frameh=1440 ;;
       *:recap) vh_fail usage 2 "unknown aspect: $aspect (16:9 | 9:16 | 1:1 | 4:5 | 3:4)" ;;
       *) vh_fail usage 2 "--aspect: the canvas-film engine draws 16:9 (1920x1080); another frame means editing its template (engines/canvas-film/README.md, 局限)" ;; esac
+  elif [ "$engine" = page ]; then   # a page of its own draws any frame: the one asked for, else the type's own (engines/page/README.md)
+    case "$aspect" in "") ;; 16:9|landscape) res=landscape; aspect=16:9 ;; 9:16|portrait) res=portrait; aspect=9:16 ;; 1:1|square) res=square; aspect=1:1 ;;
+      4:5) res=portrait; frameh=1350 ;; 3:4) res=portrait; frameh=1440 ;;
+      *) vh_fail usage 2 "unknown aspect: $aspect (16:9 | 9:16 | 1:1 | 4:5 | 3:4)" ;; esac
+    [ -n "$res" ] || case "$type" in short|edit) res=portrait ;; *) res=landscape ;; esac
   elif [ -n "$aspect" ]; then   # HyperFrames types scaffold at any of these; the other engines set their size themselves
     case "$aspect" in 16:9|landscape) res=landscape; aspect=16:9 ;; 9:16|portrait) res=portrait; aspect=9:16 ;; 1:1|square) res=square; aspect=1:1 ;;
       4:5) res=portrait; frameh=1350 ;; 3:4) res=portrait; frameh=1440 ;;   # feed posts (Instagram, 小红书): the portrait scaffold, shorter
@@ -778,11 +765,15 @@ cmd_new() {
   NEW_DIR=$dir; vh_trap
   if [ "$engine" = canvas-film ]; then   # a static page and its scripts: nothing to install (one command a line, so a failed copy stops here)
     mkdir -p "$dir"
-    rsync -a --exclude out "$ROOT/engines/canvas-film/template/" "$dir/"
+    copy_tree "$ROOT/engines/canvas-film/template" "$dir" out
     cp "$ROOT/engines/canvas-film/README.md" "$dir/ENGINE_README.md"
-    [ -z "$three" ] || rsync -a "$ROOT/engines/canvas-film/three/" "$dir/three/"   # the Three.js layer and its pinned three.js
+    [ -z "$three" ] || copy_tree "$ROOT/engines/canvas-film/three" "$dir/three"   # the Three.js layer and its pinned three.js
+  elif [ "$engine" = page ]; then   # no engine: the film is one page of the agent's own, and nothing to install
+    mkdir -p "$dir"
+    cp "$ROOT/engines/page/template/film.html" "$dir/film.html"
+    cp "$ROOT/engines/page/README.md" "$dir/ENGINE_README.md"
   elif [ "$type" = handdrawn ] || [ "$type" = mv ]; then
-    rsync -a --exclude node_modules --exclude out "$ROOT/engines/ClaudeAnimationBase/" "$dir/"
+    copy_tree "$ROOT/engines/ClaudeAnimationBase" "$dir" node_modules out
     mv "$dir/README.md" "$dir/ENGINE_README.md"   # the engine's own readme; project docs are BRIEF/STORYBOARD/…
     if [ -n "$noinst" ]; then todo="(cd $(rel "$dir") && npm install)"
     else (cd "$dir" && npm install --no-fund --no-audit --loglevel=error) || todo="(cd $(rel "$dir") && npm install)"; fi
@@ -809,6 +800,11 @@ PY
   if [ "$engine" = canvas-film ]; then   # 16:9 is these types' own frame except short and edit
     case "$type" in short|edit) printf '\n> **画幅 16:9（%s，canvas-film 引擎）**：%s\n' "$wh" "$nframe" >> "$dir/BRIEF.md" ;; esac
     [ "$type:$res" = recap:landscape ] || [ "$type" != recap ] || printf '\n> **画幅 %s（%s，建项目时用 --aspect 选定）**：页面（`film.html`）还是 16:9，片子走 `edit.json`，`size` 按这一行（`video-types/11-photo-recap.md` 的"竖屏"）。%s\n' "${aspect:-$res}" "$wh" "$nframe" >> "$dir/BRIEF.md"
+  elif [ "$engine" = page ]; then   # the type's own frame (portrait for short and edit, landscape for the rest): nothing to say
+    case "$type:$res:$frameh" in short:portrait:|edit:portrait:) ;;
+      short:*|edit:*) printf '\n> **画幅 %s（%s，建项目时用 --aspect 选定）**：%s\n' "$aspect" "$wh" "$nframe" >> "$dir/BRIEF.md" ;;
+      *:landscape:) ;;
+      *) printf '\n> **画幅 %s（%s，建项目时用 --aspect 选定）**：%s\n' "$aspect" "$wh" "$nframe" >> "$dir/BRIEF.md" ;; esac
   else
     case "$type:$res:$frameh" in short:portrait:|promo:landscape:|data:landscape:|meme:landscape:|*::) ;;   # the type's own frame: nothing to say
       *) printf '\n> **画幅 %s（%s，建项目时用 --aspect 选定）**：%s\n' "$aspect" "$wh" "$nframe" >> "$dir/BRIEF.md" ;;
@@ -826,6 +822,18 @@ open(p, "w").write(s.replace("# BRIEF\n", "# BRIEF\n\n" + note, 1))
 PY
     echo "   engine   : canvas-film (ENGINE_README.md) · the example film draws as it is: bin/vh frames $(rel "$dir") --at 1,5,9"
     [ -z "$three" ] || echo "   three.js : the Three.js layer in three/ (a pinned three.js with it): FILM.three in src/50-shots.js turns it on (ENGINE_README.md, Three.js 层)"
+  elif [ "$engine" = page ]; then
+    sedi 's|^- Engine: {[^}]*}|- Engine: page (ENGINE_README.md)|' "$dir/BRIEF.md"
+    sedi "s|width=1920, height=1080|width=${wh%x*}, height=${wh#*x}|; s|^const W = 1920, H = 1080,|const W = ${wh%x*}, H = ${wh#*x},|" "$dir/film.html"
+    python3 - "$dir/BRIEF.md" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+note = ("> **本项目不用现成引擎（page）**（`ENGINE_README.md`，和 `engines/page/README.md` 是同一份）：片子就是 `film.html`，按页面合约交出 `window.film`，"
+        "画什么、怎么画、用什么库由你定；类型文档、playbook、配方和风格都按需查（`bin/vh know`）。档位、关卡和底线照旧。现在的 `film.html` 是一个占位的空页面，开工时换掉。\n"
+        "> 取帧 `bin/vh frames <项目> --at …`，查每一帧是不是 t 的函数 `bin/vh determinism <项目>`，成片画面 `bin/vh render <项目>`。\n\n")
+open(p, "w").write(s.replace("# BRIEF\n", "# BRIEF\n\n" + note, 1))
+PY
+    echo "   engine   : page (ENGINE_README.md) · no engine: film.html is the film, an empty page to replace; bin/vh frames $(rel "$dir") --at 1,5,9 draws it"
   else
     case "$type" in
       short|promo|data|meme) x=${frameh:+$aspect}; x=${x:-$res}
@@ -874,8 +882,10 @@ PY
   echo "   review in: ${lang:-zh}  (the review pages' language: --lang en for an English-speaking user)"
   if [ -n "$todo" ] && [ -n "$noinst" ]; then echo "   engine   : not installed (--no-install): $todo with the network, before the scenes; bin/vh status names it there"
   elif [ -n "$todo" ]; then echo "   first    : $todo"; fi
-  case "$eff" in
-    quick) echo "   next     : the agent runs bin/vh effort quick, reads playbook/quick.md and video-types/$doc.md (工作流, 禁止), fills BRIEF.md, and asks bin/vh status $(rel "$dir") at any stop: what to do, which commands, what to read;" ;;
+  case "$engine:$eff" in
+    page:quick) echo "   next     : the agent runs bin/vh effort quick, reads ENGINE_README.md (the page contract, the tools and the floors they check; the type doc and the rest on demand), fills BRIEF.md, and asks bin/vh status $(rel "$dir") at any stop: what to do, which commands, what to read;" ;;
+    page:*) echo "   next     : the agent runs bin/vh effort $eff, reads ENGINE_README.md (the page contract, the tools and the floors they check) and playbook/01-pipeline.md's 总表 and 规格 (the type doc and the rest on demand), fills BRIEF.md, and asks bin/vh status $(rel "$dir") at any stop: what to do, which commands, what to read;" ;;
+    *:quick) echo "   next     : the agent runs bin/vh effort quick, reads playbook/quick.md and video-types/$doc.md (工作流, 禁止), fills BRIEF.md, and asks bin/vh status $(rel "$dir") at any stop: what to do, which commands, what to read;" ;;
     *) echo "   next     : the agent runs bin/vh effort $eff, reads video-types/$doc.md and playbook/01-pipeline.md's 总表 and 规格 (nothing more yet), fills BRIEF.md, and asks bin/vh status $(rel "$dir") at any stop: what to do, which commands, what to read;" ;;
   esac
   echo "              a person starting here: open Claude Code or Codex in the repo root and say what the video is about;"
@@ -883,7 +893,7 @@ PY
     quick) echo "              the agent fills $(rel "$dir")/BRIEF.md and renders straight through; it stops only for what you say you'll decide." ;;
     studio) echo "              the agent fills $(rel "$dir")/BRIEF.md and STORYBOARD.md and stops for your review: at the concept and the first draft, and at the storyboard too"
             echo "              when the film is long, a heavy 3D render or paid (the BRIEF's Stops line; bin/vh status says the plan),"
-            echo "              in the review desk (bin/vh desk): tick, comment and submit in the page, and it carries on." ;;
+            echo "              on the review page (bin/vh gate): read it and reply in the chat." ;;
     *) echo "              the agent fills $(rel "$dir")/BRIEF.md and STORYBOARD.md and stops for your review: at the concept and the first draft, and at the storyboard too"
        echo "              when the film is long, a heavy 3D render or paid (the BRIEF's Stops line; bin/vh status says the plan)." ;;
   esac
@@ -1045,10 +1055,8 @@ cmd_thumbs() { [ $# -gt 0 ] || { cmd_usage thumbs >&2; exit 2; }   # a browser o
   local b=""; b=$(film_browser thumbs "$(arg_dir "$@")" 2>/dev/null) || true
   python3 "$ROOT/tools/proxy.py" thumbs ${b:+--browser "$b"} "$@"; }
 cmd_peaks() { [ $# -gt 0 ] || { cmd_usage peaks >&2; exit 2; }; python3 "$ROOT/tools/peaks.py" "$@"; }       # ffmpeg only; a repeat none
-cmd_gate() { [ $# -gt 0 ] || { cmd_usage gate >&2; exit 2; }   # exec: stopping a backgrounded gate --wait stops its watcher;
-  export OVH_BASH=$BASH; exec python3 "$ROOT/tools/gate.py" "$@"; }   # the desk it starts runs under this same bash
-cmd_desk() { # stdlib only: no uv, works offline; exec, so stopping a backgrounded bin/vh desk stops the server itself.
-  exec python3 "$ROOT/tools/desk/desk.py" "$@"; }   # no project: the console (every project bin/vh projects finds)
+cmd_gate() { [ $# -gt 0 ] || { cmd_usage gate >&2; exit 2; }
+  exec python3 "$ROOT/tools/gate.py" "$@"; }
 
 swatch_deps() { # the swatch renderer's pinned HyperFrames (render.sh and determinism.sh do not install it themselves);
   # $1 = the slug or scene folder: a Blender scene (swatch.py and no swatch.js) does not need it
@@ -1120,7 +1128,7 @@ cmd_hf_init() { # HyperFrames 0.8.x `init` installs skills GLOBALLY (~/.claude/s
     return 0
   fi
   echo "→ scaffolding HyperFrames ${HYPERFRAMES_VERSION:-0.8.202} (${h:+1080x$h from }$res) — pinned, no global skills, telemetry off"
-  tmp=$(mktemp -d)
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/vh.XXXXXX")
   if ! (cd "$tmp" && HYPERFRAMES_SKIP_SKILLS=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 npx --yes "hyperframes@${HYPERFRAMES_VERSION:-0.8.202}" init hf --non-interactive --resolution "$res" >"$tmp/.init.log" 2>&1); then
     echo "$c_no hyperframes init failed (offline?); npx said last:" >&2; tail -n 6 "$tmp/.init.log" | sed 's/^/   /' >&2
     echo "   retry later: bin/vh hf-init ${dir#$ROOT/} $frame" >&2; rm -rf "$tmp"; return 1; fi
@@ -1542,7 +1550,7 @@ case " $* " in *" --json "*) VH_JSON=1 ;; esac
 # with --json, no python3 is said as any failure is (bin/vh doctor --json has its own record for it)
 if [ -n "$VH_JSON" ] && [ "${1:-}" != doctor ] && ! command -v python3 >/dev/null 2>&1; then vh_fail missing_tool 127 "bin/vh ${1:-}: python3 not found: most commands need it" "bin/vh doctor says how to get it"; fi
 case "${2:-}" in -h|--help)   # `bin/vh <command> -h` prints its usage instead of running it with -h as a file, project or preset name
-  case "$1" in captions|readcheck|review|storyboard|rhythm|edit|cover-preview|voices|mix|recipes|sfx|qa|assets|cast|know|artifacts|looks|breakdown|concept|components|hf|footage|image|model3d|hdri|bgm|sound|scout|ref|web|projects|cancel|peaks|history|studio) ;;   # these print their own, fuller help
+  case "$1" in captions|readcheck|review|storyboard|rhythm|edit|cover-preview|voices|mix|recipes|sfx|qa|assets|cast|know|artifacts|looks|breakdown|concept|components|hf|footage|image|model3d|hdri|bgm|sound|scout|ref|web|projects|cancel|peaks|history) ;;   # these print their own, fuller help
     tts) cmd_usage tts; echo; exec python3 "$ROOT/tools/audio/tts.py" -h ;;   # + every flag, without building the mlx-audio environment first
     pace) cmd_usage pace; echo; exec python3 "$ROOT/tools/audio/pace.py" -h ;;
     words) cmd_usage words; echo; exec python3 "$ROOT/tools/words.py" -h ;;   # + what it reads, the checks and the --json fields
@@ -1552,9 +1560,8 @@ case "${2:-}" in -h|--help)   # `bin/vh <command> -h` prints its usage instead o
     *) cmd_usage "$1" && exit 0 ;; esac ;;
 esac
 case "${1:-}" in   # the activity log: every command that works on a project (act_start finds it) but the read-only views
-  ""|help|-h|--help|setup|install-skill|settings|sync-agents|types|effort|recipes|doctor|commands|status|activity|know|artifacts|projects|new|words|studio) ;;   # (new: once the project is made; words only reads; studio opens a page, and the desk it starts logs its own run)
+  ""|help|-h|--help|setup|install-skill|settings|sync-agents|types|effort|recipes|doctor|commands|status|activity|know|artifacts|projects|new|words|studio|version) ;;   # new logs once the project is made; studio hands the film to Studio, which logs its own
   components) [ "${2:-}" != add ] || act_start "$@" || true ;;   # list, check and sample touch no project
-  desk) case "${2:-}" in data|agents) ;; *) act_start "$@" || true ;; esac ;;   # agents: no project (it installs into a cache)
   versions) case "${2:-}" in compare|use) act_start "$@" || true ;; esac ;;   # the list is a read-only view
   sfx) [ "${2:-}" = search ] || act_start "$@" || true ;;   # search only reads
   bgm|sound) case "${2:-}" in pick|add) act_start "$@" || true ;; esac ;;   # search and list only read
@@ -1594,9 +1601,9 @@ case "${1:-help}" in
   components) shift; cmd_components "$@" ;;
   review) shift; cmd_review "$@" ;;
   concept) shift; cmd_concept "$@" ;;
-  desk) shift; cmd_desk "$@" ;;
-  studio) shift; cmd_studio "$@" ;;   # stdlib only; the desk it starts runs under this same bash
   gate) shift; cmd_gate "$@" ;;
+  studio) shift; exec python3 "$ROOT/tools/studio_link.py" "$@" ;;   # Studio is installed apart from this clone: open a film in it
+  version) shift; exec python3 "$ROOT/tools/version.py" "$@" ;;   # read-only, not logged; stdlib only
   commands) shift; exec python3 "$ROOT/tools/commands.py" list "$@" ;;   # read-only, not logged
   artifacts) shift; exec python3 "$ROOT/tools/artifacts.py" "$@" ;;   # read-only, not logged; stdlib only
   words) shift; exec python3 "$ROOT/tools/words.py" "$@" ;;   # read-only, not logged; stdlib only

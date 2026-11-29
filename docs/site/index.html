@@ -19,8 +19,9 @@
 <!--
   The project's homepage: one file, no build step, in English and Chinese (EN / 中 in the top bar, or ?lang=en / ?lang=zh).
   Every visible text is written twice, <span lang="en">…</span><span lang="zh">…</span>; the strings the script writes are in T.
-  Nothing loads from another site until you press play on a film (GitHub's release): the two display fonts are in fonts/,
-  the pictures in this repo. A count on the page is <span data-n="name">…</span>, which tools/readme.py (tools/ci.sh) holds
+  Nothing loads from another site with the page: the two display fonts are in fonts/, the pictures in this repo. The two
+  moving walls (the films, the styles) fetch one silent mosaic video each from GitHub's release when they scroll into view;
+  until then, and where the release is out of reach, a still from this repo stands there. A film loads when you press play. A count on the page is <span data-n="name">…</span>, which tools/readme.py (tools/ci.sh) holds
   to the repo. Open it from a clone or on GitHub Pages; README.md next to this file has the details.
 -->
 <script>(function(){var d=document.documentElement,l=null;try{var q=new URLSearchParams(location.search).get('lang');if(q==='zh'||q==='en')l=q;else l=localStorage.getItem('ovh-lang');}catch(e){}if(l!=='zh'&&l!=='en')l=/^zh\b/i.test(navigator.language||'')?'zh':'en';d.setAttribute('data-lang',l);d.lang=l==='zh'?'zh-CN':'en';d.classList.add('js');})();</script>
@@ -367,7 +368,10 @@ body.cinema .topbar { transform: translateY(-100%); }
 
 /* ---------- 5 · the capability map ---------- */
 .map { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.station { border-radius: 16px; padding: clamp(14px, 1.3vw, 20px); background: var(--glass); border: 1px solid var(--line); box-shadow: var(--glass-hi), 0 30px 60px -36px rgba(0,0,0,.8); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); }
+.station { position: relative; overflow: hidden; border-radius: 16px; padding: clamp(14px, 1.3vw, 20px); background: var(--glass); border: 1px solid var(--line); box-shadow: var(--glass-hi), 0 30px 60px -36px rgba(0,0,0,.8); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); transition: transform .5s var(--ease), box-shadow .5s var(--ease), border-color .3s, opacity .9s var(--ease), filter .9s var(--ease); }
+.station::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .4s; background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 50%), rgba(107,230,255,.12), rgba(157,140,255,.05) 40%, transparent 65%); }
+.station:hover { transform: translateY(-3px); border-color: rgba(107,230,255,.35); box-shadow: var(--glass-hi), 0 30px 60px -30px rgba(107,230,255,.28); }
+.station:hover::before { opacity: 1; }
 .station h3 { display: flex; align-items: baseline; gap: 10px; font-family: var(--display); font-weight: 600; font-size: clamp(21px, 1.7vw, 28px); letter-spacing: -.02em; margin-bottom: 12px; }
 .station h3 b { font-family: var(--mono); font-weight: 500; font-size: 12px; color: var(--cyan); letter-spacing: .08em; }
 .station ul { list-style: none; display: grid; gap: 10px; }
@@ -392,14 +396,15 @@ body.cinema .ambient { opacity: .8; }
 body.cinema .screen-wrap::after { opacity: 0; }
 .js #film .screen-wrap[data-r] { transform: translateY(30px) scale(.94); transition-duration: 1.4s; }
 .js #film.in .screen-wrap[data-r] { transform: none; }
-.screen video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.screen video { width: 100%; height: 100%; object-fit: contain; background: #000; transition: transform .8s var(--ease); }
+.screen:not(.started):hover video { transform: scale(1.018); }
 .bigplay { position: absolute; inset: 0; display: grid; place-items: end start; padding: clamp(14px, 2.4vw, 28px); background: linear-gradient(0deg, rgba(0,0,0,.55), rgba(0,0,0,0) 40%); transition: opacity .4s; }
 .bigplay > span {
   display: inline-flex; align-items: center; gap: 12px; padding: 14px 24px 14px 18px; border-radius: 999px;
   background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.3); color: #fff; font-weight: 600; font-size: 18px;
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); transition: transform .35s var(--ease), background .3s;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); transition: transform .35s var(--ease), background .3s, border-color .3s, box-shadow .35s;
 }
-.bigplay:hover > span { transform: scale(1.04); background: rgba(255,255,255,.2); }
+.bigplay:hover > span, .screen:not(.started):hover .bigplay > span, .sfilm:not(.sound):hover .bigplay > span { transform: scale(1.04); background: rgba(255,255,255,.2); border-color: rgba(107,230,255,.55); box-shadow: 0 12px 36px -12px rgba(107,230,255,.45); }
 .bigplay > span::before { content: ""; border-left: 16px solid var(--cyan); border-top: 10px solid transparent; border-bottom: 10px solid transparent; margin-left: 4px; filter: drop-shadow(0 0 6px var(--cyan)); }
 .screen.playing .bigplay, .screen.started .bigplay { opacity: 0; pointer-events: none; }
 .chapters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 16px auto 0; transition: opacity .5s; }
@@ -466,23 +471,43 @@ body.cinema #film .head, body.cinema .chapters, body.cinema .film-notes { opacit
 .film.info > span { margin-top: auto; font-family: var(--mono); font-size: 13px; color: var(--cyan); }
 .sees-note { font-size: 14px; color: var(--muted); max-width: 30em; text-align: right; }
 
+/* ---------- the films: a wall of moving shots ---------- */
+.reelwall { overflow: hidden; isolation: isolate; justify-content: flex-end; background: #000; }
+.rw { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; cursor: pointer; touch-action: pan-y; }
+.rw-scrim { position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(95% 88% at 0% 100%, rgba(4,5,10,.96) 12%, rgba(4,5,10,.82) 40%, rgba(4,5,10,0) 74%), linear-gradient(180deg, var(--bg) 0, rgba(4,5,10,0) calc(var(--bar) + 30px)), linear-gradient(0deg, var(--bg), rgba(4,5,10,0) 90px); }
+.rw-copy { position: relative; width: 100%; max-width: 1360px; margin: 0 auto; pointer-events: none; }
+.rw-copy a { pointer-events: auto; }
+.rw-copy .eyebrow { color: #C9D3EE; text-shadow: 0 1px 12px #04050A, 0 0 3px #04050A; }
+.rw-copy .lede { max-width: 27em; margin-top: 16px; color: #E4EAFB; text-shadow: 0 1px 20px rgba(4,5,10,.9); }
+.rw-copy h2 { filter: drop-shadow(0 4px 26px rgba(4,5,10,.9)); }
+.rw-tip { position: absolute; z-index: 2; left: 0; top: 0; max-width: 20em; padding: 6px 12px; border-radius: 9px; background: rgba(6,8,16,.88); font-size: 14px; line-height: 1.4; color: #fff; pointer-events: none; opacity: 0; transition: opacity .18s; }
+.rw-tip.on { opacity: 1; }
+.lb-nav { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 13px; color: var(--text-2); }
+.lb-nav button, .lb-nav a { min-height: 34px; padding: 4px 13px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid var(--line-2); color: var(--text); text-decoration: none; display: inline-flex; align-items: center; }
+.lb-nav button:hover, .lb-nav a:hover { border-color: var(--cyan); }
+.lb-cap small { display: block; color: var(--muted); font-size: 13.5px; }
+
 /* ---------- 7 · styles ---------- */
-.wall-stage { perspective: 1600px; overflow-x: clip; } /* the tilted wall must not widen the page (a phone would zoom out to fit it) */
-.wall { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; max-width: calc((100svh - var(--bar) - 250px) / .29); margin: 0 auto; transform-origin: 50% 0; transition: transform 1.8s var(--ease); }
-.js .wall { transform: rotateX(52deg) translateY(40px) scale(.92); }
-.js .in .wall { transform: none; }
-.sw { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #0A0E1A; box-shadow: 0 0 0 1px var(--line); transition: transform .4s var(--ease), box-shadow .4s, opacity .8s var(--ease); }
-.js .sw { opacity: 0; transition-delay: var(--d, 0s); }
-.js .in .sw { opacity: 1; }
-.sw:hover { transform: scale(1.08); z-index: 2; box-shadow: 0 0 0 1px rgba(107,230,255,.6), 0 20px 40px -14px rgba(107,230,255,.45); transition-delay: 0s; }
-.sw img, .sw video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.sw video { opacity: 0; transition: opacity .5s; }
-.sw.on video { opacity: 1; }
-.sw > span { position: absolute; inset: auto 0 0 0; padding: 14px 8px 5px; font-size: 12px; font-weight: 500; color: #fff; text-align: left; background: linear-gradient(0deg, rgba(0,0,0,.8), rgba(0,0,0,0)); opacity: 0; transition: opacity .2s; }
-.sw:hover > span, .sw:focus-visible > span { opacity: 1; }
-.sw.info { display: flex; flex-direction: column; justify-content: center; padding: 8px 10px; gap: 2px; cursor: default; }
-.sw.info b { font-family: var(--display); font-weight: 600; font-size: clamp(18px, 1.6vw, 26px); line-height: 1; letter-spacing: -.02em; }
-.sw.info small { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.sty { position: relative; width: min(100vw - 24px, (100svh - var(--bar) - 176px) / .405); left: 50%; transform: translateX(-50%); }   /* the wall runs past the text column, as wide as the window's height lets it */
+.sty-cv { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.wall { position: relative; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }
+.sw { position: relative; aspect-ratio: 16 / 9; border-radius: 5px; cursor: pointer; transition: box-shadow .25s; }
+.sw.now { box-shadow: 0 0 0 2px #fff, 0 0 26px rgba(107,230,255,.6); z-index: 2; }
+.sw:hover { box-shadow: 0 0 0 2px var(--cyan); z-index: 3; }
+.sw.info { grid-column: span 2; aspect-ratio: auto; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 6px 14px; gap: 2px; cursor: pointer; text-decoration: none; border-radius: 5px; }
+.sw.info b { font-family: var(--display); font-weight: 600; font-size: clamp(16px, 1.5vw, 26px); line-height: 1.05; letter-spacing: -.02em; }
+.sw.info small { font-size: 13px; color: var(--text-2); }
+.sty-stage { grid-column: 3 / 8; grid-row: 2 / 7; position: relative; border-radius: 8px; overflow: hidden; cursor: pointer; box-shadow: 0 0 0 1px var(--line-2), 0 30px 90px -20px rgba(0,0,0,.9); text-align: left; }
+.sty-vid, .sty-vid img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.sty-vid video { display: none; }   /* decoded here, drawn on the wall's canvas */
+.sty-cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 46px 18px 13px; background: linear-gradient(0deg, rgba(0,0,0,.82), rgba(0,0,0,0)); color: #fff; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.sty-cap b { font-family: var(--display); font-weight: 600; font-size: clamp(22px, 2.3vw, 40px); line-height: 1.05; letter-spacing: -.02em; }
+html[data-lang="zh"] .sty-cap b { letter-spacing: .01em; }
+.sty-cap code { font-size: 13px; color: rgba(255,255,255,.78); }
+.sty-n { position: absolute; top: 12px; right: 14px; font-family: var(--mono); font-size: 13px; color: #fff; background: rgba(0,0,0,.55); border-radius: 999px; padding: 3px 11px; }
+.sty-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--iri); transform-origin: left; transform: scaleX(0); opacity: .9; pointer-events: none; transition: opacity .35s; z-index: 2; }
+.sty-stage.held .sty-bar { opacity: .28; }
 
 .lib-head { margin-top: clamp(22px, 3.5vh, 36px); display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
 .lib-head h3 { font-family: var(--display); font-weight: 600; font-size: clamp(19px, 1.5vw, 24px); letter-spacing: -.02em; }
@@ -542,8 +567,9 @@ a.plat[href]:hover { border-color: var(--cyan); transform: translateY(-2px); }
 .start-cli summary { color: var(--cyan); cursor: pointer; font-size: 14px; }
 .start-cli .cmd { margin-top: 6px; }
 .steps h3 + .fine, .steps .fine + .cmd { margin-bottom: 6px; }
-.copy { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-family: var(--sans); font-size: 12.5px; padding: 5px 10px; border-radius: 8px; background: rgba(255,255,255,.08); border: 1px solid var(--line); color: var(--text); transition: background .2s; }
+.copy { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-family: var(--sans); font-size: 12.5px; padding: 5px 10px; border-radius: 8px; background: rgba(255,255,255,.08); border: 1px solid var(--line); color: var(--text); transition: background .2s, border-color .2s, color .2s; }
 .copy:hover { background: rgba(107,230,255,.2); }
+.copy.ok { border-color: rgba(124,245,200,.55); background: rgba(124,245,200,.14); color: var(--mint); }
 .next { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 14.5px; }
 .next span { padding: 5px 11px; border-radius: 8px; background: rgba(255,255,255,.05); border: 1px solid var(--line); }
 .next span.g { background: linear-gradient(135deg, rgba(255,122,217,.85), rgba(157,140,255,.85)); color: #0A0612; border-color: transparent; font-weight: 500; }
@@ -586,8 +612,11 @@ a.plat[href]:hover { border-color: var(--cyan); transform: translateY(-2px); }
 .shot-btn { position: relative; display: block; width: 100%; border-radius: 12px; overflow: hidden; background: #111; box-shadow: 0 0 0 1px var(--line-2), 0 40px 80px -40px rgba(0,0,0,.9); transition: box-shadow .3s, transform .4s var(--ease); cursor: zoom-in; }
 .shot-btn:hover { box-shadow: 0 0 0 1px rgba(107,230,255,.45), 0 40px 80px -40px rgba(0,0,0,.9); }
 .shot-btn img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; }
+#tour .sfilm .bigplay { place-items: end end; }
+#tour .studio-shot { max-width: calc((100svh - var(--bar) - 360px) * 16 / 9); margin-left: auto; margin-right: auto; }
 .sfilm { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px var(--line-2), 0 40px 80px -40px rgba(0,0,0,.9); }
-.sfilm video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.sfilm video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; transition: transform .8s var(--ease); }
+.sfilm:not(.sound):hover video { transform: scale(1.018); }
 .sfilm .bigplay { background: linear-gradient(0deg, rgba(0,0,0,.4), rgba(0,0,0,0) 30%); padding: clamp(12px, 2vw, 22px); }
 .sfilm .bigplay > span { gap: 10px; padding: 10px 18px 10px 14px; font-size: 15px; }
 .sfilm .bigplay > span::before { border-left-width: 12px; border-top-width: 7px; border-bottom-width: 7px; }
@@ -600,7 +629,10 @@ a.plat[href]:hover { border-color: var(--cyan); transform: translateY(-2px); }
 @media (max-width: 380px) { .sfilm .bigplay > span { font-size: 0; gap: 0; padding: 8px 9px 8px 11px; } }   /* the icon alone; its aria-label stays */
 .studio-shot figcaption { position: relative; margin-top: 12px; font-size: 14.5px; color: var(--text-2); max-width: 60em; }
 .studio-steps { list-style: none; margin-top: clamp(22px, 4vh, 44px); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; counter-reset: st; }
-.studio-steps li { display: flex; flex-direction: column; gap: 8px; border-radius: 14px; padding: 10px 10px 14px; background: var(--glass); border: 1px solid var(--line); box-shadow: var(--glass-hi); }
+.studio-steps li { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 8px; border-radius: 14px; padding: 10px 10px 14px; background: var(--glass); border: 1px solid var(--line); box-shadow: var(--glass-hi); transition: transform .5s var(--ease), box-shadow .5s var(--ease), border-color .3s, opacity .9s var(--ease), filter .9s var(--ease); }
+.studio-steps li::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .4s; background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 50%), rgba(107,230,255,.12), rgba(157,140,255,.05) 40%, transparent 65%); }
+.studio-steps li:hover { transform: translateY(-3px); border-color: rgba(107,230,255,.35); box-shadow: var(--glass-hi), 0 26px 52px -28px rgba(107,230,255,.3); }
+.studio-steps li:hover::before { opacity: 1; }
 .studio-steps .shot-btn { border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
 .studio-steps h3 { font-family: var(--display); font-size: clamp(17px, 1.3vw, 21px); letter-spacing: -.015em; margin: 4px 4px 0; display: flex; gap: 8px; align-items: baseline; }
 .studio-steps h3::before { counter-increment: st; content: "0" counter(st); font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--cyan); }
@@ -639,7 +671,8 @@ html[data-lang="zh"] .studio-steps h3 { letter-spacing: .01em; }
 .btn .star { width: 16px; height: 16px; color: #FFD27A; flex: none; }
 .start-note { margin-top: 10px; }
 .sees-box { display: grid; gap: 8px; justify-items: end; }
-.styles-lede { max-width: 26em; }
+.styles-lede { max-width: 25em; font-size: clamp(17px, 1.2vw, 20px); }
+@media (min-width: 981px) { #styles .head { flex-wrap: nowrap; } #styles .head > div { flex: none; } }
 .contact-lede { max-width: 24em; }
 .contact-links { justify-content: center; }
 .plat code { font-size: 14px; color: var(--text); white-space: nowrap; }
@@ -687,7 +720,6 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
   .nav a::after { left: 7px; right: 7px; }
   .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .track { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .wall { grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: none; }
 }
 @media (max-width: 980px) {
   .nav { display: none; }
@@ -700,11 +732,16 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
   .screen-wrap, .chapters { max-width: none; }
   .hero-scrim { background: linear-gradient(0deg, rgba(4,5,10,.95) 25%, rgba(4,5,10,.8) 58%, rgba(4,5,10,.45) 85%, rgba(4,5,10,.3)); }
   .galaxy-cap { display: none; }
+  /* the styles: the big picture on top, the rest under it */
+  .sty { width: calc(100vw - 2 * var(--pad-x)); }
+  .wall { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .sty-stage { grid-column: 1 / -1; grid-row: auto; aspect-ratio: 16 / 9; }
+  .sw.info { grid-column: span 5; }
 }
 @media (max-width: 760px), (max-height: 560px) {
   html { scroll-snap-type: none; }
   .slide { min-height: 0; padding-top: calc(var(--bar) + 28px); padding-bottom: 44px; }
-  .hero { min-height: 100svh; }
+  .hero, .reelwall { min-height: 100svh; }
   .rail, .scroll-cue { display: none; }
 }
 @media (max-width: 640px) {
@@ -715,7 +752,13 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
   .track { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .films { grid-template-columns: minmax(0, 1fr); }
   .film.tall { grid-column: auto; }
-  .wall { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sty { width: 100vw; }
+  .wall { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+  .sw, .sty-stage { border-radius: 0; }
+  .sw.info { grid-column: span 1; padding: 2px 8px; }
+  .sw.info b { font-size: 15px; }
+  .sw.info small { display: none; }
+  .sty-cap { padding: 34px 14px 10px; }
   .efforts, .faq { grid-template-columns: minmax(0, 1fr); }
   .gh .t { display: none; }
   .brand { font-size: 17px; }
@@ -761,8 +804,9 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }
-  .js [data-r], .js .split .w > span, .js .hero h1, .js .wall, .js .sw { opacity: 1 !important; transform: none !important; filter: none !important; transition: none !important; }
+  .js [data-r], .js .split .w > span, .js .hero h1 { opacity: 1 !important; transform: none !important; filter: none !important; transition: none !important; }
   .say-mini, .toast { transition: none; }
+  .sty-bar { display: none; }
 }
 </style>
 </head>
@@ -772,12 +816,12 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
 <header class="topbar">
   <a class="brand" href="#top">OpenVideo<span>Harness</span></a>
   <nav class="nav" aria-label="Sections">
+    <a href="#reel"><span lang="en">Films</span><span lang="zh">成片</span></a>
     <a href="#studio">Studio</a>
     <a href="#start"><span lang="en">Get started</span><span lang="zh">快速开始</span></a>
     <a href="#features"><span lang="en">Features</span><span lang="zh">特性</span></a>
     <a href="#how"><span lang="en">How it works</span><span lang="zh">工作原理</span></a>
     <a href="#map"><span lang="en">Tools</span><span lang="zh">能力地图</span></a>
-    <a href="#film"><span lang="en">Film</span><span lang="zh">介绍片</span></a>
     <a href="#showcase"><span lang="en">Showcase</span><span lang="zh">作品</span></a>
     <a href="#styles"><span lang="en">Styles</span><span lang="zh">风格</span></a>
     <a href="#faq"><span lang="en">FAQ</span><span lang="zh">常见问题</span></a>
@@ -805,11 +849,12 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
     <div class="cta" data-r>
       <a class="btn" href="#start"><span lang="en">Get started</span><span lang="zh">开始使用</span> <span class="arrow">→</span></a>
       <a class="btn ghost" href="#studio"><span lang="en">See Studio in 17 s</span><span lang="zh">17 秒看 Studio</span></a>
+      <a class="btn ghost" href="#tour"><span lang="en">Watch the 5-min walk-through</span><span lang="zh">看 5 分钟介绍片</span></a>
       <a class="btn ghost" href="https://github.com/ZLHad/OpenVideoHarness" target="_blank" rel="noopener"><svg class="star" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 .8l2.2 4.5 5 .7-3.6 3.5.9 5L8 12.1 3.5 14.5l.9-5L.8 6l5-.7z"/></svg><span lang="en">Star on GitHub</span><span lang="zh">GitHub 点 Star</span></a>
     </div>
     <ul class="trust" data-r>
       <li class="badge">MIT · <span lang="en">open source</span><span lang="zh">开源</span></li>
-      <li><span lang="en"><span data-n="types">11</span> video types</span><span lang="zh"><span data-n="types">11</span> 类视频</span></li>
+      <li><span lang="en"><span data-n="types">12</span> video types</span><span lang="zh"><span data-n="types">12</span> 类视频</span></li>
       <li><span lang="en"><span data-n="styles">43</span> styles</span><span lang="zh"><span data-n="styles">43</span> 种风格</span></li>
       <li><span lang="en"><span data-n="engines">5</span> engines</span><span lang="zh"><span data-n="engines">5</span> 个引擎</span></li>
     </ul>
@@ -818,12 +863,28 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
   <div class="scroll-cue" aria-hidden="true"><i></i><span lang="en">scroll</span><span lang="zh">向下</span></div>
 </section>
 
+<!-- the films: a wall of shots, and the way into the one take (reel/) -->
+<section class="slide reelwall" id="reel" data-en="Films" data-zh="成片">
+  <canvas id="rw" class="rw" aria-hidden="true"></canvas>
+  <div class="rw-scrim" aria-hidden="true"></div>
+  <p class="rw-tip" id="rwTip" aria-hidden="true"></p>
+  <div class="rw-copy">
+    <p class="eyebrow" data-r><span lang="en"><span data-k="shots">55</span> shots from <span data-k="films">16</span> films</span><span lang="zh"><span data-k="films">16</span> 支片子里的 <span data-k="shots">55</span> 个镜头</span></p>
+    <h2 class="split"><span lang="en">Films first. <em>Then how they're made.</em></span><span lang="zh">先看片，<em>再看怎么做的。</em></span></h2>
+    <p class="lede" data-r><span lang="en">Every shot here is from a film made this way, rendered by code. Click one to enlarge it, or ride through them in a single take, from a galaxy down to a point of light.</span><span lang="zh">这些镜头都出自用它做的片子，由代码渲染。点一个放大看；也可以跟着镜头走一遍，从一个星系推到一点光，中间不切。</span></p>
+    <div class="cta" data-r>
+      <a class="btn" href="reel/index.html" data-lang-link><span lang="en">One take</span><span lang="zh">一镜到底</span> <span class="arrow">→</span></a>
+      <a class="btn ghost" href="reel/index.html#wall" data-lang-link><span lang="en">All the shots</span><span lang="zh">全部镜头</span></a>
+    </div>
+  </div>
+</section>
+
 <!-- 01 · Studio -->
 <section class="slide" id="studio" data-en="Studio" data-zh="Studio">
   <div class="wrap">
     <div class="head">
       <div><p class="eyebrow" data-r><b>01</b><span lang="en">Studio · the whole production in one window</span><span lang="zh">Studio · 整个制作流程在一个窗口里</span></p><h2 class="split"><span lang="en">See it, point at it, <em>decide it.</em></span><span lang="zh">看得见，指着说，<em>点一下就定。</em></span></h2></div>
-      <p class="lede studio-lede" data-r><span lang="en">On top of the skills and the command line, we built Studio, a visual window that makes it easier to keep the whole making of a film in hand: where each film has got to, the notes you point at the picture, the calls only you can make, and a conversation with the agent on this machine.</span><span lang="zh">在原来的 skill 和命令行之上，我们做了可视化的 Studio 窗口，让你更方便地掌握整支片子的制作流程：每支片子走到了哪，指着画面写下的点评，只有你能拍板的事，还有和这台机器上的 agent 的对话。</span></p>
+      <p class="lede studio-lede" data-r><span lang="en">On top of the skills and the command line, we built Studio, a visual window that makes it easier to keep the whole making of a film in hand: where each film has got to, the notes you point at the picture, the calls only you can make, and a conversation with the agent on this machine.</span><span lang="zh">在原来的 skill 和命令行之上，我们做了可视化的 Studio 窗口，让你更方便地掌握整支片子的制作流程：每支片子走到了哪，指着画面写下的意见，只有你能拍板的事，还有和这台机器上的 agent 的对话。</span></p>
     </div>
     <figure class="studio-shot" data-r>
       <div class="sfilm" id="sfilm">
@@ -836,7 +897,7 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
       <figcaption><span lang="en">OVH Studio in 17 seconds: look, point, say, decide (the film's words are in Chinese). The film under review in the window is this repo's own intro film.</span><span lang="zh">OVH Studio，17 秒：看、指、说、定。窗口里在审的，是这个仓库自己的介绍片。</span></figcaption>
     </figure>
     <ol class="studio-steps">
-      <li data-r><button type="button" class="shot-btn" data-szoom><img lang="en" src="../assets/studio/space.en.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Studio's space: a card for every film, the ones waiting for you first, and on the right the place to start a new one"><img lang="zh" src="../assets/studio/space.zh.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Studio 的空间：每支片子一张卡，等你的排在最前，右边一列开新片子"></button><h3><span lang="en">See where it stands</span><span lang="zh">片子走到哪</span></h3><p><span lang="en">The row along the top is the film's steps: concept, outline, storyboard, sound, first draft, delivery, each saying who is doing what. The column on the left is what to look at; the films waiting for you come first.</span><span lang="zh">顶上一排是这支片子的几步：立意、大纲、分镜、声音、初版、交付，每一步写着谁在做。左边一列是看什么；等你的片子排在最前。</span></p></li>
+      <li data-r><button type="button" class="shot-btn" data-szoom><img lang="en" src="../assets/studio/space.en.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Studio's space: a card for every film, the ones waiting for you first, and on the right the place to start a new one"><img lang="zh" src="../assets/studio/space.zh.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Studio 的空间：每支片子一张卡，等你的排在最前，右边一列开新片子"></button><h3><span lang="en">See where it stands</span><span lang="zh">片子走到哪</span></h3><p><span lang="en">The row along the top is the film's steps: concept, outline, script, storyboard, sound, first draft, delivery, each saying who is doing what. The column on the left is what to look at; the films waiting for you come first.</span><span lang="zh">顶上一排是这支片子的几步：立意、大纲、文案、分镜、声音、初版、交付，每一步写着谁在做。左边一列是看什么；等你的片子排在最前。</span></p></li>
       <li data-r><button type="button" class="shot-btn" data-szoom><img lang="en" src="../assets/studio/board.en.webp" width="1440" height="900" loading="lazy" decoding="async" alt="A storyboard waiting for you: a keyframe per shot, the shot the AI is unsure of marked"><img lang="zh" src="../assets/studio/board.zh.webp" width="1440" height="900" loading="lazy" decoding="async" alt="分镜在等你看：每一镜一张关键帧，AI 没把握的那一镜标出来"></button><h3><span lang="en">Point and say</span><span lang="zh">指着说</span></h3><p><span lang="en">A keyframe per shot, a timeline for the first draft. Select a shot, a second or a span, write a line and press “Add”: it becomes a note on that very place.</span><span lang="zh">分镜每一镜一张关键帧，初版是一条时间线。选中一个镜头、一秒或一段，写一句，点“加一条”，就是写给那一处的意见。</span></p></li>
       <li data-r><button type="button" class="shot-btn" data-szoom><img lang="en" src="../assets/studio/note.en.webp" width="1440" height="900" loading="lazy" decoding="async" alt="A first draft: a few seconds selected on the timeline and a note added about them, not sent yet"><img lang="zh" src="../assets/studio/note.zh.webp" width="1440" height="900" loading="lazy" decoding="async" alt="初版：时间线上选中几秒，加了一条关于这几秒的意见，还没发"></button><h3><span lang="en">Send them together</span><span lang="zh">攒几条一起发</span></h3><p><span lang="en">Notes gather in the right-hand column, each marked not sent, sent, or picked up. A summary shows them before anything goes; your words land in the project's REVIEW.md, and the agent carries on from them.</span><span lang="zh">意见攒在右边一列，每条写着还没发、发了，还是已经被取走。发出去之前先列一遍；你的原话记进项目的 REVIEW.md，agent 照着往下做。</span></p></li>
       <li data-r><button type="button" class="shot-btn" data-szoom><img lang="en" src="../assets/studio/decide.en.webp" width="1440" height="900" loading="lazy" decoding="async" alt="A concept waiting for you to pick: three concept cards with a frame each, the recommended one already picked"><img lang="zh" src="../assets/studio/decide.zh.webp" width="1440" height="900" loading="lazy" decoding="async" alt="立意在等你挑：三张立意卡各配一帧，推荐的那张已经选好"></button><h3><span lang="en">Decide on cards</span><span lang="zh">在卡片上定</span></h3><p><span lang="en">At the concept, the storyboard and the draft, what you decide is a few cards with the recommended one chosen. Change it with a click, or leave it, and send once.</span><span lang="zh">到了立意、分镜、初版，要你定的是几张卡，推荐的已经选好。点一下就换，不动就照推荐，最后发一次。</span></p></li>
@@ -857,8 +918,27 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
         <figure><button type="button" class="shot-btn" data-szoom><img lang="en" src="../assets/studio/theme-prism.en.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Studio in the Prism theme"><img lang="zh" src="../assets/studio/theme-prism.zh.webp" width="1440" height="900" loading="lazy" decoding="async" alt="棱镜主题的 Studio"></button><figcaption><b lang="en">Prism</b><b lang="zh">棱镜</b></figcaption></figure>
         <figure><button type="button" class="shot-btn" data-szoom><img lang="en" src="../assets/studio/theme-bridge.en.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Studio in the Bridge theme"><img lang="zh" src="../assets/studio/theme-bridge.zh.webp" width="1440" height="900" loading="lazy" decoding="async" alt="舰桥主题的 Studio"></button><figcaption><b lang="en">Bridge</b><b lang="zh">舰桥</b></figcaption></figure>
       </div>
-      <p class="studio-open"><span lang="en">Click the <strong>OVH Studio</strong> icon (the installer puts it in your applications), tell your agent “open Studio”, or run <code>bin/vh studio</code>: the same window each time. In English or Chinese, in three dark themes.<span class="fine">It reads and writes the project's own files. A new film still starts from a sentence to the agent, and shows up here as soon as it exists.</span></span><span lang="zh">点 <strong>OVH Studio</strong> 图标（安装脚本会把它放进你的应用程序），对 agent 说“打开 Studio”，或者运行 <code>bin/vh studio</code>：每次都是这一个窗口。中文或英文，三套深色主题。<span class="fine">它读写的就是项目里的文件。新片子仍从对 agent 说的一句话开始，一建好就出现在这里。</span></span></p>
+      <p class="studio-open"><span lang="en">Install <strong>OVH Studio</strong> from <a href="#start">Get started</a>. See the <a href="https://github.com/ZLHad/OpenVideoHarness/releases/tag/v0.10.0">v0.10.0 release</a>. In English or Chinese, in three dark themes.<span class="fine">It reads and writes the project files. A film starts from a request to the agent.</span></span><span lang="zh">在<a href="#start">快速开始</a>安装 <strong>OVH Studio</strong>，体验版见 <a href="https://github.com/ZLHad/OpenVideoHarness/releases/tag/v0.10.0">v0.10.0 Release</a>。支持中英文和三套深色主题。<span class="fine">它直接读写项目文件，新片子从给 agent 的需求开始。</span></span></p>
     </div>
+  </div>
+</section>
+
+<!-- the walk-through film: five minutes, from install to a finished film -->
+<section class="slide" id="tour" data-en="Walk-through" data-zh="5 分钟上手">
+  <div class="wrap">
+    <div class="head">
+      <div><p class="eyebrow" data-r><span lang="en">Walk-through film · 5:17 · with sound</span><span lang="zh">介绍片 · 5 分 17 秒 · 有声</span></p><h2 class="split"><span lang="en">Five minutes, <em>from install to a finished film.</em></span><span lang="zh">五分钟，<em>从装好走到成片。</em></span></h2></div>
+      <p class="lede" data-r><span lang="en">Installing it, three ways in, how a real 33-minute film was made step by step, and how it was reviewed in Studio. The walk-through was made with it too. Chinese narration and subtitles.</span><span lang="zh">怎么装，三种用法，一支 33 分钟的真片怎么一步步做出来，在 Studio 里怎么审。这支介绍片也是用它做的。中文配音、中文字幕。</span></p>
+    </div>
+    <figure class="studio-shot" data-r>
+      <div class="sfilm" id="tfilm">
+        <video playsinline preload="none" poster="img/tour.zh.jpg" data-poster-en="img/tour.en.jpg" data-poster-zh="img/tour.zh.jpg" data-aria-en="OpenVideoHarness walk-through, 5 minutes 17 seconds" data-aria-zh="OpenVideoHarness 介绍片，5 分 17 秒">
+          <source src="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-1080p-3750c1a5.mp4" type="video/mp4">
+        </video>
+        <button type="button" class="bigplay" data-aria-en="Play the walk-through with sound" data-aria-zh="带声音播放介绍片"><span><span lang="en">Play with sound</span><span lang="zh">带声音播放</span></span></button>
+      </div>
+      <figcaption><span lang="en">Streams from the repo's GitHub release once you press play. Download: <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-1080p-3750c1a5.mp4">1080p, 164 MB</a> · <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-4k-1cf1059a.mp4">4K, 740 MB</a></span><span lang="zh">按下播放才从仓库的 GitHub Release 加载。下载：<a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-1080p-3750c1a5.mp4">1080p，164 MB</a> · <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-4k-1cf1059a.mp4">4K，740 MB</a></span></figcaption>
+    </figure>
   </div>
 </section>
 
@@ -874,7 +954,7 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
           <li data-r><div><h3><span lang="en">Install on macOS or Linux</span><span lang="zh">在 macOS 或 Linux 安装</span></h3><div class="cmd"><span class="p" aria-hidden="true">$ </span><code data-copy-text>curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install.sh | bash</code><button type="button" class="copy" data-aria-en="Copy the install command" data-aria-zh="复制安装命令">Copy</button></div></div></li>
           <li data-r><div><h3><span lang="en">Pick a way in</span><span lang="zh">选一个入口</span></h3>
             <ul class="ways">
-              <li><b><span lang="en">Studio</span><span lang="zh">Studio</span></b><span lang="en">Open <strong>OVH Studio</strong> from your applications (or run <code>bin/vh studio</code> in the install folder), choose your signed-in Claude Code or Codex in the agent column, and click <strong>Set it up</strong> if prompted.</span><span lang="zh">从应用程序打开 <strong>OVH Studio</strong>（或在安装目录运行 <code>bin/vh studio</code>），在右栏选已登录的 Claude Code 或 Codex，看到适配器提示时点<strong>装上</strong>。</span><div class="ways-cmds"><div class="cmd"><span class="p" aria-hidden="true">$ </span><code data-copy-text>cd ~/OpenVideoHarness &amp;&amp; bin/vh studio</code><button type="button" class="copy" data-aria-en="Copy the Studio launch command" data-aria-zh="复制 Studio 启动命令">Copy</button></div></div></li>
+              <li><b><span lang="en">Studio</span><span lang="zh">Studio</span></b><span lang="en">Install the <a href="https://github.com/ZLHad/OpenVideoHarness/releases/tag/v0.10.0">v0.10.0 Studio preview</a>, then open OVH Studio from Applications.</span><span lang="zh">安装 <a href="https://github.com/ZLHad/OpenVideoHarness/releases/tag/v0.10.0">Studio v0.10.0 体验版</a>，再从应用程序打开 OVH Studio。</span><div class="ways-cmds"><div class="cmd"><span class="p" aria-hidden="true">$ </span><code data-copy-text>curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install.sh | bash -s -- --studio</code><button type="button" class="copy" data-aria-en="Copy the Studio preview install command" data-aria-zh="复制 Studio 体验版安装命令">Copy</button></div></div></li>
               <li><b><span lang="en">Terminal</span><span lang="zh">终端</span></b><span lang="en">In the install folder, start Codex or Claude Code, then send your request.</span><span lang="zh">在安装目录里启动 Codex 或 Claude Code，再发送需求。</span><div class="ways-cmds"><div class="cmd"><span class="p" aria-hidden="true">$ </span><code data-copy-text>cd ~/OpenVideoHarness &amp;&amp; codex</code><button type="button" class="copy" data-aria-en="Copy the Codex command" data-aria-zh="复制 Codex 命令">Copy</button></div><div class="cmd"><span class="p" aria-hidden="true">$ </span><code data-copy-text>cd ~/OpenVideoHarness &amp;&amp; claude</code><button type="button" class="copy" data-aria-en="Copy the Claude Code command" data-aria-zh="复制 Claude Code 命令">Copy</button></div></div></li>
               <li><b><span lang="en">Desktop app</span><span lang="zh">桌面 App</span></b><span lang="en">In the Claude Code or Codex app, open the install folder (<code>~/OpenVideoHarness</code>) as the project.</span><span lang="zh">在 Claude Code 或 Codex 的桌面 App 里，把安装目录（<code>~/OpenVideoHarness</code>）当作项目打开。</span></li>
               <li><b><span lang="en">Any folder</span><span lang="zh">别的文件夹</span></b><span lang="en">The installer registers a skill for both agents, so “make a video …” finds the workbench from any project. Only the skill:</span><span lang="zh">安装时给两个 agent 都注册了 skill，在任何项目里说“做一支视频……”都能找到工作台。只装 skill：</span><div class="ways-cmds"><div class="cmd"><span class="p" aria-hidden="true">$ </span><code data-copy-text>npx skills add https://github.com/ZLHad/OpenVideoHarness --skill open-video-harness</code><button type="button" class="copy" data-aria-en="Copy the command that installs the skill alone" data-aria-zh="复制只装 skill 的命令">Copy</button></div>
@@ -948,9 +1028,9 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
     </div>
     <div class="features" id="cards">
       <article class="card" data-r><div class="ill ill-idea" aria-hidden="true"><i></i><i></i><i></i></div><span class="n">01</span><h3><span lang="en">Idea first</span><span lang="zh">先想立意</span></h3><p><span lang="en">Two or three concept cards, each with one frame and a hook, before a line of code. It names what every other video on the topic looks like, and steers away.</span><span lang="zh">写代码之前，先出两三张立意卡，每张配一帧画面和一个钩子。它会先说出同题视频都长什么样，然后避开。</span></p><span class="where">playbook/12-ideation.md</span></article>
-      <article class="card" data-r><div class="ill ill-nine" aria-hidden="true"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:5"></i><i style="--i:4"></i><i style="--i:3"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i></div><span class="n">02</span><h3><span lang="en"><span data-n="types">Eleven</span> workflows</span><span lang="zh"><span data-n="types">十一</span>类工作流</span></h3><p><span lang="en">Science shorts, 3Blue1Brown-style explainers, launch films, music videos, data stories, paper talks, hand-drawn shorts, meme edits, long explainers, and your own footage and photos.</span><span lang="zh">科普短视频、3Blue1Brown 风格讲解、产品发布片、MV、数据故事、论文讲解、手绘短片、梗图快剪、长讲解，还有你自己的素材和照片。</span></p><span class="where">video-types/</span></article>
+      <article class="card" data-r><div class="ill ill-nine" aria-hidden="true"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:5"></i><i style="--i:4"></i><i style="--i:3"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i></div><span class="n">02</span><h3><span lang="en"><span data-n="types">Twelve</span> workflows</span><span lang="zh"><span data-n="types">十二</span>类工作流</span></h3><p><span lang="en">Science shorts, 3Blue1Brown-style explainers, launch films, music videos, data stories, paper talks, hand-drawn shorts, meme edits, long explainers, software tutorials, and your own footage and photos.</span><span lang="zh">科普短视频、3Blue1Brown 风格讲解、产品发布片、MV、数据故事、论文讲解、手绘短片、梗图快剪、长讲解、软件使用教程，还有你自己的素材和照片。</span></p><span class="where">video-types/</span></article>
       <article class="card" data-r><div class="ill ill-gates" aria-hidden="true"><i style="--i:0">1</i><i style="--i:1">2</i><i style="--i:2">3</i></div><span class="n">03</span><h3><span lang="en">You decide where it costs</span><span lang="zh">贵的地方由你拍板</span></h3><p><span lang="en">The direction and the first draft, and the storyboard too when the film is long, heavy to render or paid. Name anything else you want to own: the hook, the style, the voice, the cover. Or say "quick" and it runs straight through.</span><span lang="zh">创意方向和初版；片子长、渲染重或要花钱时，再加分镜。还想亲自定别的，点名就行：钩子、风格、配音、封面。说"快速出一版"，它就一口气做完。</span></p><span class="where">CLAUDE.md · director mode</span></article>
-      <article class="card" data-r><div class="ill ill-sheet" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span class="n">04</span><h3><span lang="en">It checks its own work</span><span lang="zh">自己检查自己</span></h3><p><span lang="en">Claude can't watch video. So it reads contact sheets against a <span data-n="checklist">20</span>-point checklist, measures the audio, and a second Claude with a fresh context scores the draft on <span data-n="scores">8</span> points.</span><span lang="zh">Claude 看不了视频，所以它看联系表、对照 <span data-n="checklist">20</span> 条清单改，用数据查声音；再由一个全新上下文的 Claude 按 <span data-n="scores">8</span> 项给初版打分。</span></p><span class="where">templates/TASTE_CHECKLIST.md</span></article>
+      <article class="card" data-r><div class="ill ill-sheet" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span class="n">04</span><h3><span lang="en">It checks its own work</span><span lang="zh">自己检查自己</span></h3><p><span lang="en">An agent can't watch video. So it reads contact sheets against a <span data-n="checklist">20</span>-point checklist, measures the audio, and a fresh-context reviewer scores the draft on <span data-n="scores">8</span> points.</span><span lang="zh">agent 看不了视频，所以它看联系表、对照 <span data-n="checklist">20</span> 条清单改，用数据查声音；再由全新上下文的独立评审按 <span data-n="scores">8</span> 项给初版打分。</span></p><span class="where">templates/TASTE_CHECKLIST.md</span></article>
       <article class="card" data-r><div class="ill ill-eq" aria-hidden="true"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i></div><span class="n">05</span><h3><span lang="en">Sound, as code</span><span lang="zh">声音也是代码</span></h3><p><span lang="en">Chinese and English voiceover, two-language subtitles, a score and <span data-n="sfx">21</span> sound effects written as code, every cue on its frame, mixed to −14 LUFS.</span><span lang="zh">中英配音、双语字幕，配乐和 <span data-n="sfx">21</span> 个音效都用代码写，每个卡点落在它那一帧，混音到 −14 LUFS。</span></p><span class="where">bin/vh tts · music · sfx · mix · qa</span></article>
       <article class="card wide" data-r>
         <div class="txt">
@@ -971,7 +1051,7 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
           <div class="ft-out" id="ftOut" aria-live="polite"></div>
         </div>
       </article>
-      <article class="card" data-r><div class="ill ill-orbit" aria-hidden="true"><i style="--i:0;background:#7CF7FF;color:#7CF7FF"></i><i style="--i:1;background:#9D8CFF;color:#9D8CFF"></i><i style="--i:2;background:#F07CFF;color:#F07CFF"></i><i style="--i:3;background:#FFC9A6;color:#FFC9A6"></i><i style="--i:4;background:#7CF5C8;color:#7CF5C8"></i><i style="--i:5;background:#6B8CFF;color:#6B8CFF"></i></div><span class="n">07</span><h3><span lang="en"><span data-n="styles">43</span> styles, 3D and Blender</span><span lang="zh"><span data-n="styles">43</span> 种风格，还有 3D</span></h3><p><span lang="en">A style library to borrow from, each with a rendered sample. 3D models go in a Three.js layer under the 2D; when a shot needs real glass or a million stars, Claude drives Blender from Python.</span><span lang="zh">风格库可以借来用，每种都带实际渲染的样片。3D 模型放进 2D 下面的 Three.js 层；要真玻璃、上百万颗星时，Claude 写 Python 驱动 Blender。</span></p><span class="where">styles/ · engines/blender.md</span></article>
+      <article class="card" data-r><div class="ill ill-orbit" aria-hidden="true"><i style="--i:0;background:#7CF7FF;color:#7CF7FF"></i><i style="--i:1;background:#9D8CFF;color:#9D8CFF"></i><i style="--i:2;background:#F07CFF;color:#F07CFF"></i><i style="--i:3;background:#FFC9A6;color:#FFC9A6"></i><i style="--i:4;background:#7CF5C8;color:#7CF5C8"></i><i style="--i:5;background:#6B8CFF;color:#6B8CFF"></i></div><span class="n">07</span><h3><span lang="en"><span data-n="styles">43</span> styles, 3D and Blender</span><span lang="zh"><span data-n="styles">43</span> 种风格，还有 3D</span></h3><p><span lang="en">A style library to borrow from, each with a rendered sample. 3D models go in a Three.js layer under the 2D; when a shot needs real glass or a million stars, the agent drives Blender from Python.</span><span lang="zh">风格库可以借来用，每种都带实际渲染的样片。3D 模型放进 2D 下面的 Three.js 层；要真玻璃、上百万颗星时，agent 写 Python 驱动 Blender。</span></p><span class="where">styles/ · engines/blender.md</span></article>
     </div>
   </div>
 </section>
@@ -994,23 +1074,23 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
         <div class="panel" data-r data-step>
           <h4><span lang="en">Reads</span><span lang="zh">读</span> <span class="sub"><span lang="en">know-how, written as markdown</span><span lang="zh">写成 markdown 的门道</span></span></h4>
           <div class="tiles">
-            <div class="tile"><code>video-types/</code><span lang="en"><span data-n="types">11</span> workflows</span><span lang="zh"><span data-n="types">11</span> 类工作流</span></div>
+            <div class="tile"><code>video-types/</code><span lang="en"><span data-n="types">12</span> workflows</span><span lang="zh"><span data-n="types">12</span> 类工作流</span></div>
             <div class="tile"><code>playbook/</code><span lang="en"><span data-n="playbook">13</span> know-how docs</span><span lang="zh"><span data-n="playbook">13</span> 篇通用知识</span></div>
             <div class="tile"><code>styles/</code><span lang="en"><span data-n="styles">43</span> styles</span><span lang="zh"><span data-n="styles">43</span> 种风格</span></div>
-            <div class="tile"><code>recipes/</code><span lang="en"><span data-n="recipes">75</span> recipes, <span data-n="grammar">24</span> shot cards</span><span lang="zh"><span data-n="recipes">75</span> 张配方、<span data-n="grammar">24</span> 张镜头卡</span></div>
+            <div class="tile"><code>recipes/</code><span lang="en"><span data-n="recipes">80</span> recipes, <span data-n="grammar">24</span> shot cards</span><span lang="zh"><span data-n="recipes">80</span> 张配方、<span data-n="grammar">24</span> 张镜头卡</span></div>
             <div class="tile"><code>templates/</code><span lang="en"><span data-n="templates">11</span> project files</span><span lang="zh"><span data-n="templates">11</span> 个项目模板</span></div>
             <div class="tile"><code>cases/ showcase/</code><span lang="en"><span data-n="cases">15</span> case studies, <span data-n="showcase">5</span> films</span><span lang="zh"><span data-n="cases">15</span> 个案例、<span data-n="showcase">5</span> 支样片</span></div>
           </div>
         </div>
         <div class="panel" data-r data-step>
           <h4><span lang="en">Runs</span><span lang="zh">跑</span> <span class="sub"><span lang="en">one CLI, <span data-n="commands">74</span> commands, <span data-n="engines">5</span> engines</span><span lang="zh">一个命令行，<span data-n="commands">74</span> 条命令，<span data-n="engines">5</span> 个引擎</span></span></h4>
-          <div class="cli"><code>bin/vh</code><span>new · edit · render · check · gate · studio · footage · image · tts · music</span></div>
+          <div class="cli"><code>bin/vh</code><span>new · edit · render · check · gate · footage · image · tts · music</span></div>
           <div class="down" aria-hidden="true">↓</div>
           <div class="engines-row"><span>HyperFrames</span><span>canvas + Three.js</span><span>p5.brush</span><span>Manim</span><span>Blender</span></div>
         </div>
       </div>
       <div class="arch-flow" data-r>
-        <div class="flow-label"><span><span lang="en">Each film is a project folder:</span><span lang="zh">每支片子是一个项目目录：</span> <code>projects/&lt;date&gt;-&lt;slug&gt;/</code></span><span class="legend"><span><i class="c"></i><span lang="en">you decide, in Studio or on a review page</span><span lang="zh">你拍板，在 Studio 里或一页审阅页上</span></span><span><i></i><span lang="en">Claude checks itself</span><span lang="zh">Claude 自查</span></span><span><i class="a"></i><span lang="en">a request, moving through</span><span lang="zh">一条需求走过的路</span></span></span></div>
+        <div class="flow-label"><span><span lang="en">Each film is a project folder:</span><span lang="zh">每支片子是一个项目目录：</span> <code>projects/&lt;date&gt;-&lt;slug&gt;/</code></span><span class="legend"><span><i class="c"></i><span lang="en">you decide, in Studio or on a review page</span><span lang="zh">你拍板，在 Studio 里或一页审阅页上</span></span><span><i></i><span lang="en">the agent checks itself</span><span lang="zh">agent 自查</span></span><span><i class="a"></i><span lang="en">a request, moving through</span><span lang="zh">一条需求走过的路</span></span></span></div>
         <ol class="track">
           <li data-step><span lang="en">Idea</span><span lang="zh">立意</span><small><span lang="en">2–3 concept cards</span><span lang="zh">2–3 张立意卡</span></small></li>
           <li class="gate" data-step><span lang="en">① You</span><span lang="zh">① 你</span><small><span lang="en">pick one</span><span lang="zh">选一张</span></small></li>
@@ -1060,9 +1140,10 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
       <div class="station" data-r>
         <h3><b>03</b><span lang="en">Make</span><span lang="zh">做</span></h3>
         <ul>
+          <li><span class="k"><code>--engine page</code></span><span><span lang="en">no engine: write a single page on the <code>window.film</code> contract; frame capture, render, checks and local review pages still work</span><span lang="zh">不用引擎：自己写一个守 <code>window.film</code> 合约的页面，取帧、渲染、检查和本地审阅照样用</span></span></li>
           <li><span class="k"><code>edit</code></span><span><span lang="en">an edit list: pages, images, footage, other films and sound in a row; gate ②'s animatic as grey slates</span><span lang="zh">剪辑表：页面、图片、实拍素材、别的片子和声音排成一列；关卡 ② 的 animatic 先是灰卡</span></span></li>
-          <li><span class="k"><code>components</code></span><span><span lang="en"><span data-n="components">6</span> motion components: a spring scene, a page turn, paper seams, a chapter bar, a build-up, a film finish</span><span lang="zh"><span data-n="components">6</span> 个动效组件：弹簧场景、翻页、纸面转场、章节进度条、逐渐建成、成片收尾</span></span></li>
-          <li><span class="k"><code>recipes</code></span><span><span lang="en"><span data-n="recipes">75</span> shot recipes, <span data-n="sequences">11</span> whole-film skeletons, <span data-n="grammar">24</span> shot-grammar cards</span><span lang="zh"><span data-n="recipes">75</span> 张镜头配方、<span data-n="sequences">11</span> 条全片骨架、<span data-n="grammar">24</span> 张镜头语法卡</span></span></li>
+          <li><span class="k"><code>components</code></span><span><span lang="en"><span data-n="components">8</span> motion components: a spring scene, a page turn, paper seams, a chapter bar, a build-up, a film finish, a tutorial's stage, a source plate</span><span lang="zh"><span data-n="components">8</span> 个动效组件：弹簧场景、翻页、纸面转场、章节进度条、逐渐建成、成片收尾、教程操作台、出处铭牌</span></span></li>
+          <li><span class="k"><code>recipes</code></span><span><span lang="en"><span data-n="recipes">80</span> shot recipes, <span data-n="sequences">11</span> whole-film skeletons, <span data-n="grammar">24</span> shot-grammar cards</span><span lang="zh"><span data-n="recipes">80</span> 张镜头配方、<span data-n="sequences">11</span> 条全片骨架、<span data-n="grammar">24</span> 张镜头语法卡</span></span></li>
           <li><span class="k"><code>--three</code></span><span><span lang="en">canvas-film's Three.js layer: GLB models under the 2D, their clips on the narration's words</span><span lang="zh">canvas-film 的 Three.js 层：GLB 模型画在 2D 下面，动作挂在旁白的字上</span></span></li>
           <li><span class="k">Blender</span><span><span lang="en">path-traced shots, or only the asset, tidied and checked for the Three.js layer</span><span lang="zh">路径追踪的镜头；或者只做资产，整理、检查好交给 Three.js 层</span></span></li>
           <li><span class="k"><code>tts</code> · <code>music</code> · <code>mix</code></span><span><span lang="en">voiceover, a score written as code, the mix</span><span lang="zh">配音、用代码写的配乐、混音</span></span></li>
@@ -1071,7 +1152,7 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
       <div class="station" data-r>
         <h3><b>04</b><span lang="en">Check &amp; deliver</span><span lang="zh">查与交</span></h3>
         <ul>
-          <li><span class="k"><code>studio</code> · <code>gate</code></span><span><span lang="en">Studio's window: every film, its stops, your notes and the agent; a stop for your sign-off in one command</span><span lang="zh">Studio 的窗口：所有片子、每一站、你的点评和 agent；一条命令停下来等你拍板</span></span></li>
+          <li><span class="k"><code>gate</code></span><span><span lang="en">Build a local page for your review at each stop</span><span lang="zh">在每个关卡生成本地审阅页，等你拍板</span></span></li>
           <li><span class="k"><code>check</code> · <code>determinism</code></span><span><span lang="en">the film against its brief; each frame really a function of t</span><span lang="zh">对着 Brief 查成片；查每一帧是不是只由 t 决定</span></span></li>
           <li><span class="k"><code>render</code></span><span><span lang="en">parallel, resumable chunks; <code>--motion-blur N</code> for sub-frame blur, <code>--alpha</code> for a transparent film; an edit list redraws only what changed</span><span lang="zh">分块并行、能续渲；<code>--motion-blur N</code> 加子帧运动模糊，<code>--alpha</code> 出透明底；剪辑表只重画改过的部分</span></span></li>
           <li><span class="k"><code>patch</code> · <code>versions</code></span><span><span lang="en">a few seconds redrawn in a finished film; compare renders, or go back</span><span lang="zh">只重画成片里的几秒；对比各版，或者退回</span></span></li>
@@ -1079,7 +1160,7 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
         </ul>
       </div>
     </div>
-    <p class="fine map-note" data-r><span lang="en"><code>bin/vh doctor</code> says which of the <span data-n="modules">44</span> outside programs, packages, models and services this machine can use.</span><span lang="zh"><code>bin/vh doctor</code> 告诉你这台机器能用上 <span data-n="modules">44</span> 个外接模块里的哪些。</span></p>
+    <p class="fine map-note" data-r><span lang="en"><code>bin/vh doctor</code> says which of the <span data-n="modules">40</span> outside programs, packages, models and services this machine can use.</span><span lang="zh"><code>bin/vh doctor</code> 告诉你这台机器能用上 <span data-n="modules">40</span> 个外接模块里的哪些。</span></p>
   </div>
 </section>
 
@@ -1119,8 +1200,8 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
     <div class="head">
       <div><p class="eyebrow" data-r><b>08</b><span lang="en">Showcase · hover to preview, click for sound</span><span lang="zh">作品 · 悬停预览，点击带声音播放</span></p><h2 class="split"><span lang="en">Each from <em>one sentence.</em></span><span lang="zh">每一支，<em>都从一句话开始。</em></span></h2></div>
       <div class="sees-box" data-r>
-        <button class="toggle" id="sees" aria-pressed="false"><i></i><span lang="en">What Claude sees</span><span lang="zh">Claude 看到的</span></button>
-        <p class="sees-note" id="seesNote" hidden><span lang="en">Claude can't watch video. It reviews contact sheets: frames tiled with their timecodes.</span><span lang="zh">Claude 看不了视频，它审的是联系表：按时间码平铺的一帧帧画面。</span></p>
+        <button class="toggle" id="sees" aria-pressed="false"><i></i><span lang="en">What the agent sees</span><span lang="zh">agent 看到的</span></button>
+        <p class="sees-note" id="seesNote" hidden><span lang="en">An agent can't watch video. It reviews contact sheets: frames tiled with their timecodes.</span><span lang="zh">agent 看不了视频，它审的是联系表：按时间码平铺的一帧帧画面。</span></p>
       </div>
     </div>
     <div class="films" id="films">
@@ -1178,13 +1259,18 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
 <section class="slide" id="styles" data-en="Styles" data-zh="风格">
   <div class="wrap">
     <div class="head">
-      <div><p class="eyebrow" data-r><b>09</b><span lang="en">Style library · click one to hear it</span><span lang="zh">风格库 · 点开能听声音</span></p><h2 class="split"><span lang="en">43 styles. <em>Not one default look.</em></span><span lang="zh">43 种风格，<em>不再千篇一律。</em></span></h2></div>
-      <p class="lede styles-lede" data-r><span lang="en">Left alone, AI video drifts to one look: dark background, glow, glass cards. Each style here comes with a sample that was really rendered.</span><span lang="zh">放任不管，AI 视频会趋向同一张脸：暗底、发光、玻璃卡片。这里每种风格都带一段实际渲染的样片。</span></p>
+      <div><p class="eyebrow" data-r><b>09</b><span lang="en">Style library · point at one, click to hear it</span><span lang="zh">风格库 · 指着看，点开听</span></p><h2 class="split"><span lang="en">One sentence, <em><span data-n="styles">43</span> ways to draw it.</em></span><span lang="zh">同一句话，<em><span data-n="styles">43</span> 种画法。</em></span></h2></div>
+      <p class="lede styles-lede" data-r><span lang="en">Every sample says the same line, “Every frame is code.” Only the style changes. Left alone, AI video drifts to one look: dark background, glow, glass cards.</span><span lang="zh">每段样片演的都是同一句“每一帧，都是代码”，不同的只有风格。放任不管，AI 视频会趋向同一张脸：暗底、发光、玻璃卡片。</span></p>
     </div>
-    <div class="wall-stage"><div class="wall" id="wall"></div></div>
-    <div class="lib-head" data-r><h3><span lang="en">Recipes and components, as the agent sees them</span><span lang="zh">配方和组件，agent 看到的样子</span></h3><p class="fine"><span lang="en"><span data-n="recipes">75</span> shot recipes, <span data-n="sequences">11</span> whole-film skeletons, <span data-n="grammar">24</span> shot-grammar cards and <span data-n="components">6</span> motion components, each move with a contact sheet like these. Click one to enlarge it.</span><span lang="zh"><span data-n="recipes">75</span> 张镜头配方、<span data-n="sequences">11</span> 条全片骨架、<span data-n="grammar">24</span> 张镜头语法卡、<span data-n="components">6</span> 个动效组件，每个动作都配这样一张联系表。点开放大。</span></p></div>
+    <div class="sty" id="sty">
+      <canvas class="sty-cv" id="styCv" aria-hidden="true"></canvas>
+      <div class="wall" id="wall">
+        <button type="button" class="sty-stage" id="styStage"><span class="sty-vid" id="styVid"></span><span class="sty-cap"><b><span lang="en" id="styEn"></span><span lang="zh" id="styZh"></span></b><small><code id="stySlug"></code></small></span><span class="sty-n" id="styN"></span><i class="sty-bar" id="styBar" aria-hidden="true"></i></button>
+      </div>
+    </div>
+    <div class="lib-head" data-r><h3><span lang="en">Recipes and components, as the agent sees them</span><span lang="zh">配方和组件，agent 看到的样子</span></h3><p class="fine"><span lang="en"><span data-n="recipes">80</span> shot recipes, <span data-n="sequences">11</span> whole-film skeletons, <span data-n="grammar">24</span> shot-grammar cards and <span data-n="components">8</span> motion components, each move with a contact sheet like these. Click one to enlarge it.</span><span lang="zh"><span data-n="recipes">80</span> 张镜头配方、<span data-n="sequences">11</span> 条全片骨架、<span data-n="grammar">24</span> 张镜头语法卡、<span data-n="components">8</span> 个动效组件，每个动作都配这样一张联系表。点开放大。</span></p></div>
     <div class="lib">
-      <figure class="lib-item" data-r><button type="button" data-zoom><img src="../../components/build-up/sample/media/sheet.jpg" width="1600" height="360" loading="lazy" decoding="async" alt="Contact sheet of the build-up component: a tower rising floor by floor and a stepped block dropping in"></button><figcaption><code>build-up</code><span lang="en">pieces appear by a rule until the whole stands</span><span lang="zh">逐渐建成：零件按规则一块块出现，直到整体立起来</span></figcaption></figure>
+      <figure class="lib-item" data-r><button type="button" data-zoom><img src="../../components/ui-stage/sample/media/sheet.jpg" width="1600" height="360" loading="lazy" decoding="async" alt="Contact sheet of the ui-stage component: Chinese pinyin typing with a live keyboard, a cursor clicking in an app and a terminal printing output"></button><figcaption><code>ui-stage</code><span lang="en">software tutorials rebuilt in code: typing, keyboard, cursor and real captures</span><span lang="zh">教程操作台：打字、键盘联动、光标和真截图回放，不录屏</span></figcaption></figure>
       <figure class="lib-item" data-r><button type="button" data-zoom><img src="../../components/page-turn/sample/media/sheet.jpg" width="1600" height="360" loading="lazy" decoding="async" alt="Contact sheet of the page-turn component: years printed on pages that turn over"></button><figcaption><code>page-turn</code><span lang="en">a book page turns over; the turn is the cut</span><span lang="zh">翻页：书页翻过去，翻页本身就是剪辑点</span></figcaption></figure>
       <figure class="lib-item" data-r><button type="button" data-zoom><img src="../../recipes/type/media/decode-type.jpg" width="1600" height="360" loading="lazy" decoding="async" alt="Contact sheet of the decode-type recipe: a line of type decoding into place"></button><figcaption><code>decode-type</code><span lang="en">a recipe: type that decodes into place, then stays long enough to read</span><span lang="zh">一张配方：字解码到位，再停够读完的时间</span></figcaption></figure>
       <figure class="lib-item" data-r><button type="button" data-zoom><img src="../../recipes/data/media/chart-morph.jpg" width="1600" height="360" loading="lazy" decoding="async" alt="Contact sheet of the chart-morph recipe: a bar chart turning into an area chart"></button><figcaption><code>chart-morph</code><span lang="en">a recipe: one chart becomes another without a cut</span><span lang="zh">一张配方：一种图表不切镜地变成另一种</span></figcaption></figure>
@@ -1236,11 +1322,11 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
       <div class="faq-col">
         <details name="faq" open data-r>
           <summary><span lang="en">How is this different from just asking an agent?</span><span lang="zh">和直接让 AI 做有什么不同？</span></summary>
-          <div class="a"><span lang="en">An agent alone has taste but no process: nothing tells it to settle the idea before code, to check its frames, or to stop for you. We ran one small blind comparison: the workflow's films had the fresher ideas, while the floors-only films were judged better made, and what the reviewer flagged went into the checks. The process aims to save rework; that saving hasn't been measured yet. <a href="https://github.com/ZLHad/OpenVideoHarness/blob/main/docs/research/en/06-concept-first-ab.md" target="_blank" rel="noopener">The comparison ↗</a></span><span lang="zh">单靠 agent，有审美，但没有流程：没人让它先定立意再写代码、检查自己的帧、停下来等你。我们做过一次小的盲评：按流程做的点子更新，只守底线做的被评为做工更好；评审指出的问题后来都补进了检查。流程想省的是返工，这一点还没有量过。<a href="https://github.com/ZLHad/OpenVideoHarness/blob/main/docs/research/06-concept-first-ab.md" target="_blank" rel="noopener">实验记录 ↗</a></span></div>
+          <div class="a"><span lang="en">An agent alone has taste but no process: nothing tells it to settle the idea before code, to check its frames, or to stop for you. We ran two small blind comparisons: in note 06 the workflow's films had fresher ideas while floors-only films were judged better made, and in note 10 a no-engine page path tied the default workflow (6.92 vs 7.09). What reviewers flagged became checks; the process aims to save rework, and you can take <code>--engine page</code> whenever you want less up front. <a href="https://github.com/ZLHad/OpenVideoHarness/blob/main/docs/research/en/06-concept-first-ab.md" target="_blank" rel="noopener">Note 06 ↗</a> · <a href="https://github.com/ZLHad/OpenVideoHarness/blob/main/docs/research/en/10-page-vs-workflow.md" target="_blank" rel="noopener">Note 10 ↗</a></span><span lang="zh">单靠 agent，有审美，但没有流程：没人让它先定立意再写代码、检查自己的帧、停下来等你。我们做过两次小规模盲评：笔记 06 里按流程做的点子更新、只守底线的做工更好；笔记 10 里不用引擎（<code>--engine page</code>）对默认流程平均 6.92 对 7.09 不分高下。评审指出的问题后来都补进了检查，想少读文档也可以直接走 <code>--engine page</code>。<a href="https://github.com/ZLHad/OpenVideoHarness/blob/main/docs/research/06-concept-first-ab.md" target="_blank" rel="noopener">笔记 06 ↗</a> · <a href="https://github.com/ZLHad/OpenVideoHarness/blob/main/docs/research/10-page-vs-workflow.md" target="_blank" rel="noopener">笔记 10 ↗</a></span></div>
         </details>
         <details name="faq" data-r>
           <summary><span lang="en">What does it cost?</span><span lang="zh">要花多少钱？</span></summary>
-          <div class="a"><span lang="en">Rendering, music and sound effects run locally and cost nothing. What costs money is the agent itself (a Claude Code or Codex subscription, or API usage), plus any cloud voice, generated picture, generated music or generated video you choose, billed by that provider. A paid call needs a budget and is held against it before it is made; keys are always read from environment variables.</span><span lang="zh">渲染、配乐、音效都在本地跑，不花钱。要花的是 agent 本身（Claude Code 或 Codex 的订阅或 API 用量）；接云端配音、生成图、生成音乐或生成式视频时，按各家收费。付费调用要有预算，调用前先按预算占住；key 一律从环境变量读。</span></div>
+          <div class="a"><span lang="en">Rendering, music and sound effects run locally and cost nothing. What costs money is the agent itself (a Claude Code or Codex subscription, or API usage), plus any cloud voice, generated picture, generated music or generated video you choose, billed by that provider. A paid call needs a budget and is held against it before it is made; keys come from environment variables or Studio's Keychain settings, never from files.</span><span lang="zh">渲染、配乐、音效都在本地跑，不花钱。要花的是 agent 本身（Claude Code 或 Codex 的订阅或 API 用量）；接云端配音、生成图、生成音乐或生成式视频时，按各家收费。付费调用要有预算，调用前先按预算占住；key 从环境变量或 Studio 设置页（系统钥匙串）读，绝不写进文件。</span></div>
         </details>
         <details name="faq" data-r>
           <summary><span lang="en">How long does a film take?</span><span lang="zh">做一支要多久？</span></summary>
@@ -1252,7 +1338,7 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
         </details>
         <details name="faq" data-r>
           <summary><span lang="en">Does it work with Codex?</span><span lang="zh">能用 Codex 吗？</span></summary>
-          <div class="a"><span lang="en">Yes. Select Codex in Studio and use <strong>Choose model and effort</strong> to see what your account offers before sending the first request. The installer also registers the <code>open-video-harness</code> skill for Codex and Claude Code, so either agent can find the workbench from another folder.</span><span lang="zh">能。在 Studio 选 Codex，发送第一条需求前可点<strong>选择模型和推理档</strong>，查看账号能用的选项。安装脚本也给 Codex 和 Claude Code 注册 <code>open-video-harness</code> skill，从别的目录也能找到工作台。</span></div>
+          <div class="a"><span lang="en">Yes. Select Codex in Studio and use <strong>Choose model and effort</strong> to see what your account offers before sending the first request. The installer also registers the <code>open-video-harness</code> skill for Codex and Claude Code, so either agent can find the workbench from another folder.</span><span lang="zh">能。在 Studio 选 Codex，发送第一条需求前可点<strong>选模型和思考深度</strong>，查看账号能用的选项。安装脚本也给 Codex 和 Claude Code 注册 <code>open-video-harness</code> skill，从别的目录也能找到工作台。</span></div>
         </details>
       </div>
       <div class="faq-col">
@@ -1266,11 +1352,11 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
         </details>
         <details name="faq" data-r>
           <summary><span lang="en">What can't it do yet?</span><span lang="zh">现在还做不到什么？</span></summary>
-          <div class="a"><span lang="en">The agent can't watch or listen. It reads rendered frames and audio measurements, so the last look and listen are yours. The full workflow has only been run on macOS (Apple Silicon), and type 09 hasn't been tried on real footage yet.</span><span lang="zh">agent 看不了视频、听不了声音，只能看渲染出的帧、读声音的数据，所以最后一关还是要你看、你听。目前只在 macOS（Apple Silicon）上完整跑过，第 09 类剪辑还没用真实素材试过。</span></div>
+          <div class="a"><span lang="en">The agent can't watch or listen. It reads rendered frames and audio measurements, so the last look and listen are yours. The full workflow has only been run on macOS (Apple Silicon) — Linux has made one silent arm64 film in Docker and seven films with sound in an x86_64 container — and type 09 hasn't been tried on real footage yet.</span><span lang="zh">agent 看不了视频、听不了声音，只能看渲染出的帧、读声音的数据，所以最后一关还是要你看、你听。完整流程目前只在 macOS（Apple Silicon）上跑过——Linux 上在 Docker（arm64）里做过一支无声片、在云端容器（x86_64）里做过七支有声片——第 09 类剪辑还没用真实素材试过。</span></div>
         </details>
         <details name="faq" data-r>
           <summary><span lang="en">Where does the page load its media from?</span><span lang="zh">官网的图片和视频从哪里加载？</span></summary>
-          <div class="a"><span lang="en">The fonts and images are served with this site. Studio's demo and the showcase films stream from GitHub Releases when you press play. The film folders link to their source and downloads. For installation help on a slow network, see the wiki's <a href="https://github.com/ZLHad/OpenVideoHarness/wiki/China-Network" target="_blank" rel="noopener">China network ↗</a>.</span><span lang="zh">字体和图片随官网一起提供。Studio 演示和成片样例按下播放后才从 GitHub Releases 加载。每支样片的目录也提供源码和下载链接。网络慢时怎么安装，见 Wiki 的<a href="https://github.com/ZLHad/OpenVideoHarness/wiki/%E5%9B%BD%E5%86%85%E7%BD%91%E7%BB%9C" target="_blank" rel="noopener">国内网络 ↗</a>。</span></div>
+          <div class="a"><span lang="en">The fonts and images are served with this site. The two moving walls fetch their silent mosaic video from GitHub Releases when they scroll into view, and the Studio demo, 5-minute walk-through and showcase films stream only when you press play. For installation help on a slow network, see the wiki's <a href="https://github.com/ZLHad/OpenVideoHarness/wiki/China-Network" target="_blank" rel="noopener">China network ↗</a>.</span><span lang="zh">字体和图片随官网一起提供。两面动态墙滚到视野里才从 GitHub Releases 加载无声拼图视频，Studio 演示、5 分钟介绍片和样片则只在按下播放后才开始加载。网络慢时怎么安装，见 Wiki 的<a href="https://github.com/ZLHad/OpenVideoHarness/wiki/%E5%9B%BD%E5%86%85%E7%BD%91%E7%BB%9C" target="_blank" rel="noopener">国内网络 ↗</a>。</span></div>
         </details>
         <details name="faq" data-r>
           <summary><span lang="en">Is it an Anthropic project?</span><span lang="zh">是 Anthropic 官方项目吗？</span></summary>
@@ -1329,6 +1415,7 @@ html[data-lang="zh"] .layer.harness::after { content: "缺的那一层"; }
   <div class="lb-card"><div id="lbMedia"></div><div class="lb-cap" id="lbCap"></div></div>
 </div>
 
+<script src="reel/shots.js"></script>
 <script>
 (() => {
 'use strict';
@@ -1351,9 +1438,11 @@ const T = {
     check: (f, o, d, n) => `Frame ${f}, rendered again right after frame ${o}: ${d.toLocaleString('en')} of ${n.toLocaleString('en')} pixels differ.` + (d ? '' : ' Identical.'),
     play: 'Play', pause: 'Pause',
     copy: 'Copy', copied: 'Copied', select: 'Selected',
-    sheet: name => `${name}: the contact sheet Claude reviews`,
+    sheet: name => `${name}: the contact sheet the agent reviews`,
     tile: name => `${name}: play with sound`,
     yours: '<b>+ yours</b><small>borrow the grammar, not the shots</small>',
+    shotNav: ['Previous shot of this film', 'Next shot of this film', 'See it in the one take'],
+    styleNav: ['Previous style', 'Next style'],
     lib: name => `${name}: its contact sheet`,
   },
   zh: {
@@ -1364,9 +1453,11 @@ const T = {
     check: (f, o, d, n) => `第 ${f} 帧，紧接在第 ${o} 帧之后重渲：${n.toLocaleString('zh')} 个像素里有 ${d.toLocaleString('zh')} 个不同。` + (d ? '' : '完全一致。'),
     play: '播放', pause: '暂停',
     copy: '复制', copied: '已复制', select: '已选中',
-    sheet: name => `${name}：Claude 审片时看的联系表`,
+    sheet: name => `${name}：agent 审片时看的联系表`,
     tile: name => `${name}：带声音播放`,
     yours: '<b>+ 你的</b><small>借语法，不抄镜头</small>',
+    shotNav: ['这支片子的上一镜', '这支片子的下一镜', '在一镜到底里看'],
+    styleNav: ['上一个风格', '下一个风格'],
     lib: name => `${name}：它的联系表`,
   },
 };
@@ -1404,7 +1495,7 @@ const stylePath = (slug, f) => `../../styles/${slug}/media/${f}`;   // the 5 s s
 // asset (tools/media.txt, release styles-media), named here. Its tile plays the preview; the lightbox plays the release
 // file through <source type="video/mp4"> once STYLES_MEDIA_UPLOADED is true (flip it when the maintainer has uploaded
 // them), and the preview until then. tools/readme.py check holds this list to tools/media.txt and the styles' specs.
-const STYLES_MEDIA_UPLOADED = false;
+const STYLES_MEDIA_UPLOADED = true;
 const RELEASE_SAMPLES = {
   'chalkboard': 'chalkboard-6ac99c95.mp4',
   'dark-studio-3d': 'dark-studio-3d-814b8863.mp4',
@@ -1418,10 +1509,17 @@ const RELEASE_SAMPLES = {
   'whiteboard': 'whiteboard-b8f99591.mp4',
 };
 const hoverClip = slug => stylePath(slug, slug in RELEASE_SAMPLES ? 'preview.mp4' : 'swatch.mp4');
-const fullClip = slug => !(slug in RELEASE_SAMPLES) ? { src: stylePath(slug, 'swatch.mp4') }
-  : STYLES_MEDIA_UPLOADED ? { src: `https://github.com/ZLHad/OpenVideoHarness/releases/download/styles-media/${RELEASE_SAMPLES[slug]}`, type: 'video/mp4' }
+const fullClip = slug => !(slug in RELEASE_SAMPLES) ? { src: stylePath(slug, 'swatch.mp4'), poster: stylePath(slug, 'poster.jpg') }
+  : STYLES_MEDIA_UPLOADED ? { files: [`https://github.com/ZLHad/OpenVideoHarness/releases/download/styles-media/${RELEASE_SAMPLES[slug]}`, stylePath(slug, 'preview.mp4')], poster: stylePath(slug, 'poster.jpg') }
   : { src: stylePath(slug, 'preview.mp4'), loop: true };
-const thumbPath = slug => `img/styles/${slug}.jpg`;                   // a 384 x 216 copy of its poster, for the galaxy and the wall
+const thumbPath = slug => `img/styles/${slug}.jpg`;                   // a 384 x 216 copy of its poster, for the galaxy
+// the styles in the order of their tiles in the mosaic video (styles-wall, 8 to a row, 320 x 180 each): neighbours contrast
+const STYLE_TILES = ['monumental-scifi', 'symmetry-pastel', 'shadow-puppet', 'watercolor-pastoral', 'era-media-relay', 'bubble-chart-story', 'y2k-chrome', 'dunhuang-mural', 'ink-wash', 'pastel-ui', 'synthwave-outrun', 'isotype', 'guochao-festive', 'neon-step-print', 'map-explainer', 'silhouette-papercut', 'risograph', 'lacquer-screen', 'walk-in-world', 'tabletop-miniature', 'deep-space-explainer', 'crt-terminal', 'visual-investigation', 'dark-math', 'whiteboard', 'paper-desk-dossier', 'clockwork-map', 'gold-line-dark', 'cutout-jazz', 'blueprint', 'chalkboard', 'bouncy-flat-2d', 'pixel-16bit', 'editorial-data', 'halftone-comic', 'swiss-grid-type', 'product-keynote', 'iso-anatomy', 'brutalist-meme', 'fui-hud', 'scratched-type', 'archival-pan-zoom', 'dark-studio-3d'];
+const R = window.REEL || { order: [], shots: {}, films: {}, dive: [], mosaic: { cols: 8, w: 320, h: 180 }, release: {} };   // the films' shots (reel/shots.js); without it the rest of the page still works
+const MEDIA = 'https://github.com/ZLHad/OpenVideoHarness/releases/download/media/';
+const here = location.protocol === 'file:' || /^(localhost|127\.|\[::1\])/.test(location.hostname);   // a clone: tools/fetch_media.sh puts the files in media/
+const reelFile = (path, name) => [...(here ? [`media/${path}`] : []), MEDIA + name];
+const shotFiles = id => reelFile(`reel/${id}.mp4`, `reel-${id}-${R.release[id]}.mp4`);
 
 /* ---------- split headings into words (Chinese: characters) that rise in ---------- */
 const CJK = /[㐀-鿿豈-﫿]/;
@@ -1606,7 +1704,7 @@ onEnter.why = () => { if (reduced || flowTimer) return; flowTimer = setInterval(
 onLeave.why = () => { clearInterval(flowTimer); flowTimer = null; };
 
 /* ---------- features: spotlight on the card under the cursor ---------- */
-$$('.card').forEach(c => c.addEventListener('pointermove', e => {
+$$('.card, .station, .studio-steps li').forEach(c => c.addEventListener('pointermove', e => {
   const r = c.getBoundingClientRect();
   c.style.setProperty('--mx', `${e.clientX - r.left}px`); c.style.setProperty('--my', `${e.clientY - r.top}px`);
 }));
@@ -1721,7 +1819,7 @@ onEnter.how = () => { if (reduced || archTimer) return; archI = 0; setTimeout(()
 onLeave.how = () => { clearInterval(archTimer); archTimer = null; steps.forEach(el => el.classList.remove('lit')); };
 
 /* ---------- media helpers ---------- */
-function pauseAll(except) { $$('video').forEach(v => { if (v !== except && !v.paused) v.pause(); }); }
+function pauseAll(except) { $$('video:not([aria-hidden])').forEach(v => { if (v !== except && !v.paused) v.pause(); }); }
 
 /* ---------- the intro film, with light that spills from the picture ---------- */
 const intro = $('#intro'), screen = $('#screen'), chapters = $$('#chapters button');
@@ -1782,47 +1880,178 @@ seesBtn.addEventListener('click', () => {
 });
 onLeave.showcase = resetFilms;
 
-/* ---------- styles: the wall ---------- */
-const wall = $('#wall');
-const tiles = STYLES.map(([slug, en, zh], i) => {
-  const b = document.createElement('button'); b.className = 'sw';
-  const col = i % 8, row = Math.floor(i / 8);
-  b.style.setProperty('--d', `${0.35 + (col + row) * 0.06}s`);
-  const img = new Image(); img.src = thumbPath(slug); img.alt = ''; img.loading = 'lazy'; img.width = 384; img.height = 216;
-  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'none';
-  const label = document.createElement('span');
-  const le = document.createElement('span'); le.lang = 'en'; le.textContent = en;
-  const lz = document.createElement('span'); lz.lang = 'zh'; lz.textContent = zh;
-  label.append(le, lz);
-  b.append(img, v, label); wall.appendChild(b);
-  const t = { b, v, slug, en, zh };
-  v.addEventListener('ended', () => b.classList.remove('on'));
-  b.addEventListener('mouseenter', () => playTile(t));
-  b.addEventListener('click', () => { stopWall(); openLightbox({ video: fullClip(slug), cap: lang === 'zh' ? zh : en, say: styleSay(slug, en, zh), code: `bin/vh new promo my-film --style ${slug}` }); });
+/* ---------- the two moving walls: one mosaic video each, drawn tile by tile on a canvas ---------- */
+const saveData = !!(navigator.connection && navigator.connection.saveData);
+function mosaic(still, files) {   // { show(), play(), pause(), src }: the still first, the video once the wall is in view
+  const m = { img: new Image(), v: null, get src() { return m.v && m.v.readyState >= 2 ? m.v : m.img.complete && m.img.naturalWidth ? m.img : null; } };
+  m.show = () => { if (!m.img.src) m.img.src = still; };
+  m.wake = () => {
+    m.show(); if (m.v || reduced || saveData) return;
+    const v = m.v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto'; v.setAttribute('muted', ''); v.setAttribute('aria-hidden', 'true');
+    v.style.display = 'none';
+    for (const f of files) { const so = document.createElement('source'); so.type = 'video/mp4'; so.src = f; v.appendChild(so); }   // release-src-ok: a <source type>
+    document.body.appendChild(v);
+  };
+  m.play = () => { m.wake(); if (m.v) { const p = m.v.play(); if (p) p.catch(() => {}); } };
+  m.pause = () => { if (m.v) m.v.pause(); };
+  return m;
+}
+function seen(el, on, off, margin = '0px') { new IntersectionObserver(es => { const e = es[es.length - 1]; (e.isIntersecting && (margin !== '0px' || e.intersectionRatio >= .02) ? on : off)(); }, { rootMargin: margin, threshold: [0, .02] }).observe(el); }
+function fit(cv, ctx, w, h) { const d = Math.min(devicePixelRatio || 1, 2), W = Math.round(w * d), H = Math.round(h * d); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } ctx.setTransform(d, 0, 0, d, 0, 0); ctx.imageSmoothingQuality = 'high'; }
+
+/* ---------- the films: rows of shots drifting past each other ---------- */
+const rw = { sec: $('#reel'), cv: $('#rw'), ctx: $('#rw').getContext('2d'), tip: $('#rwTip'), m: mosaic('reel/wall.webp', reelFile('reel-wall.mp4', `reel-wall-${R.release['reel-wall']}.mp4`)), rows: 5, gap: 6, w: 1, h: 1, tw: 1, th: 1, t: 0, last: 0, raf: 0, on: false, pt: null, hit: null, slow: 1, born: 0, big: null, want: null, since: 0 };
+function rwSize() { rw.w = rw.sec.clientWidth; rw.h = rw.sec.clientHeight; rw.rows = rw.w < 700 ? 7 : rw.h > 1150 ? 6 : 5; rw.th = (rw.h - rw.gap * (rw.rows - 1)) / rw.rows; rw.tw = rw.th * 16 / 9; }
+const rwRow = r => R.order.filter((_, i) => i % rw.rows === r);
+const rwShift = r => { const dir = r % 2 ? 1 : -1; return dir * (rw.t * (13 + hash(r + 2) * 9) + (reduced ? 0 : (scrollY - rw.sec.offsetTop) * (.1 + hash(r + 5) * .12))) + hash(r + 11) * 900; };
+function rwEach(fn) {   // every tile in the window: fn(id, x, y, row)
+  for (let r = 0; r < rw.rows; r++) {
+    const ids = rwRow(r), step = rw.tw + rw.gap, span = ids.length * step, y = r * (rw.th + rw.gap);
+    const k0 = rw.born ? ease(clampN((rw.t - rw.born - r * .07) / 1.5)) : 0, come = (1 - k0) * (r % 2 ? -1 : 1) * rw.w * .5;
+    const off = (((rwShift(r) + come) % span) + span) % span;
+    for (let x = off - span; x < rw.w; x += span) ids.forEach((id, k) => { const tx = x + k * step; if (tx > -rw.tw && tx < rw.w) fn(id, tx, y, r, k0); });
+  }
+}
+const clampN = x => Math.min(1, Math.max(0, x));
+function rwTile(src, id, x, y, w, h) { const k = R.order.indexOf(id), m = R.mosaic; rw.ctx.drawImage(src, (k % m.cols) * m.w, Math.floor(k / m.cols) * m.h, m.w, m.h, x, y, w, h); }
+function rwDraw() {
+  const c = rw.ctx; fit(rw.cv, c, rw.w, rw.h); c.clearRect(0, 0, rw.w, rw.h);
+  const src = rw.m.src; if (!src) return;
+  let hit = null; rw.hit = null;
+  if (rw.pt) rwEach((id, x, y) => { if (rw.pt.x >= x && rw.pt.x < x + rw.tw && rw.pt.y >= y && rw.pt.y < y + rw.th) hit = { id, x, y }; });
+  rw.hit = hit;
+  rwEach((id, x, y, r, k0) => { c.globalAlpha = k0 * (hit && hit.id !== id ? .42 : 1); rwTile(src, id, x, y, rw.tw, rw.th); });
+  c.globalAlpha = 1;
+  if (hit) {   // the one under the pointer comes forward
+    const s = 1.3, w = rw.tw * s, h = rw.th * s, x = Math.min(Math.max(hit.x - (w - rw.tw) / 2, 8), rw.w - w - 8), y = Math.min(Math.max(hit.y - (h - rw.th) / 2, 64), rw.h - h - 46);
+    c.save(); c.shadowColor = 'rgba(0,0,0,.85)'; c.shadowBlur = 60; c.fillStyle = '#000'; c.fillRect(x, y, w, h); c.restore();
+    if (rw.big && rw.big.id === hit.id && rw.big.v.readyState >= 2) c.drawImage(rw.big.v, x, y, w, h); else rwTile(src, hit.id, x, y, w, h);
+    c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1.5; c.strokeRect(x, y, w, h);
+    if (rw.tip.dataset.id !== hit.id + lang) { rw.tip.dataset.id = hit.id + lang; rw.tip.textContent = R.shots[hit.id][lang]; }
+    rw.tip.style.transform = `translate(${x}px, ${y + h + 8}px)`;
+  }
+  rw.tip.classList.toggle('on', !!hit);
+}
+function rwBig(now) {   // pointed at for a moment: its own clip, sharp, in place of the mosaic's small one
+  const id = rw.hit && rw.hit.id;
+  if (id !== rw.want) { rw.want = id; rw.since = now; }
+  if (rw.big && rw.big.id !== id) { rw.big.v.pause(); rw.big.v.replaceChildren(); rw.big.v.load(); rw.big.v.remove(); rw.big = null; }
+  if (!id || rw.big || now - rw.since < 180 || saveData) return;
+  const v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true; v.setAttribute('muted', ''); v.setAttribute('aria-hidden', 'true'); v.style.display = 'none';
+  for (const f of shotFiles(id)) { const so = document.createElement('source'); so.type = 'video/mp4'; so.src = f; v.appendChild(so); }   // release-src-ok: a <source type>
+  document.body.appendChild(v); const p = v.play(); if (p) p.catch(() => {});
+  rw.big = { id, v };
+}
+function rwFrame(now) {
+  if (!rw.on) { rw.raf = 0; return; }
+  const dt = Math.min(.05, (now - rw.last) / 1000); rw.last = now;
+  rw.slow += ((rw.hit ? .12 : 1) - rw.slow) * Math.min(1, dt * 6); rw.t += dt * rw.slow;
+  if (!rw.born && rw.m.src && rw.sec.classList.contains('in')) rw.born = rw.t || .001;
+  rwDraw(); rwBig(now); rw.raf = requestAnimationFrame(rwFrame);
+}
+function rwStill() { rw.m.show(); rw.born = .001; rw.t = 99; rwDraw(); }
+seen(rw.sec, () => { rw.on = true; rw.m.play(); if (reduced) rwStill(); else if (!rw.raf) { rw.last = performance.now(); rw.raf = requestAnimationFrame(rwFrame); } }, () => { rw.on = false; rw.m.pause(); rw.pt = rw.hit = null; rwBig(0); });
+const loaded = fn => document.readyState === 'complete' ? fn() : addEventListener('load', fn);   // nothing of the walls before the first screen is in
+loaded(() => seen(rw.sec, rw.m.show, () => {}, '500px'));
+rwSize(); addEventListener('resize', () => { rwSize(); if (reduced && rw.m.img.complete) rwStill(); });
+rw.m.img.addEventListener('load', () => { if (reduced) rwStill(); });
+rw.sec.addEventListener('pointermove', e => { if (!fine) return; const b = rw.sec.getBoundingClientRect(); rw.pt = e.target === rw.cv ? { x: e.clientX - b.left, y: e.clientY - b.top } : null; });
+rw.sec.addEventListener('pointerleave', () => { rw.pt = null; });
+rw.cv.addEventListener('click', e => {
+  const b = rw.sec.getBoundingClientRect(); rw.pt = { x: e.clientX - b.left, y: e.clientY - b.top };
+  let id = rw.hit && rw.hit.id; if (!id || !fine) rwEach((k, x, y) => { if (rw.pt.x >= x && rw.pt.x < x + rw.tw && rw.pt.y >= y && rw.pt.y < y + rw.th) id = k; });
+  if (!fine) rw.pt = null;
+  if (id) openShot(id);
+});
+if (R.order.length) $$('[data-k]').forEach(el => { el.textContent = el.dataset.k === 'shots' ? R.order.length : new Set(R.order.map(id => R.shots[id].film)).size; });
+
+/* ---------- styles: one picture at full size, and all of them moving round it ---------- */
+const wall = $('#wall'), sty = { box: $('#sty'), cv: $('#styCv'), ctx: $('#styCv').getContext('2d'), stage: $('#styStage'), bar: $('#styBar'), vid: $('#styVid'), m: mosaic('img/styles-wall.webp', reelFile('styles-wall.mp4', `styles-wall-${R.release['styles-wall']}.mp4`)), at: 1, on: false, raf: 0, until: 0, dur: 3200, held: false, token: 0, next: null, front: null, born: 0, turns: 0 };
+const styleOf = Object.fromEntries(STYLES.map(([slug, en, zh]) => [slug, { slug, en, zh }]));
+const tiles = STYLE_TILES.map((slug, i) => {
+  const { en, zh } = styleOf[slug], b = document.createElement('button'); b.type = 'button'; b.className = 'sw';
+  wall.appendChild(b);
+  const t = { b, slug, en, zh };
+  b.addEventListener('pointerenter', () => { if (fine) { sty.held = true; styShow(i); } });
+  b.addEventListener('focus', () => { sty.held = true; styShow(i); });
+  b.addEventListener('pointerleave', () => { sty.held = false; sty.until = performance.now() + 1600; });
+  b.addEventListener('blur', () => { sty.held = false; });
+  b.addEventListener('click', () => openStyle(t));
   return t;
 });
-const yours = document.createElement('div'); yours.className = 'sw info';
-yours.style.setProperty('--d', `${0.35 + 10 * 0.06}s`);
+function openStyle(t) {
+  const at = tiles.indexOf(t);
+  openLightbox({ video: fullClip(t.slug), cap: lang === 'zh' ? t.zh : t.en, say: styleSay(t.slug, t.en, t.zh), code: `bin/vh new promo my-film --style ${t.slug}` });
+  if (at < 0) return;
+  lbStyle = at;
+  const nav = document.createElement('span'); nav.className = 'lb-nav'; const [pv, nx] = tr().styleNav;
+  const btn = (txt, label, n) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.setAttribute('aria-label', label); b.addEventListener('click', () => turnStyle(n)); return b; };
+  nav.append(btn('←', pv, -1), document.createTextNode(`${at + 1} / ${tiles.length}`), btn('→', nx, 1));
+  lbCap.insertBefore(nav, lbCap.children[1] || null);
+}
+function turnStyle(n) {
+  const held = lbCap.contains(document.activeElement);
+  const next = (lbStyle + n + tiles.length) % tiles.length;
+  styShow(next); openStyle(tiles[next]);
+  if (held) { const b = $$('.lb-nav button', lbCap)[n < 0 ? 0 : 1]; if (b) b.focus(); }
+}
+const yours = document.createElement('a'); yours.className = 'sw info'; yours.href = 'https://github.com/ZLHad/OpenVideoHarness/tree/main/styles'; yours.target = '_blank'; yours.rel = 'noopener';
 wall.appendChild(yours);
-function playTile(t) {
-  if (!t.v.src) t.v.src = hoverClip(t.slug);
-  t.v.currentTime = 0;
-  const p = t.v.play(); if (p) p.then(() => t.b.classList.add('on')).catch(() => {});
+sty.stage.addEventListener('click', () => openStyle(tiles[sty.at]));
+sty.stage.addEventListener('pointerenter', () => { sty.held = fine; }); sty.stage.addEventListener('pointerleave', () => { sty.held = false; sty.until = performance.now() + 1600; });
+// the samples of spec 1 are the same five seconds, so the stage keeps one clock: change the style and the line goes on
+const styClock = d => (performance.now() / 1000) % d;
+function styVideo(slug) { const v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto'; v.setAttribute('muted', ''); v.setAttribute('aria-hidden', 'true'); v.src = hoverClip(slug); v.dataset.slug = slug; return v; }
+function styShow(i) {
+  const t = tiles[i], token = ++sty.token; sty.at = i; sty.dur = innerWidth < 760 ? 4600 : 3200; sty.until = performance.now() + sty.dur;
+  if (sty.bar) sty.bar.style.transform = 'scaleX(0)';
+  tiles.forEach((x, k) => x.b.classList.toggle('now', k === i));
+  $('#styEn').textContent = t.en; $('#styZh').textContent = t.zh; $('#stySlug').textContent = `styles/${t.slug}`; $('#styN').textContent = `${i + 1} / ${tiles.length}`;
+  sty.stage.setAttribute('aria-label', tr().tile(lang === 'zh' ? t.zh : t.en));
+  if (reduced || saveData) { const im = new Image(); im.alt = ''; im.src = stylePath(t.slug, 'poster.jpg'); sty.vid.replaceChildren(im); return; }
+  const free = o => { o.pause(); o.removeAttribute('src'); o.load(); o.remove(); };   // an emptied video gives its memory back
+  for (const o of $$('video', sty.vid)) if (o !== sty.next) free(o);
+  sty.front = null;
+  const v = sty.next && sty.next.dataset.slug === t.slug ? sty.next : styVideo(t.slug); sty.next = null;
+  if (!v.isConnected) sty.vid.appendChild(v);
+  const go = () => { if (token !== sty.token || !sty.on) return; if (v.duration && !(t.slug in RELEASE_SAMPLES)) v.currentTime = styClock(v.duration); const p = v.play(); if (p) p.then(() => { if (token === sty.token) { sty.front = v; sty.born = performance.now(); } }).catch(() => {}); };
+  if (v.readyState >= 2) go(); else v.addEventListener('loadeddata', go, { once: true });
 }
-const order = tiles.map((_, i) => i).sort((a, b) => ((a * 37 + 11) % tiles.length) - ((b * 37 + 11) % tiles.length));   // a fixed shuffle (37 is coprime with the count)
-let wallTimer = null, wallPtr = 0;
-function startWall() {
-  if (wallTimer || reduced) return;
-  wallTimer = setInterval(() => {
-    if ($$('.sw.on', wall).length >= 8) return;
-    const t = tiles[order[wallPtr++ % order.length]];
-    if (!t.b.classList.contains('on')) playTile(t);
-  }, 600);
+const STY_TURNS = 14;   // how many times the middle changes by itself before it stays: a sample is about 1 MB
+function styFrame(now) {
+  if (!sty.on) { sty.raf = 0; return; }
+  const paused = sty.held || sty.turns >= STY_TURNS || lb.classList.contains('show');
+  sty.stage.classList.toggle('held', paused);
+  if (sty.held) sty.turns = 0;
+  else if (!paused) {
+    if (sty.bar) sty.bar.style.transform = `scaleX(${clampN(1 - (sty.until - now) / sty.dur).toFixed(4)})`;
+    if (now > sty.until - 1300 && !sty.next && !saveData) { sty.next = styVideo(tiles[(sty.at + 1) % tiles.length].slug); sty.vid.appendChild(sty.next); }   // the one after, ahead of time
+    if (now > sty.until) { sty.turns++; styShow((sty.at + 1) % tiles.length); }
+  }
+  if (sty.odd = !sty.odd) styDraw();   // the video has 30 frames a second
+  sty.raf = requestAnimationFrame(styFrame);
 }
-function stopWall() { clearInterval(wallTimer); wallTimer = null; tiles.forEach(t => { t.v.pause(); t.b.classList.remove('on'); }); }
-onEnter.styles = () => setTimeout(() => { if (sections[current].id === 'styles') startWall(); }, 1200);
-onLeave.styles = stopWall;
-$$('[data-zoom]').forEach(b => b.addEventListener('click', () => { stopWall(); openLightbox({ img: $('img', b).src, cap: tr().lib(b.parentElement.querySelector('code').textContent) }); }));
+function styDraw() {
+  const b = sty.box, c = sty.ctx, w = b.clientWidth, h = b.clientHeight, src = sty.m.src; if (!w) return;
+  fit(sty.cv, c, w, h); c.clearRect(0, 0, w, h); if (!src) return;
+  const cell = (i, x, y, cw, ch) => c.drawImage(src, (i % 8) * 320, Math.floor(i / 8) * 180, 320, 180, x, y, cw, ch);
+  tiles.forEach((t, i) => cell(i, t.b.offsetLeft, t.b.offsetTop, t.b.offsetWidth, t.b.offsetHeight));
+  const g = sty.stage, x = g.offsetLeft, y = g.offsetTop, sw = g.offsetWidth, sh = g.offsetHeight, v = sty.front;
+  c.save(); c.beginPath(); if (c.roundRect && innerWidth > 640) c.roundRect(x, y, sw, sh, 8); else c.rect(x, y, sw, sh); c.clip();
+  cell(sty.at, x, y, sw, sh);   // the mosaic's small one until the sample itself is in
+  if (v && v.readyState >= 2) { c.globalAlpha = clampN((performance.now() - sty.born) / 240); c.drawImage(v, x, y, sw, sh); }
+  c.restore();
+}
+function styStart() {
+  if (sty.on) return; sty.on = true; sty.turns = 0; sty.m.play(); styShow(sty.at);
+  if (reduced) styDraw(); else if (!sty.raf) sty.raf = requestAnimationFrame(styFrame);
+}
+function styStop() { sty.on = false; sty.m.pause(); sty.token++; $$('video', sty.vid).forEach(v => v.pause()); }
+sty.m.img.addEventListener('load', () => { if (reduced) styDraw(); });
+seen(sty.box, styStart, styStop); loaded(() => seen(sty.box, sty.m.show, () => {}, '600px'));
+addEventListener('resize', () => { if (reduced) styDraw(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden || lb.classList.contains('show')) return; if (rw.on) rw.m.play(); if (sty.on) sty.m.play(); });   // a phone stops them when it leaves the page
+$$('[data-zoom]').forEach(b => b.addEventListener('click', () => { openLightbox({ img: $('img', b).src, cap: tr().lib(b.parentElement.querySelector('code').textContent) }); }));
 
 /* ---------- in practice ---------- */
 $$('a.plat').forEach(a => { if (!a.getAttribute('href')) a.removeAttribute('href'); else { a.target = '_blank'; a.rel = 'noopener'; } });
@@ -1840,6 +2069,16 @@ $('.bigplay', sfilm).addEventListener('click', () => {
 sv.addEventListener('ended', resetStudioFilm);
 onLeave.studio = resetStudioFilm;
 
+/* ---------- the walk-through film: the same player as Studio's, loaded only on play ---------- */
+const tfilm = $('#tfilm'), tv = $('video', tfilm);
+function resetTour() { tv.pause(); tv.controls = false; tfilm.classList.remove('sound'); }
+$('.bigplay', tfilm).addEventListener('click', () => {
+  pauseAll(tv); tfilm.classList.add('sound');
+  tv.currentTime = 0; tv.controls = true; tv.play().catch(resetTour);
+});
+tv.addEventListener('ended', resetTour);
+onLeave.tour = resetTour;
+
 $$('[data-szoom]').forEach(b => b.addEventListener('click', () => {   // the Studio pictures: the one in the page's language, its alt as the caption
   const i = [...b.querySelectorAll('img')].find(x => x.offsetParent !== null) || $('img', b);
   openLightbox({ img: i.currentSrc || i.src, cap: i.alt });
@@ -1847,20 +2086,41 @@ $$('[data-szoom]').forEach(b => b.addEventListener('click', () => {   // the Stu
 
 /* ---------- lightbox ---------- */
 const lb = $('#lightbox'), lbMedia = $('#lbMedia'), lbCap = $('#lbCap');
-function openLightbox({ video, img, cap, code, say }) {
-  pauseAll();
+let lbShot = null, lbStyle = null, lbBack = null;   // the shot or style on show, and the trigger to return focus to
+function openShot(id) {
+  const list = R.order.filter(k => R.shots[k].film === R.shots[id].film), at = list.indexOf(id), s = R.shots[id];
+  openLightbox({ video: { files: shotFiles(id), poster: `reel/posters/${id}.webp`, loop: true, mute: true, quiet: reduced || saveData }, cap: s[lang], small: R.films[s.film][lang] });
+  lbShot = { list, at };
+  const nav = document.createElement('span'); nav.className = 'lb-nav'; const [pv, nx, tk] = tr().shotNav;
+  const btn = (txt, label, n) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.setAttribute('aria-label', label); b.addEventListener('click', () => turnShot(n)); return b; };
+  if (list.length > 1) nav.append(btn('←', pv, -1), document.createTextNode(`${at + 1} / ${list.length}`), btn('→', nx, 1));
+  if ('n' in s) { const a = document.createElement('a'); a.href = `reel/index.html?lang=${lang}#${id}`; a.textContent = tk; nav.append(a); }
+  lbCap.appendChild(nav);
+}
+function turnShot(n) {
+  const { list, at } = lbShot, held = lbCap.contains(document.activeElement);
+  openShot(list[(at + n + list.length) % list.length]);
+  if (held) { const b = $$('.lb-nav button', lbCap)[n < 0 ? 0 : 1]; if (b) b.focus(); }   // the button pressed is a new one now: keep the focus on it
+}
+function openLightbox({ video, img, cap, code, say, small }) {
+  if (!lb.classList.contains('show')) lbBack = document.activeElement;
+  pauseAll(); rw.m.pause(); sty.m.pause(); lbShot = null; lbStyle = null;
+  $$('video', lbMedia).forEach(v => { v.pause(); v.replaceChildren(); v.removeAttribute('src'); v.load(); });
   const tt = $('#toast'); if (tt) { clearTimeout(toastTimer); tt.classList.remove('show'); }   // a copy's line would sit over the lightbox's own
   lbMedia.innerHTML = '';
   if (video) {   // a path, or { src, type, loop }: a release file goes through <source type> (WebKit refuses it as a bare src)
     const c = typeof video === 'string' ? { src: video } : video;
-    const v = document.createElement('video'); v.controls = true; v.autoplay = true; v.playsInline = true; v.loop = !!c.loop;
-    if (c.type) { const so = document.createElement('source'); so.type = c.type; so.src = c.src; v.appendChild(so); }   // release-src-ok: a <source type>
+    const v = document.createElement('video'); v.controls = !c.mute || !!c.quiet; v.autoplay = !c.quiet; if (c.quiet) v.preload = 'none'; v.playsInline = true; v.loop = !!c.loop; v.muted = !!c.mute;
+    if (c.poster) v.poster = c.poster;
+    if (c.files) for (const f of c.files) { const so = document.createElement('source'); so.type = 'video/mp4'; so.src = f; v.appendChild(so); }   // release-src-ok: a <source type>
+    else if (c.type) { const so = document.createElement('source'); so.type = c.type; so.src = c.src; v.appendChild(so); }   // release-src-ok: a <source type>
     else v.src = c.src;
     lbMedia.appendChild(v);
   }
   if (img) { const i = new Image(); i.src = img; i.alt = cap; lbMedia.appendChild(i); }
   lbCap.innerHTML = '';
   const c = document.createElement('span'); c.textContent = cap; lbCap.appendChild(c);
+  if (small) { const k = document.createElement('small'); k.textContent = small; c.appendChild(k); }
   if (say) {   // a sentence to paste into Studio or an agent: "make one like this"
     const d = document.createElement('div'); d.className = 'cmd say lb-say';
     for (const l of ['en', 'zh']) { const t = document.createElement('span'); t.lang = l; t.dataset.copyText = ''; t.textContent = say[l]; d.appendChild(t); }
@@ -1870,10 +2130,24 @@ function openLightbox({ video, img, cap, code, say }) {
   if (code) { const k = document.createElement('code'); k.textContent = code; if (say) k.className = 'lb-code'; lbCap.appendChild(k); }
   lb.classList.add('show');
 }
-function closeLightbox() { lb.classList.remove('show'); lbMedia.innerHTML = ''; if (sections[current].id === 'styles') startWall(); }
+function closeLightbox() {
+  lb.classList.remove('show');
+  $$('video', lbMedia).forEach(v => { v.pause(); v.replaceChildren(); v.removeAttribute('src'); v.load(); });
+  lbMedia.innerHTML = ''; lbShot = null; lbStyle = null;
+  if (lbBack && lbBack.focus) lbBack.focus({ preventScroll: true }); lbBack = null;
+  if (rw.on) { rw.m.play(); if (rw.big) rw.big.v.play().catch(() => {}); }
+  if (sty.on) { sty.m.play(); styShow(sty.at); }
+}
 $('#lbX').addEventListener('click', closeLightbox);
 lb.addEventListener('click', e => { if (e.target === lb) closeLightbox(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && lb.classList.contains('show')) closeLightbox(); });
+document.addEventListener('keydown', e => {
+  if (!lb.classList.contains('show')) return;
+  if (e.key === 'Escape') closeLightbox();
+  else if (!(e.altKey || e.metaKey || e.ctrlKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (lbShot && lbShot.list.length > 1) { e.preventDefault(); turnShot(e.key === 'ArrowLeft' ? -1 : 1); }
+    else if (lbStyle !== null) { e.preventDefault(); turnStyle(e.key === 'ArrowLeft' ? -1 : 1); }
+  }
+});
 
 /* ---------- copy buttons ---------- */
 function bindCopy(b) { b.addEventListener('click', async e => {
@@ -1882,6 +2156,7 @@ function bindCopy(b) { b.addEventListener('click', async e => {
   const label = b.innerHTML;   // a button with its own words (a film card's) gets them back, the others their "Copy"
   try {
     await navigator.clipboard.writeText(value.textContent);
+    b.classList.add('ok');
     if (b.hasAttribute('data-toast')) toast(`${tr().copied}: ${value.textContent}`); else b.textContent = tr().copied;
   }
   catch {   // no clipboard (a page over http, a refusal): the sentence is shown to copy by hand
@@ -1891,7 +2166,7 @@ function bindCopy(b) { b.addEventListener('click', async e => {
     selection.removeAllRanges(); selection.addRange(range);
     b.textContent = tr().select;
   }
-  setTimeout(() => { if (b.hasAttribute('data-toast')) b.innerHTML = label; else b.textContent = tr().copy; }, 1600);
+  setTimeout(() => { b.classList.remove('ok'); if (b.hasAttribute('data-toast')) b.innerHTML = label; else b.textContent = tr().copy; }, 1600);
 }); }
 let toastTimer = null;
 function toast(text) {
@@ -1915,9 +2190,12 @@ function applyLang(l) {
   document.title = tr().title;
   railLabels();
   $$('[data-aria-en]').forEach(el => el.setAttribute('aria-label', el.dataset[l === 'zh' ? 'ariaZh' : 'ariaEn']));
+  $$('[data-poster-en]').forEach(v => { const p = v.dataset[l === 'zh' ? 'posterZh' : 'posterEn']; if (v.getAttribute('poster') !== p) v.setAttribute('poster', p); });
   $$('.copy:not([data-toast])').forEach(b => { b.textContent = tr().copy; });   // a card's button keeps its two-language words
   tiles.forEach(t => t.b.setAttribute('aria-label', tr().tile(l === 'zh' ? t.zh : t.en)));
   yours.innerHTML = tr().yours;
+  $$('[data-lang-link]').forEach(a => { const [q, h] = a.getAttribute('href').split('#'); a.setAttribute('href', `${q.split('?')[0]}?lang=${l}${h ? '#' + h : ''}`); });
+  if (sty.on) sty.stage.setAttribute('aria-label', tr().tile(lang === 'zh' ? tiles[sty.at].zh : tiles[sty.at].en));
   ftSetPlaying(ft.playing); ftDraw(); ftShowCheck();
 }
 $('#langbtn').addEventListener('click', () => {

@@ -4,7 +4,7 @@ usage: bin/vh activity <project> [--json] [--follow] [--limit N]
   (no flag)  the last N runs (default 20), oldest first, one line each: when it started, the command, how it ended (✓, or ✗
              and the exit status; … while it runs), how long it took, its summary and what it wrote
   --json     {"version": 1, "project", "log", "runs": [...], "events": [...]}: the last N runs (default 100) and the events
-             outside a run (tools/desk/README.md, 给客户端的数据, has every field)
+             outside a run (docs/project-format.md, 活动记录, has every field)
   --follow   the events as they are appended, until Ctrl-C; with --json each line as JSON (bad fields dropped)
 <project> is a folder (or a file inside it), or a name under $OVH_PROJECTS / projects/ (the date prefix optional).
 
