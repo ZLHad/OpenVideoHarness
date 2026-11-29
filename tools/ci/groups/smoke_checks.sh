@@ -43,10 +43,11 @@ PY
   # the help is printed from tools/commands.json: bin/vh -h has a usage for every command there, bin/vh commands lists
   # each one once (--stage: a stage's, by its id or a part of its name, those listed under it first), --json the same in
   # the same order; a stage or an option it does not know is a usage error (2, stderr only), and so is a mistyped command,
-  # with the nearest names. sync-agents, on a copy, writes CLAUDE.md's 命令行 line from the table, then AGENTS.md
+  # with the nearest names. sync-agents, on a copy, writes CLAUDE.md's 命令行 line from the table, then AGENTS.md;
+  # --check says what is out of date and writes nothing (1), 0 once it is written; an option it does not know is 2
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); mkdir "$t/bin"; cp bin/vh "$t/bin/vh"; ln -s "$ROOT/tools" "$t/tools"
   if python3 - "$VH_BASH" "$t" <<'PY'
-import json, re, subprocess, sys
+import json, os, re, subprocess, sys
 sh, t = sys.argv[1:3]
 vh = lambda *a, bin="bin/vh": subprocess.run([sh, bin, *a], capture_output=True, text=True)
 names = [c["name"] for c in json.load(open("tools/commands.json", encoding="utf-8"))["commands"]]
@@ -80,15 +81,23 @@ if r.returncode != 2 or r.stdout or "did you mean commands" not in r.stderr:
 c = open("CLAUDE.md", encoding="utf-8").read()
 open(f"{t}/CLAUDE.md", "w", encoding="utf-8").write(re.sub(r"命令行：.*", "命令行：doctor · setup", c, count=1))
 want = subprocess.run([sys.executable, "tools/commands.py", "claude-line"], capture_output=True, text=True).stdout.strip()
+stale = open(f"{t}/CLAUDE.md", encoding="utf-8").read()
+k1 = vh("sync-agents", "--check", bin=f"{t}/bin/vh")   # out of date, said, nothing written
+if k1.returncode != 1 or "CLAUDE.md's 命令行 line" not in k1.stdout or "AGENTS.md" not in k1.stdout \
+        or open(f"{t}/CLAUDE.md", encoding="utf-8").read() != stale or os.path.exists(f"{t}/AGENTS.md"):
+    bad.append(f"sync-agents --check on what is out of date (exit {k1.returncode}): {k1.stdout[-160:]!r}, or it wrote")
 r = vh("sync-agents", bin=f"{t}/bin/vh")
 got = open(f"{t}/CLAUDE.md", encoding="utf-8").read()
 agents = open(f"{t}/AGENTS.md", encoding="utf-8").read() if r.returncode == 0 else "\n\n\n"
 if r.returncode or got != c.replace(re.search(r"命令行：.*", c).group(0), "命令行：" + want) or agents.split("\n", 3)[3] != got:
     bad.append(f"sync-agents (exit {r.returncode}) did not write the 命令行 line from the table, or AGENTS.md from CLAUDE.md")
+k2, k3 = vh("sync-agents", "--check", bin=f"{t}/bin/vh"), vh("sync-agents", "--bogus", bin=f"{t}/bin/vh")
+if k2.returncode != 0 or k3.returncode != 2:
+    bad.append(f"sync-agents --check once written: exit {k2.returncode} (0); an unknown option: exit {k3.returncode} (2)")
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
-  then ok "bin/vh -h has a usage for each command of tools/commands.json, bin/vh commands lists each once (--stage by id or name, --json in the same order); a bad stage or option is 2 on stderr, a mistyped command 2 with the nearest name; sync-agents writes CLAUDE.md's 命令行 line from the table"
+  then ok "bin/vh -h has a usage for each command of tools/commands.json, bin/vh commands lists each once (--stage by id or name, --json in the same order); a bad stage or option is 2 on stderr, a mistyped command 2 with the nearest name; sync-agents writes CLAUDE.md's 命令行 line from the table, --check says what is out of date and writes nothing"
   else bad "the help and bin/vh commands from tools/commands.json"; fi
   rm -rf "$t"
   # doctor reads tools/modules.json. In a sandbox (stub programs on the PATH, fake keys, empty caches): a node under the

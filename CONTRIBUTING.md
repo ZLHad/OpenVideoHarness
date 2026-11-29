@@ -106,8 +106,8 @@ d=$(mktemp -d) && printf '#!/bin/sh\nexec uvx --from shellcheck-py shellcheck "$
 | shell 语法、shellcheck | 语法错误、未加引号、ffmpeg 在 `while read` 循环里吃掉 stdin |
 | 只在一个平台存在的命令 | `sed -i ''`、`stat -f`、`md5 -q` 这类只在 macOS 能用的写法（在 Linux 上会让样片渲染和建项目直接失败），以及只在 Linux 能用的 `stat -c`、`readlink -f`、`grep -P` |
 | Python、JS 语法和 pyflakes | 语法错误、未定义的名字 |
-| 文档和命令行一致 | 命令表 `tools/commands.json`、`CLAUDE.md` 的命令行和 `bin/vh` 实际分发的命令对不上；表里缺一句话、阶段或用法，阶段名和 playbook/01 的总表不一致；文档里写了不存在的 `bin/vh` 子命令；`AGENTS.md` 没有同步 |
-| 外接模块表 | `tools/modules.json` 里写了不存在的命令或适配文件、不认识的字段；探测不走 https、把 key 放进 URL；HyperFrames 钉的版本在 `bin/vh`、`styles/_swatch/package.json` 和表里不一样；`bin/vh doctor` 把 key 的值打出来 |
+| 文档和命令行一致 | 命令表 `tools/commands.json`、`CLAUDE.md` 的命令行和 `bin/vh` 实际分发的命令对不上；表里缺一句话、阶段或用法，阶段名和 playbook/01 的总表不一致；文档里写了不存在的 `bin/vh` 子命令；`AGENTS.md` 没有同步（`bin/vh sync-agents --check` 只说不写）；`CLAUDE.md` 或 `AGENTS.md` 超过 32768 字节（Codex 读 `AGENTS.md` 只读这么多，多的悄悄丢掉） |
+| 外接模块表 | `tools/modules.json` 里写了不存在的命令或适配文件、不认识的字段；探测不走 https、把 key 放进 URL；HyperFrames 钉的版本在 `bin/vh`、`styles/_swatch/package.json` 和表里不一样；`bin/vh doctor` 把 key 的值打出来；有代码不经 `tools/keys.py` 直接从环境变量读服务的 key（`tools/ci/py/keyreads.py`） |
 | 产物表 | `tools/artifacts.json` 写了不存在的命令、文档或 schema；`tools/schemas/` 里有一份 schema 没有项指向它；说 `bin/vh clean` 怎么处理一种文件，和 `tools/clean.py` 在一棵假树上实际做的不一样；`tools/commands.json` 写的项目里的路径，表里没有；schema 和真的 jsonschema、`tools/schemalite.py` 三者在 fixture 上说法不一 |
 | README 和官网的数字和链接 | 两份 README、`docs/assets/overview.*.svg`、`install.sh` 和官网写的命令数、风格数、配方数这类数字和仓库对不上（`python3 tools/readme.py` 列出现在的数）；链接或图片指向不存在的文件，`#锚点` 不是那一页的标题；中英两份 README 的小节数或链接的文件对不上；官网的风格列表不是仓库里的那些风格、中英文段数不一样，或者页面一打开就从别的网站加载字体、脚本、图片；`styles/README.md` 的表格和 `styles/families.json`、各个 `tokens.json` 对不上；入库的页面用 `<video src>` 或脚本里的 `.src =` 放 Release 的视频 |
 | 风格库 | `bin/vh style check`：一个风格的家族不在 `styles/families.json`、类型不在 `video-types/`、标签不是那几个词、`card` 缺格；样片的时长、尺寸、响度、体积、封面、预览、竖版或循环接缝不合它的规格；`tools/media.txt` 的格式不对，或者规格 2 的完整样片进了 git；`bin/vh style list` 的筛选、`tools/styles.py spec` 算出的数字、`tools/fetch_media.sh` 从别的 Release 下载、渲染器 stage 里的尺寸和时长（规格 1 的页面和改动前一样） |

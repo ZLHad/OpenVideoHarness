@@ -1,12 +1,8 @@
 # shellcheck shell=bash
-# SC2034 is off in this file: history_checks declares an n0 it never uses. tools/ci.sh as one file read
-# an n0 elsewhere, so shellcheck never said; the code moved as it was. The next step of the split takes the unused n0
-# out, and this line with it
-# shellcheck disable=SC2034
 
 history_checks() {   # bin/vh history: what it keeps and leaves out, a save with nothing changed, list and diff, restore and its undo, what cannot be found; bin/vh
   # gate saves on a page that went out and is never stopped by a save that fails; bin/vh clean leaves it
-  local t p g a b c d e f n0 n1 rc rc2
+  local t p g a b c d e f n1 rc rc2
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); t=$(cd "$t" && pwd -P)
   OVH_PROJECTS="$t/projects" vh new math ci-history >/dev/null 2>&1
   p=$(ls -d "$t"/projects/*-ci-history)

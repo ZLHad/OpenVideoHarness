@@ -181,6 +181,12 @@
             "write CLAUDE.md's 命令行 line from tools/commands.json, then AGENTS.md from CLAUDE.md (keep both",
             "agents' entry points identical; run it after editing either)"
           ]
+        },
+        {
+          "synopsis": "sync-agents --check",
+          "text": [
+            "say what of the above is out of date and write nothing (exit 1 when anything is)"
+          ]
         }
       ]
     },

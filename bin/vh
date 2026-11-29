@@ -236,7 +236,10 @@ cmd_settings() { # this machine's settings (tools/settings.py, -h); the mirror t
   python3 "$ROOT/tools/settings.py" "$@" || return $?
   if [ "${1:-}" = mirror ] && [ "${2:-}" = cn ] && [ -d "$ROOT/styles/_swatch/node_modules/hyperframes" ]; then OVH_MIRROR=cn; hf_chrome_mirror "$ROOT/styles/_swatch" || true; fi
 }
-cmd_sync_agents() { # CLAUDE.md's 命令行 line from tools/commands.json first, then AGENTS.md from CLAUDE.md
+cmd_sync_agents() { # CLAUDE.md's 命令行 line from tools/commands.json first, then AGENTS.md from CLAUDE.md; --check says what
+  # is out of date and writes nothing (exit 1 when anything is)
+  case "${1:-}" in "") ;; --check) [ $# = 1 ] || vh_fail usage 2 "usage: bin/vh sync-agents [--check]"; sync_agents_check; return ;;
+    *) vh_fail usage 2 "usage: bin/vh sync-agents [--check]" ;; esac
   local m; m=$(python3 "$ROOT/tools/commands.py" claude-line --write "$ROOT/CLAUDE.md") || exit 1
   echo "$c_ok $m"
   { echo "<!-- AGENTS.md is generated from CLAUDE.md by \`bin/vh sync-agents\`. Edit CLAUDE.md, then re-run. -->"
@@ -253,6 +256,24 @@ cmd_sync_agents() { # CLAUDE.md's 命令行 line from tools/commands.json first,
   for d in "$plug"/*/; do [ -d "$d" ] || continue; n=$(basename "$d"); [ -f "$ROOT/skills/$n/SKILL.md" ] || rm -rf "$d"; done
   v=$(python3 "$ROOT/tools/plugin_version.py" --write) || exit 1   # the version moves when, and only when, the skills do
   echo "$c_ok plugins/open-video-harness/skills/ copied from skills/ (the plugin the marketplaces install; version $v)"
+}
+
+sync_agents_check() { # what bin/vh sync-agents would write, said and not written: exit 1 when any of it is out of date
+  local stale="" plug="$ROOT/plugins/open-video-harness/skills" s n d
+  python3 "$ROOT/tools/commands.py" claude-line --check "$ROOT/CLAUDE.md" >/dev/null || stale="$stale CLAUDE.md's 命令行 line;"
+  { echo "<!-- AGENTS.md is generated from CLAUDE.md by \`bin/vh sync-agents\`. Edit CLAUDE.md, then re-run. -->"
+    echo "<!-- Same instructions for every coding agent (Claude Code reads CLAUDE.md; Codex and others read AGENTS.md). -->"
+    echo
+    agents_body; } | cmp -s - "$ROOT/AGENTS.md" || stale="$stale AGENTS.md;"
+  if [ -d "$ROOT/plugins/open-video-harness" ]; then
+    for s in "$ROOT"/skills/*/SKILL.md; do
+      [ -f "$s" ] || continue; n=$(basename "$(dirname "$s")")
+      diff -rq "$(dirname "$s")" "$plug/$n" >/dev/null 2>&1 || stale="$stale the plugin's copy of skills/$n;"; done
+    for d in "$plug"/*/; do [ -d "$d" ] || continue; n=$(basename "$d"); [ -f "$ROOT/skills/$n/SKILL.md" ] || stale="$stale the plugin's skills/$n (not in skills/);"; done
+    python3 "$ROOT/tools/plugin_version.py" --check >/dev/null 2>&1 || stale="$stale the plugin's version;"
+  fi
+  if [ -n "$stale" ]; then echo "$c_no out of date:${stale%;} (bin/vh sync-agents writes them)"; return 1; fi
+  echo "$c_ok CLAUDE.md's 命令行 line, AGENTS.md and the plugin's skills match (nothing to write)"
 }
 
 cmd_setup() {
@@ -1609,7 +1630,7 @@ case "${1:-help}" in
   words) shift; exec python3 "$ROOT/tools/words.py" "$@" ;;   # read-only, not logged; stdlib only
   status) shift; cmd_status "$@" ;; projects) shift; cmd_projects "$@" ;; cancel) shift; cmd_cancel "$@" ;; history) shift; cmd_history "$@" ;; activity) shift; cmd_activity "$@" ;; know) shift; cmd_know "$@" ;; versions) shift; cmd_versions "$@" ;; proxy) shift; cmd_proxy "$@" ;; thumbs) shift; cmd_thumbs "$@" ;; peaks) shift; cmd_peaks "$@" ;;
   new) shift; cmd_new "$@" ;; style) shift; cmd_style "$@" ;; readcheck) shift; cmd_readcheck "$@" ;; textcheck) shift; cmd_textcheck "$@" ;; frames) shift; cmd_frames "$@" ;; render) shift; cmd_film_tool render "$@" ;; fonts) shift; cmd_fonts "$@" ;; determinism) shift; cmd_film_tool determinism "$@" ;; cues) shift; cmd_film_tool cues "$@" ;; patch) shift; cmd_film_tool patch "$@" ;;
-  storyboard) shift; cmd_storyboard "$@" ;; rhythm) shift; cmd_rhythm "$@" ;; edit) shift; cmd_edit "$@" ;; cover-preview) shift; cmd_cover_preview "$@" ;; effort) shift; cmd_effort "$@" ;; sync-agents) cmd_sync_agents ;; hf-init) shift; cmd_hf_init "$@" ;; sheet) shift; cmd_sheet "$@" ;; check) shift; cmd_check "$@" ;; gif) shift; cmd_gif "$@" ;; deliver) shift; cmd_deliver "$@" ;; clean) shift; cmd_clean "$@" ;; looks) shift; cmd_looks "$@" ;; breakdown) shift; cmd_breakdown "$@" ;;
+  storyboard) shift; cmd_storyboard "$@" ;; rhythm) shift; cmd_rhythm "$@" ;; edit) shift; cmd_edit "$@" ;; cover-preview) shift; cmd_cover_preview "$@" ;; effort) shift; cmd_effort "$@" ;; sync-agents) shift; cmd_sync_agents "$@" ;; hf-init) shift; cmd_hf_init "$@" ;; sheet) shift; cmd_sheet "$@" ;; check) shift; cmd_check "$@" ;; gif) shift; cmd_gif "$@" ;; deliver) shift; cmd_deliver "$@" ;; clean) shift; cmd_clean "$@" ;; looks) shift; cmd_looks "$@" ;; breakdown) shift; cmd_breakdown "$@" ;;
   help|-h|--help) cmd_help ;;
   *) python3 "$ROOT/tools/commands.py" unknown "$1" ${VH_JSON:+--json} || true; exit 2 ;;   # a usage error: its message and the nearest names, on stderr
 esac

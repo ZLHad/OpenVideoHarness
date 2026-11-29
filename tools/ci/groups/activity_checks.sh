@@ -1,8 +1,4 @@
 # shellcheck shell=bash
-# SC2034 is off in this file: a loop of activity_checks runs a command 16 times and never reads its i.
-# tools/ci.sh as one file read an i elsewhere, so shellcheck never said; the code moved as it was. The next step of the
-# split takes the unused i out, and this line with it
-# shellcheck disable=SC2034
 
 # the activity log (<project>/.ovh/activity.jsonl, tools/activity.py): a command on a project adds a start, its tool's note
 # and an end with the exit status; commands without a project, and the read-only views, add nothing; keys and the
@@ -11,7 +7,7 @@
 # nothing in what the command does or says; bin/vh activity reads it back (and --follow as it grows). The page tools' lines
 # (render's progress, patch) are checked in film_checks
 activity_checks() {
-  local t p a b c rc rc2 i pid want la lp n
+  local t p a b c rc rc2 pid want la lp n
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); p="$t/p q"   # a space in the path
   cp -R tools/fixtures/review/zh "$p"
   vh review "$p" 1 >/dev/null 2>&1; rc=$?
@@ -47,10 +43,10 @@ PY
   else bad "activity: review exit $rc/$rc2: $a"; fi
   # 16 at once: every line whole (one write each), also when the arguments would fill 2 KiB (3 bytes a character)
   rm -f "$p/.ovh/activity.jsonl"
-  for i in $(seq 16); do vh timeline "$p" >/dev/null 2>&1 & done; wait
+  for _ in $(seq 16); do vh timeline "$p" >/dev/null 2>&1 & done; wait
   a=$(python3 -c 'import json, sys; ls = open(sys.argv[1], encoding="utf-8").read().splitlines(); [json.loads(l) for l in ls]; print(len(ls))' "$p/.ovh/activity.jsonl" 2>&1)
-  rm -f "$p/.ovh/activity.jsonl"; la=(); for i in $(seq 30); do la+=("$(printf '片%.0s' $(seq 100))"); done
-  for i in $(seq 16); do vh timeline "$p" "${la[@]}" >/dev/null 2>&1 & done; wait
+  rm -f "$p/.ovh/activity.jsonl"; la=(); for _ in $(seq 30); do la+=("$(printf '片%.0s' $(seq 100))"); done
+  for _ in $(seq 16); do vh timeline "$p" "${la[@]}" >/dev/null 2>&1 & done; wait
   c=$(python3 -c 'import json, sys; ls = open(sys.argv[1], "rb").read().splitlines(); r = [json.loads(l) for l in ls]; print(len(ls), max(map(len, ls)) < 1024, r[0]["args"][-1])' "$p/.ovh/activity.jsonl" 2>&1)
   [ "$a" = 32 ] && [ "$c" = "32 True …" ] && ok "activity: 16 commands at once leave 32 whole lines, also with long arguments (cut to stay under 1 KiB)" || bad "activity: 16 concurrent commands left: $a / $c"
   # arguments that are not UTF-8 (a Latin-1 name, a surrogate's bytes, a cut character), and a tool's output path that is

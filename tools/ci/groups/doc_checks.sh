@@ -8,6 +8,11 @@ doc_checks() {
   head=$(head -3 AGENTS.md)
   if [ "$(tail -n +4 AGENTS.md)" = "$(cat CLAUDE.md)" ] && [ -n "$head" ]; then ok "AGENTS.md generated from CLAUDE.md"
   else bad "AGENTS.md is out of sync with CLAUDE.md: run bin/vh sync-agents"; fi
+  # Codex reads at most project_doc_max_bytes of AGENTS.md (32768 by default, Codex CLI 0.164) and drops the rest
+  # unsaid: the entry files stay under it, and what they outgrow moves into playbook/ (CLAUDE.md says where to read)
+  local cb ab; cb=$(wc -c < CLAUDE.md | tr -d ' '); ab=$(wc -c < AGENTS.md | tr -d ' ')
+  if [ "$cb" -le 32768 ] && [ "$ab" -le 32768 ]; then ok "CLAUDE.md ($cb bytes) and AGENTS.md ($ab) within the 32768 bytes Codex reads"
+  else bad "CLAUDE.md is $cb bytes and AGENTS.md $ab: over the 32768 Codex reads of AGENTS.md (the rest is dropped); move a part into playbook/"; fi
   # the plugin the two marketplaces install (.claude-plugin/marketplace.json for Claude Code, .agents/plugins/marketplace.json
   # for Codex): its skills are skills/'s folders, copied by bin/vh sync-agents; the names agree everywhere; its version moves
   # when the skills change and only then (so a commit that leaves them is no new version)
