@@ -23,7 +23,7 @@ thumbs  <name>.thumbs/: a tile every --every seconds (2), --width px wide (160),
         Frames come from a proxy made of this same film when there is one (fast), else the film, else the page.
         Run again after patches in place: only the tiles and shots in the frames drawn again are taken anew. They are made in a folder beside
         it (.<name>.thumbs.new) that takes its place when they are all there: stopped, what was there is as it was
-JSON (--json prints the record; "version": 1): tools/desk/README.md, 给客户端的数据, has the fields.
+JSON (--json prints the record; "version": 1): docs/project-format.md, 拖动用的代理和缩略图, has the fields.
 Exit: 0 made or up to date · 1 ffmpeg or the page failed · 2 usage, no film (proxy) and nothing to draw (thumbs).
 """
 import concurrent.futures as cf, json, math, os, re, shutil, signal, subprocess, sys, tempfile, time

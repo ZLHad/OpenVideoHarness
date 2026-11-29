@@ -1,0 +1,107 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/studio.schema.json",
+ "title": "bin/vh studio --where --json, and --install --json",
+ "description": "Which Studio bin/vh studio would open and where the OVH Studio icon points (tools/studio_link.py); --install adds what it set up.",
+ "type": "object",
+ "required": [
+  "version",
+  "tool",
+  "state",
+  "studio",
+  "from",
+  "icon",
+  "note"
+ ],
+ "properties": {
+  "version": {
+   "enum": [
+    1
+   ]
+  },
+  "tool": {
+   "enum": [
+    "studio"
+   ]
+  },
+  "state": {
+   "enum": [
+    "ok",
+    "icon_stale",
+    "missing"
+   ]
+  },
+  "studio": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "from": {
+   "enum": [
+    "OVH_STUDIO",
+    "icon",
+    "preview",
+    null
+   ]
+  },
+  "icon": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "required": [
+    "path",
+    "repo",
+    "has_studio"
+   ],
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "repo": {
+     "type": "string"
+    },
+    "has_studio": {
+     "type": "boolean"
+    }
+   }
+  },
+  "note": {
+   "type": "string"
+  },
+  "preview_films": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "installed": {
+   "type": "string"
+  },
+  "release": {
+   "type": "string"
+  },
+  "projects": {
+   "type": "object",
+   "required": [
+    "state",
+    "to"
+   ],
+   "properties": {
+    "state": {
+     "enum": [
+      "linked",
+      "kept",
+      "moved",
+      "own_films",
+      "no_base"
+     ]
+    },
+    "to": {
+     "type": "string"
+    }
+   }
+  }
+ }
+}

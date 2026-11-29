@@ -53,7 +53,7 @@ usage: bin/vh assets [list] <project|ledger> [--json] [--all]
            read the list. --lang: zh or en (default: the BRIEF's Language)
   remove   mark a record removed (why: --why): kept on record and in the spend, out of check and credits. A generated
            clip's record from before v1 is moved into the ledger to be marked
---json: {"version": 1, "tool", "project", …} (tools/desk/README.md, 素材台账, has every field); the lines go to stderr.
+--json: {"version": 1, "tool", "project", …} (docs/project-format.md, 素材台账, has every field); the lines go to stderr.
 Exit: 0 · 1 check found a failure, a download failed · 2 usage: no project, no such file or id, an id or a path on
 record already, an unreadable ledger.
 """

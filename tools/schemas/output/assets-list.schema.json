@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/assets-list.schema.json",
  "title": "bin/vh assets list <project> --json",
- "description": "The asset ledger with what is seen now (tools/assets/assets.py; tools/desk/README.md 素材台账). A record is tools/assets/asset.schema.json.",
+ "description": "The asset ledger with what is seen now (tools/assets/assets.py; docs/project-format.md 素材台账). A record is tools/assets/asset.schema.json.",
  "type": "object",
  "required": ["version", "tool", "project", "ledger", "policy", "budget", "counts", "assets", "said"],
  "properties": {

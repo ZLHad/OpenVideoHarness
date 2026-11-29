@@ -18,7 +18,7 @@ effort, state (below), station ({id, name} of the stop it is at, or null), waiti
 copied whole), error (null, or why this project could not be read: its other fields are then null, and the list goes on),
 assign_error (with --assign, when its id could not be written). The newest activity first.
 state: paused · delivered · waiting_person · waiting_agent · in_progress · no_record (no REVIEW.md: made before the
-templates had one) · not_started; the first of them, in this order, that its stops show (tools/desk/README.md).
+templates had one) · not_started; the first of them, in this order, that its stops show (docs/project-format.md, 一个项目到哪了).
 It takes status's own read of each project (tools/status.py's collect), without the asset ledger, the cast and the
 research, which a list does not show: a few milliseconds a project.
 Exit: 0, also when a project cannot be read (its row says why) · 2 usage.

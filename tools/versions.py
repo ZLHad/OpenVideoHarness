@@ -13,7 +13,7 @@ recorded), the version it follows (`from`: the one it replaced at its path, or t
 it changed (a render: the whole film; a patch: its frames and seconds, the frames drawn again to the keyframes, and the
 shots and chapters they cross), an optional --note, and the check record of that file once there is one.
   list      the versions, oldest first; --json: {"version": 1, "project", "record", "keep", "current": {film: id},
-            "kept_bytes", "versions": [...]} (tools/desk/README.md, 给客户端的数据, has every field)
+            "kept_bytes", "versions": [...]} (docs/project-format.md, 版本, has every field)
   compare   the frame shown at --t seconds in each of two versions (decoded from the encoded films, so both carry x264's
             loss: the PSNR says how far apart the two films are there, not how far apart the pages draw), side by side
             (vA left) or, with --wipe, vA left of the line and vB right of it (at 0.5 of the width by default), each side
