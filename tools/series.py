@@ -69,7 +69,7 @@ def spec_lines(lines):
 
 
 def size_of(line):
-    m = re.search(r"(\d{3,4})x(\d{3,4})", line or "")
+    m = re.search(r"(\d{3,4})\s*[x×]\s*(\d{3,4})", line or "")
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
@@ -86,19 +86,21 @@ def value(line):
 def output_line(old, new):
     """The Output line an episode starts with: the earlier one's frame (unless the new line has a frame of its own, as an
     --aspect given now makes it) and rate, and the new line's length, the template's placeholder: each film has its own."""
-    out, wo = new, size_of(old)
+    out, wo = new, size_of(value(old))
     if wo and not size_of(new):
-        out = re.sub(r"\{W\}x\{H\}|\d{3,4}x\d{3,4}", f"{wo[0]}x{wo[1]}", out, count=1)
-    fps = re.search(r"(\d+(?:\.\d+)?)\s*fps", old or "")
+        out = re.sub(r"\{W\}x\{H\}|\d{3,4}\s*[x×]\s*\d{3,4}", f"{wo[0]}x{wo[1]}", out, count=1)
+    fps = re.search(r"(\d+(?:\.\d+)?)\s*fps", value(old) or "")   # not a number in its <!-- comment -->
     if fps:
         out = re.sub(r"(?:\{fps\}|\d+(?:\.\d+)?)\s*fps", f"{fps.group(1)} fps", out, count=1)
     return out
 
 
 def length_of(line):
-    """What an Output line says after its frame and rate (its length, as written), or None when that is a placeholder."""
-    m = re.match(r"\s*(?:\{W\}x\{H\}|\d{3,4}x\d{3,4})?\s*,?\s*(?:(?:\{fps\}|\d+(?:\.\d+)?)\s*fps\s*,?)?\s*(.*)", value(line) or "")
-    rest = m.group(1).strip() if m else ""
+    """What an Output line says besides its frame, resolution and rate (its length, as written, wherever it stands), or None
+    when that is a placeholder or nothing."""
+    rest = re.sub(r"\{W\}x\{H\}|\d{3,4}\s*[x×]\s*\d{3,4}|\b\d{3,4}p\b|\b[48]k\b|(?:\{fps\}|\d+(?:\.\d+)?)\s*fps", "", value(line) or "", flags=re.I)
+    rest = re.sub(r"\s*[,;，；@·]\s*(?=[,;，；@·]|$)", "", rest)   # the separators those leave
+    rest = re.sub(r"^[\s,;，；@·]+|[\s,;，；@·]+$", "", rest)
     return None if not rest or "{" in rest else rest
 
 

@@ -47,7 +47,8 @@
 // edit list's (--fps and --size are not taken), and the files are <out>/edit-t<seconds>.png.
 //   --entry S03         with --at, --range or --strip: the times are seconds into that entry (0 is its first frame),
 //                       not the film's (<out>/edit-S03-t<seconds>.png)
-// A page shorter than its entry, without "hold", is refused when it is opened (exit 2). --covers is not taken there yet.
+// A page shorter than its entry, without "hold", is refused when it is opened (exit 2). --covers there draws the covers of
+// the project's own page (film.html, index.html: its COVERS, at that page's times); with no page of its own it is refused.
 // Writes <out>/<page>-t<seconds>.png (out defaults to <project>/out/frames) and, for --strip, <out>/<page>-strip-<a>-<b>.jpg
 // with the frames in a folder beside it. Exit: 0 drawn · 1 a frame threw, or the page reported an error or a failed
 // load (while loading, while drawing, or just after the last frame) · 2 could not draw (no page, no window.film, not
@@ -123,6 +124,7 @@ let editRoot = editProject(target);
 if (editRoot && covers) {   // a cover is a still of one page: the project's own page (film.html …), where its COVERS are
   let own = null;
   try { if (fs.statSync(path.resolve(target)).isDirectory()) own = findPage(target); } catch { /* none of its own */ }
+  if (entry) bail("--entry goes with --at, --range or --strip: --covers on an edit list's film draws the covers of the project's own page");
   if (!own) bail("--covers on an edit list's film: a cover is a still of one page, and this project has none of its own (film.html, index.html): run --covers on the page of an entry, or draw a moment of the film with --at <t>");
   console.error(`frames: --covers on an edit list's film: the covers of its own page, ${path.relative(editRoot, own)} (its COVERS, at that page's times)`);
   target = own; editRoot = null;

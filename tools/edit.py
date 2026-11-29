@@ -922,10 +922,12 @@ def changes(old, new):
     o = {e.get("id"): e for e in old["entries"] if isinstance(e, dict)}
     n = {e["id"]: e for e in new["entries"]}
     gone = [i for i in o if i not in n]
-    if o and len(gone) * 2 > len(o):   # most of the last build's entries are not in this list: another edit list (a storyboard's
-        # animatic, then the film's), not shots lost one by one; a line each for 70 entries read as if the film had gone
+    if len(o) >= 4 and len(gone) * 2 > len(o):   # most of the last build's entries are not in this list: another edit list (a
+        # storyboard's animatic, then the film's), not shots lost one by one; a line each for 70 entries read as if the film had
+        # gone. A small film keeps its lines: there a cut of two shots is an edit, and each line says something
+        named = [str(i) for i in gone if i is not None]
         return [f"another edit list: {len(o) - len(gone)} of the last build's {len(o)} entries are in this one "
-                f"({', '.join(map(str, gone[:3]))}{' …' if len(gone) > 3 else ''} are not); {RESOLVED.as_posix()} is this one's now"]
+                f"({', '.join(named[:3])}{' …' if len(named) > 3 else ''} are not); {RESOLVED.as_posix()} is this one's now"]
     src_of = lambda doc, e:(e.get("src"), json.dumps((doc.get("files") or {}).get(e.get("src")), sort_keys=True))   # noqa: E731
     moved, out = [], []   # [first id, last id, frames moved, index of the last]: a row moved by the same amount is one line
     for i, e in enumerate(new["entries"]):
