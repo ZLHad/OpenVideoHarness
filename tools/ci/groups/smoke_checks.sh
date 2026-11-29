@@ -901,7 +901,9 @@ print([x["evidence"]["duration"] for x in f])')
       ffmpeg -nostdin -v error -y -i "$t/cf/v-stale/mix.wav" -f lavfi -i "aevalsrc='0.05*sin(2*PI*330*t)*(1-between(t,2.0,6.5))':s=48000:d=12" \
         -filter_complex "[0:a][1:a]amix=inputs=2:duration=first:normalize=0" -c:a pcm_s16le "$t/cf/v-stale/over.wav" && mv "$t/cf/v-stale/over.wav" "$t/cf/v-stale/mix.wav"
       # edit= in a record that vouches for its mix: the footage's sounds are on the SFX bus, not a voice alone
-      cp -R "$t/cf/v-clean" "$t/cf/v-edit"; ROOT="$ROOT" python3 "$ROOT/tools/ci/py/smoke_checks/mix_record_edit.py" "$t/cf/v-edit" </dev/null
+      cp -R "$t/cf/v-clean" "$t/cf/v-edit"
+      # shellcheck disable=SC2097,SC2098   # ROOT= hands the same value to the Python, which reads it from its environment
+      ROOT="$ROOT" python3 "$ROOT/tools/ci/py/smoke_checks/mix_record_edit.py" "$t/cf/v-edit" </dev/null
       # stems: a profile mix of the voice alone, then the same with an SFX stem that is not silent
       ( cd "$t/cf/v-clean" && uv run -q --no-project --with numpy --with scipy python "$ROOT/tools/audio/mix.py" pmix.wav voice=audio/voiceover.zh.wav profile=explainer stems=st >/dev/null 2>&1 )
       cp -R "$t/cf/v-clean/st" "$t/cf/v-clean/st-mus"; ffmpeg -nostdin -v error -y -f lavfi -i "aevalsrc='0.1*sin(2*PI*330*t)':s=48000:d=12" -ac 2 -c:a pcm_s16le "$t/cf/v-clean/st-mus/music.wav"
@@ -936,11 +938,13 @@ print([x["evidence"]["duration"] for x in f])')
       then ok "qa scan: every sample of what bin/vh tts joined (speech put into a gap, a take changed and joined again fail there); a voice with an effect bus passes where the effect is silent, and an effect that drops out over a pause fails; a paced voice and a copied mix judged as any mix, saying why"
       else bad "qa scan, the joined voice ($rc/$rb/$rcc/$rd/$re_): $(printf '%s' "$a" | grep -E 'voice|^✓|^✗') | $(printf '%s' "$b" | grep -E 'voice|^✓|^✗') | $(printf '%s' "$c" | grep -E 'pace|^✓|^✗') | $(printf '%s' "$d" | grep -E 'voice|^✓|^✗') | $(printf '%s' "$e" | grep -E 'record|^✓|^✗') | $(printf '%s' "$f" | grep -E 'effect|^\[2\]|^✓|^✗')"; fi
       # tts --resume: a take kept from the run before that is not as tts made it is said, and recorded without its hash
+      # shellcheck disable=SC2097,SC2098   # ROOT= hands the same value to the Python, which reads it from its environment
       a=$(cd "$t/cf/v-clean" && ROOT="$ROOT" python3 "$ROOT/tools/ci/py/smoke_checks/tts_resume_hash.py" </dev/null 2>&1)
       case "$a" in *"02.wav: kept from the run before (--resume), but not as tts made it (changed since)"*"True True None") ok "tts: the takes' sha256 recorded as made; one kept by --resume and changed since is said and recorded without it" ;;
         *) bad "tts's record of what it joined: $a" ;; esac
       # a quiet voice file (about −67 dBFS) heard alone: a cut the mix has and the voice does not still counts (its "silent"
       # is 40 dB under its own level, not under −60 dBFS, which all of it is)
+      # shellcheck disable=SC2097,SC2098   # ROOT= hands the same value to the Python, which reads it from its environment
       a=$(cd "$t/cf/v-quiet" && ROOT="$ROOT" uv run -q --no-project --with numpy --with scipy python "$ROOT/tools/ci/py/smoke_checks/qa_quiet_voice.py" </dev/null 2>&1)
       case "$a" in *"dropouts (0.1 s RMS < section median − 12 dB): "[1-9]*) ok "qa scan, a quiet voice file alone: a cut the mix has and the voice does not still fails (silent is 40 dB under its own level)" ;;
         *) bad "qa scan, a quiet voice alone: $a" ;; esac
