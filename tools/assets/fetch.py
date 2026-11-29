@@ -409,7 +409,7 @@ def download(url, dest, sha256=None, rate=None, opener=None, timeout=60, retries
 
 class LocalServer(http.server.ThreadingHTTPServer):
     """An HTTP server on this machine whose bind leaves out HTTPServer.server_bind's socket.getfqdn of its own address:
-    on GitHub's macOS runners that bind stalled 35 s, and without getfqdn it does not (tools/desk/server.py leaves it out
+    on GitHub's macOS runners that bind stalled 35 s, and without getfqdn it does not (v0.10.0's Studio server left it out
     the same way). serve() runs on it, and so do the stand-in APIs of tools/ci.sh."""
     daemon_threads = True
 

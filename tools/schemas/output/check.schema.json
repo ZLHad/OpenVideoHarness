@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/check.schema.json",
  "title": "bin/vh check <video | project> --json",
- "description": "The record bin/vh check keeps (tools/checkrec.py; tools/desk/README.md 检查记录). A film it cannot read has only version, tool, video, exit, verdict and error, a string: a verdict of the record.",
+ "description": "The record bin/vh check keeps (tools/checkrec.py; docs/project-format.md 检查记录). A film it cannot read has only version, tool, video, exit, verdict and error, a string: a verdict of the record.",
  "type": "object",
  "required": ["version", "tool", "exit", "verdict"],
  "properties": {
