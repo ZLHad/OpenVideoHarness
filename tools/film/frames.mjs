@@ -119,10 +119,16 @@ if (o.blur > 1 && covers) bail("--motion-blur goes with --at, --range or --strip
 const RATIO = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/, ratioOf = (r) => { const m = r.match(RATIO); return m && +m[1] > 0 && +m[2] > 0 ? +m[1] / +m[2] : 0; };
 if (ratios && (!ratios.length || ratios.some((r) => !ratioOf(r)))) bail(`--ratios: write them as 9:16,3:4,4:3 (got ${ratios.join(",") || "nothing"})`);
 // an edit list's film: its frame rate and size, and --entry's times from that entry's first frame
-const editRoot = editProject(target);
+let editRoot = editProject(target);
+if (editRoot && covers) {   // a cover is a still of one page: the project's own page (film.html …), where its COVERS are
+  let own = null;
+  try { if (fs.statSync(path.resolve(target)).isDirectory()) own = findPage(target); } catch { /* none of its own */ }
+  if (!own) bail("--covers on an edit list's film: a cover is a still of one page, and this project has none of its own (film.html, index.html): run --covers on the page of an entry, or draw a moment of the film with --at <t>");
+  console.error(`frames: --covers on an edit list's film: the covers of its own page, ${path.relative(editRoot, own)} (its COVERS, at that page's times)`);
+  target = own; editRoot = null;
+}
 let doc = null, ent = null;
 if (editRoot) {
-  if (covers) bail("--covers on an edit list's film is not taken yet: draw a cover's moment with --at <t>, or run --covers on the page of its entry");
   if (size) bail("--size: an edit list's film is drawn at its own size (edit.json's size)");
   try { doc = buildEdit(editRoot, false); } catch (e) { bail(e.message); }
   if (fpsGiven && o.fps !== doc.fps) bail(`--fps ${o.fps}: an edit list's film runs at its own ${doc.fps} fps (edit.json)`);

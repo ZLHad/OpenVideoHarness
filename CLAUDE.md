@@ -101,7 +101,7 @@
 - 特效、转场、粒子、着色器、声画联动：`playbook/08-vfx-and-motion-sources.md`；
 - 3 分钟以上、或靠故事推进的片子：`playbook/09-narrative.md`；
 - 要发平台的钩子、标题、封面：`playbook/10-hooks-and-packaging.md`；
-- 查网页上的事实并存下那一页（可选，默认复用已装的 Chrome）：`skills/open-video-harness-web/SKILL.md`；
+- 查网页上的事实并存下那一页（可选，用已装的 Chrome 在后台无头打开，不在人眼前弹窗）：`skills/open-video-harness-web/SKILL.md`；
 - 新点子：`playbook/12-ideation.md`；某种风格：`styles/README.md`；镜头怎么动、全片的节奏：`recipes/README.md`；
 - 社区 skill 和画风库：`references/community-skills.md`；同类型的社区作品和提示词：`cases/opus55-gallery.md`（想完立意再看；3D 长片深读在它的第 6 节）。
 

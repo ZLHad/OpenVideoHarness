@@ -68,7 +68,7 @@ bin/vh frames projects/<date>-<slug> --at 1,5,9   # 建好就能取帧：模板�
 export HYPERFRAMES_SKIP_SKILLS=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1   # 和 npx 写在同一条命令里：agent 每次调用都是新 shell，上一条的 export 带不过来；不带就装全局 skills、发遥测
 npx hyperframes lint                                    # 写的过程中随时检查
 npx hyperframes check --snapshots                       # 最终关卡
-npx hyperframes snapshot --at 1.5,4.2 --describe false  # 单帧；--describe false 不能省，见下
+npx hyperframes snapshot --at 1.5,4.2 --describe false  # 单帧；--describe false 不能省，见下。帧存在 .hyperframes/artifacts/snapshots/<id>/
 npx hyperframes preview                                 # 浏览器预览
 npx hyperframes render --quality draft --fps 30 --output out/draft.mp4
 npx hyperframes render --quality delivery --fps 30 --output out/final.mp4

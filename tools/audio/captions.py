@@ -336,6 +336,10 @@ def main():
               " (FILM.caption.from) refuses these: run bin/vh captions again with --cards")
     for c in left_out:
         print(f"  left out, starts after the media end ({end_s:g} s, {end_from}): {c['id']} at {c['start']:g} s \"{c['text']}\"")
+    if left_out and end_from == "index.html data-duration" and _positive(tl.get("duration")) and tl["duration"] > end_s + 0.5:
+        # HyperFrames' scaffold says 10 s on its root: a narration that runs longer lost its later captions to it (11-22)
+        print(f"  the composition ends at {end_s:g} s (index.html's root data-duration) and the narration at {tl['duration']:g} s:"
+              " if the film is that long, set the root's data-duration (and its clips') to it, then run bin/vh captions again")
     rule = f"the {SUB_FLOOR:g} s floor, or {a.cps:g} Chinese or {SUB_CPS_LATIN:g} other characters a second"
     if n_short:
         print(f"  {n_short} caption(s) under their minimum ({rule})" + (f": {len(moved)} extended into the gap after them ("
