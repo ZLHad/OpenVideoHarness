@@ -1,7 +1,7 @@
 """Every place in this repository that reads a service's key goes through tools/keys.py, which takes the environment's
 first and else the one saved on this computer (a test of tools/ci.sh's static_checks; not a bin/vh command).
 
-usage: python3 tools/ci/py/keyreads.py
+usage: python3 tools/ci/py/static_checks/keyreads.py
 
 Searched: the code under bin/, tools/, engines/, components/ and styles/ (tests, fixtures and node_modules left out, and
 showcase/: finished films' own scripts, kept as they were made; and this file, whose examples name keys). env_reads is
@@ -12,10 +12,10 @@ page until Studio left this repository (v0.11), and came back here.
 import re, subprocess, sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools"))
 import keys as K   # noqa: E402
-SELF = "tools/ci/py/keyreads.py"
+SELF = "tools/ci/py/static_checks/keyreads.py"
 
 
 def env_reads(rel, text, names):

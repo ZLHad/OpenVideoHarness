@@ -27,7 +27,6 @@ tools/changes.py            plumbing_checks
 tools/land.py               land_checks
 tools/ci_select.py          plumbing_checks
 tools/ci-paths.txt          plumbing_checks
-tools/ci/py/keyreads.py
 .github/**
 
 # pages people read (a tool that names one of them puts its groups here)
