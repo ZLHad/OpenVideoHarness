@@ -1,6 +1,6 @@
 import sys
-sys.path.insert(0, "tools/assets")
-import fetch, image as I
+sys.path.insert(0, "tools")
+from assets import fetch, image as I
 bad = []
 e = I.estimate("gemini-nano-banana-2.1", "1K", 0, "x" * 40)
 if abs(e["amount"] - (0.0336 + 60 * 1.5e-6 + 2000 * 7.5e-6)) > 1e-9 or I.estimate("gemini-3-pro-image", "4K", 2, "")["picture"] != 0.24:

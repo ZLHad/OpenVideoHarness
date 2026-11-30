@@ -37,12 +37,11 @@ failed or was blocked (a block on the uploader's follower count keeps the record
 import argparse, fcntl, json, os, re, sys, time, urllib.parse
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent))
-sys.path.insert(0, str(HERE.parent / "assets"))
-import fetch, ledger, licenses, sources   # noqa: E402,E401
-from sources import Blocked, SourceError   # noqa: E402
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from assets import fetch, ledger, licenses   # noqa: E402,E401
+from scout import sources
+from scout.sources import Blocked, SourceError   # noqa: E402
 
 PROG = "bin/vh ref"
 FILE = Path("research") / "refs.json"
@@ -62,7 +61,7 @@ def say(*a):
 
 
 def find(arg):
-    import scout
+    from scout import scout
     try:
         return scout.project(arg)
     except scout.Usage as e:
@@ -239,7 +238,7 @@ def cmd_add(a):
 
 def sources_line(ref):
     m = ref.get("metrics") or {}
-    import scout
+    from scout import scout
     parts = [f"{scout.human(m[k])} {k}" for k in ("views", "likes", "comments") if m.get(k) is not None]
     if ref.get("followers"):
         parts.append(f"{scout.human(ref['followers'])} followers")
@@ -247,7 +246,7 @@ def sources_line(ref):
 
 
 def cut(s, n):
-    import scout
+    from scout import scout
     return scout.cut(s, n)
 
 
@@ -293,7 +292,7 @@ def parser():
     p = sp.add_parser("list", prog=f"{PROG} list", help="the references")
     p.add_argument("project")
     p.add_argument("--json", action="store_true")
-    import digest
+    from scout import digest
     digest.add_parsers(sp, PROG)
     return ap
 
@@ -316,7 +315,7 @@ def main(argv):
         out = sys.stderr
     try:
         if a.cmd in ("digest", "look"):
-            import digest
+            from scout import digest
             try:
                 return digest.main(a, find(a.project))
             except digest.Usage as e:

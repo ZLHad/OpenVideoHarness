@@ -1,6 +1,6 @@
 import io, json, os, re, sys, time
-sys.path.insert(0, "tools/assets")
-import fetch
+sys.path.insert(0, "tools")
+from assets import fetch
 d, bad, waits = sys.argv[1], [], []
 os.makedirs(d, exist_ok=True)
 time.sleep = waits.append   # fetch's waits between tries, counted

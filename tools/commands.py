@@ -21,7 +21,6 @@ placeholder too. bin/vh commands -h has the --json fields.
 import difflib, json, re, sys, textwrap
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jsonerr   # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent

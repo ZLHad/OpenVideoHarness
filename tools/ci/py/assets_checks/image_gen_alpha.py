@@ -1,6 +1,6 @@
 import json, subprocess, sys
-sys.path.insert(0, "tools/assets")
-import budget
+sys.path.insert(0, "tools")
+from assets import budget
 p, c, bad = sys.argv[1], json.loads(sys.argv[2]), []
 if not (0.14 < c["opaque"] < 0.19) or c["spill"] > 4 or c["record"]["id"] != "sticker.cutout" or c["record"]["derived_from"] != "sticker" or c["record"]["aigc"] is not True:
     bad.append(f"the cutout: {c}")

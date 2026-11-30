@@ -8,7 +8,9 @@ import sys
 import tempfile
 import unittest
 
-from mixstate import Build, InvalidMix, record_path, verified
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from audio.mixstate import Build, InvalidMix, record_path, verified
 
 ROOT = Path(__file__).resolve().parents[2]
 

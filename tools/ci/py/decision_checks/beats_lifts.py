@@ -1,6 +1,6 @@
 import sys
 import numpy as np
-sys.path.insert(0, "tools/audio"); import beats
+sys.path.insert(0, "tools"); from audio import beats
 SR = 22050; rng = np.random.default_rng(1); n = int(12 * SR); t = np.arange(n) / SR
 gain = np.ones(n); gain[(t >= 6.2) & (t < 7.0)] = 0.08; gain[t >= 11.0] = np.linspace(1, 0.05, int((t >= 11.0).sum()))
 y = (0.1 * np.sin(2 * np.pi * 110 * t) + 0.03 * rng.standard_normal(n)) * gain; ev = []

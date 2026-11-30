@@ -27,7 +27,6 @@ import argparse, hashlib, json, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
 POOLS = ("styles", "sequences", "levers")
 SOURCES = {"designer": ("设计师作品", "a designer's work"), "screenshot": ("真实截图", "a real screenshot"),
            "library": ("风格库", "the style library"), "roulette": ("轮盘", "the roulette"), "other": ("其他", "other")}

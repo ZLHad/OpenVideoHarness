@@ -44,14 +44,11 @@ not there, footage that cannot be drawn as it is: all listed at once).
 import argparse, difflib, hashlib, json, math, os, re, shlex, subprocess, sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jsonerr   # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE / "audio"))
 from timegrid import frame_from   # noqa: E402  (seconds to frames, the one way)
-import time_refs as TR   # noqa: E402  (references: tools/audio/time_refs.py)
+from audio import time_refs as TR   # noqa: E402  (references: tools/audio/time_refs.py)
 
 FILE = "edit.json"
 REF_KEYS = ("timeline", "lead", "music", "timemap")   # an edit list's time sources (an events.json header also takes "edit": out/edit.resolved.json)
@@ -401,8 +398,7 @@ class Reader:
 
     def probe_rate(self, p, where):
         """(rate, frames) of a video file as ffprobe reads it (its packets counted), or None (said)"""
-        sys.path.insert(0, str(HERE / "assets"))
-        import footage as FT
+        from assets import footage as FT
         try:
             pr = FT.probe(p)
             if pr["video"] is None:
@@ -417,8 +413,7 @@ class Reader:
         how it looks (a constant rate, pts from 0, upright, square pixels, progressive, SDR; bin/vh footage get's own
         tests); refused otherwise, with the conform footage get would run. With no colour tags it is read as footage get
         reads it (BT.709 tv for HD, BT.601 for SD), said, and bin/vh edit check fails it until it is tagged."""
-        sys.path.insert(0, str(HERE / "assets"))
-        import footage as FT
+        from assets import footage as FT
         try:
             pr = FT.probe(p)
             v = pr["video"]
@@ -1244,8 +1239,7 @@ def page_facts(project, browser):
 
 def licence_findings(project, doc):
     out = []
-    sys.path.insert(0, str(HERE / "assets"))
-    import ledger as L, licenses as LI
+    from assets import ledger as L, licenses as LI
     policy, where = L.policy_of(project)
     try:
         _, ents, _ = L.entries(project)   # no ledger is an empty one

@@ -14,7 +14,6 @@ Prints one line per source, and the short entries (the 12 shortest). Exit: 0 non
 """
 import json, re, subprocess, sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from readcheck import subtitle_check
 
 def ts(x):

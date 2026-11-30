@@ -48,7 +48,6 @@ an edit list's film, its entries, slates and changed images), template.json (tem
 import argparse, json, os, re, subprocess, sys, time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 def load(d, name):

@@ -33,7 +33,6 @@ not enough disk, a colour matrix untagged and not given, or Assets: strict and b
 import argparse, glob, json, math, os, re, shutil, signal, subprocess, sys, time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import activity, jsonerr   # noqa: E402,E401
 
 # name: (label, file limit in GB (10^9 bytes), length limit in s or None, source tag). playbook/10 §交付编码 cites them.
@@ -108,10 +107,9 @@ def assets_notes(master):
     nothing to say. The check is bin/vh assets check's: of the master itself when it is a render whose .render.json lists
     the files its page loaded (--film), else of the project's newest films (a mux's master names no film). It stops only
     under Assets: strict, when that check fails or cannot run; under record that is said."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent / "assets"))
     policy = where = None
     try:
-        import assets as A, ledger as L, licenses as LI, uses as U
+        from assets import assets as A, ledger as L, licenses as LI, uses as U
         proj = L.project_of(master.parent)
         if proj is None:
             return [], None, None
@@ -232,7 +230,6 @@ def main():
     if need > free:
         die(f"about {need / 1e9:.1f} GB needed for {out.name}, {free / 1e9:.1f} GB free on that disk")
     # an edit list's film with a slate left in it (an entry with no source yet): a placeholder, never an upload
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import edit
     ed = edit.film_facts(master)
     if ed and (ed["slates"] or ed.get("error")):

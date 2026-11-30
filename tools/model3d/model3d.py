@@ -66,8 +66,9 @@ import json, math, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import glb   # noqa: E402
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from model3d import glb   # noqa: E402
 
 PROG = "bin/vh model3d"
 TIERS = {"hero": {"faces": 200_000, "texture": 4096}, "prop": {"faces": 50_000, "texture": 2048}}

@@ -157,9 +157,9 @@ import argparse, base64, contextlib, difflib, hashlib, json, os, re, shutil, sig
 import urllib.error, urllib.parse, urllib.request, wave
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import firstuse   # noqa: E402  the big first downloads: their sizes, the line before them, their progress
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from audio import firstuse   # noqa: E402  the big first downloads: their sizes, the line before them, their progress
 import keys   # noqa: E402  an API key: the environment's, else the one saved in Studio's settings (tools/keys.py)
 
 RESUME = None   # what a stop keeps for a resume, once a line is on disk
@@ -302,7 +302,7 @@ def metered(project, provider, tool):
     """A speechcost.Meter when this provider bills this run per use (minimax: only with MINIMAX_API_KEY), else None."""
     if provider not in PER_USE:
         return None
-    import speechcost
+    from audio import speechcost
     var = minimax_key()[1] if provider == "minimax" else None
     return speechcost.Meter(project, provider, paid_model(provider), tool, var) if speechcost.paid(provider, var) else None
 
@@ -1077,10 +1077,7 @@ def trim_edges(wav: Path, tmp: Path):
 # ---------- after synthesis: warnings about single lines ----------
 
 def _units(text, lang):
-    here = str(Path(__file__).resolve().parent)
-    if here not in sys.path:
-        sys.path.insert(0, here)
-    import pace   # its spoken units: digits read out, English syllables
+    from audio import pace   # its spoken units: digits read out, English syllables
     return pace.units(text, lang)
 
 def repeats(script, heard, least=3):
@@ -1240,7 +1237,7 @@ def audition(a):
     global METER
     METER = None
     if a.provider in PER_USE:                                        # billed per use: the film's budget, after the key
-        import speechcost
+        from audio import speechcost
         var = minimax_key()[1] if a.provider == "minimax" else None
         if speechcost.paid(a.provider, var):
             film = speechcost.film_of(src)
@@ -1254,7 +1251,7 @@ def audition(a):
             except speechcost.Refused as e:
                 sys.exit(f"voices audition: {e}; nothing was synthesized")
     try:
-        import voicefeat
+        from audio import voicefeat
     except ImportError:
         sys.exit("voices audition measures the takes with numpy: run it as bin/vh voices audition")
     out = Path(a.out) if a.out else src.with_name(f"audition-{src.stem}"); out.mkdir(parents=True, exist_ok=True)
@@ -1437,7 +1434,7 @@ def main():
                     for c in range(a.candidates) if not kept(vo / f"_block{bi+1:02d}.c{c+1}.wav")]
         else:
             todo = [body(whole(blk)) for bi, blk in enumerate(blocks) if not kept(vo / f"_block{bi+1:02d}.wav")]
-        import speechcost
+        from audio import speechcost
         try:
             METER.check(todo)
         except speechcost.Refused as e:
@@ -1534,7 +1531,6 @@ def main():
         out.unlink(missing_ok=True)                                  # never leave a half-written file for --resume to trust
         sys.exit(f"{what}: synthesis failed: {err(e)}. {done} of {total} are in {vo.relative_to(proj)}; re-run the same command"
                  f" with --resume to synthesize the rest")
-    sys.path.append(str(Path(__file__).resolve().parent.parent))
     import activity   # tools/activity.py: the lines done in the project's log, when bin/vh ran us
     progress = activity.Progress(len(segs), "lines")
     progress(0)
@@ -1671,7 +1667,7 @@ def main():
                 return pw, cut_s
             picked = set()
             if a.candidates > 1:                                       # N takes a block, the one nearest the median voice kept
-                import voicefeat
+                from audio import voicefeat
                 todo = [bi for bi in range(len(blocks)) if not (a.resume and (vo / f"_block{bi+1:02d}.wav").exists())]
                 if todo:
                     print(f"  --candidates {a.candidates}: {a.candidates} takes of each of {len(todo)} block(s), {a.candidates * len(todo)} request(s);"
@@ -1788,7 +1784,7 @@ def main():
     if METER:
         print(METER.line())
     activity.note(f"{len(segs)} line(s), {tl['duration']} s, {a.provider} {a.voice or ''}".rstrip(), [joined, audio / f"timeline.{a.lang}.json"])
-    import timeline_lint   # the checks captions and pace rely on: say now what they would refuse later
+    from audio import timeline_lint   # the checks captions and pace rely on: say now what they would refuse later
     if (lint := timeline_lint.lint(tl, a.lang)):
         print(f"  the timeline has {len(lint)} problem(s); bin/vh captions and bin/vh pace refuse it until they are fixed (or --skip-lint):\n"
               + timeline_lint.report(lint, "    "))
@@ -1811,7 +1807,6 @@ def go():
 
 
 def entry():
-    sys.path.append(str(Path(__file__).resolve().parent.parent))
     import activity, jsonerr   # the note of why it failed, or of what a stop keeps
     signal.signal(signal.SIGTERM, stopped)   # as a Ctrl-C
     try:

@@ -64,7 +64,6 @@ import glob, json, os, platform, re, shlex, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 import activity, checkrec as C, gatecheck as G, identity, jsonerr, proxy as P, review as R, versions as V   # noqa: E402,E401
 import project_reader as reader, review_feedback as F, standing   # noqa: E402,E401
 from speccheck import output_blanks, spec_line   # noqa: E402
@@ -994,8 +993,7 @@ def collect(project, now=None, light=False):
         # the material on record (bin/vh assets, tools/assets/uses.py): how many, the licences not cleared, what the films loaded
         # that the ledger lacks, and the spend against the budget; a ledger that cannot be read is said, never a failure
         try:
-            sys.path.insert(0, str(HERE / "assets"))
-            import uses as U
+            from assets import uses as U
             assets = U.overview(project)
         except Exception as e:
             assets = {"error": f"the asset ledger could not be read ({e})"}
@@ -1007,8 +1005,7 @@ def collect(project, now=None, light=False):
             cast = {"error": f"cast/ could not be read ({e})"}
         # the research on record (bin/vh scout, bin/vh ref; tools/scout/scout.py's overview): files only, never a failure
         try:
-            sys.path.insert(0, str(HERE / "scout"))
-            import scout as S
+            from scout import scout as S
             research = S.overview(project)
         except Exception as e:
             research = {"error": f"research/ could not be read ({e})"}
@@ -1114,7 +1111,7 @@ def show(o, now):
     bud = a.get("budget") or {}
     if a.get("ledger") or bud.get("spent") or bud.get("limit") or bud.get("unlimited") or a.get("error"):
         try:
-            import budget
+            from assets import budget
             money = budget.line(Path(o["project"]["path"]))
         except Exception:   # tools/assets could not be read (said in a["error"])
             money = ""

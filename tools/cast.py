@@ -62,8 +62,6 @@ import argparse, hashlib, json, os, re, shutil, subprocess, sys, time, traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE / "assets"))
 PROG = "bin/vh cast"
 CAST = "cast"
 FILE = "cast.json"
@@ -85,7 +83,7 @@ class Usage(Exception):
 
 
 def picture_problem(p):   # what is wrong with a picture by its bytes (tools/assets/image.py): a JPEG named .png, a text file
-    from image import picture_problem as by_bytes   # named .png; None when name and bytes agree
+    from assets.image import picture_problem as by_bytes   # named .png; None when name and bytes agree
     return by_bytes(p)
 
 
@@ -98,7 +96,7 @@ def sha256(p):
 
 
 def project_of(arg):
-    import assets as A
+    from assets import assets as A
     try:
         return A.find(arg)
     except A.Usage as e:
@@ -132,7 +130,7 @@ def ids(project):
 def ledger_records(project):
     """The records of the project's ledger (assets/ledger.json), [] when there is none or it cannot be read."""
     try:
-        import ledger
+        from assets import ledger
         _, ents, _ = ledger.entries(project)
     except Exception:   # no ledger, or one that cannot be read: nothing known from it
         return []

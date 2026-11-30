@@ -28,7 +28,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.insert(0, str(HERE))
 import activity, identity, jsonerr   # noqa: E402,E401
 
 DEPTH = 4         # folders below a root

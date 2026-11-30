@@ -170,9 +170,8 @@ def named_deliverables(root):
 def on_ledger(root):
     """What the asset ledger has on record, relative to the project: a record's file is not an intermediate, and clearing
     it fails bin/vh assets check. Nothing when the ledger cannot be read (bin/vh assets check says so)."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent / "assets"))
     try:
-        import ledger
+        from assets import ledger
         _, ents, _ = ledger.entries(root, [])
     except Exception:
         return []
@@ -289,7 +288,6 @@ def versions_to_go(root, keep_n, keeps):
     """The earlier versions kept in out/versions/<id>/ (bin/vh versions) that can go: every kept one but the newest keep_n
     of each film, and folders no version of the record keeps (an earlier film all the same). The current films are not in
     there. → ([folders], note): nothing, with a note, when the record cannot be read."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import versions as V
     d = V.store(root)
     if not d.is_dir():

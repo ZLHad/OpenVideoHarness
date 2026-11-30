@@ -1,6 +1,6 @@
 import os, sys, time
-sys.path.insert(0, "tools/assets")
-import fetch
+sys.path.insert(0, "tools")
+from assets import fetch
 d, tone = sys.argv[1:]
 R, bad = fetch.Replay("tools/assets/fixtures/responses"), []
 body = open("tools/assets/fixtures/responses/tone.bin", "rb").read()

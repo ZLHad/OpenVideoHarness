@@ -25,8 +25,9 @@ no pair to map through · 2 a file is missing, not JSON or not a timeline, or th
 import argparse, bisect, json, re, shutil, sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import timeline_lint  # noqa: E402
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from audio import timeline_lint  # noqa: E402
 
 num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
 timed = lambda s: num(s.get("start")) and num(s.get("end"))

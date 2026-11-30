@@ -31,10 +31,7 @@ import argparse, json, math, os, re, subprocess, sys
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools" / "assets"))
-sys.path.insert(0, str(ROOT / "tools"))
-import ledger, uses   # noqa: E402,E401
+from assets import ledger, uses   # noqa: E402,E401
 
 W, H, N = 96, 54, 24          # the frames are measured this small: colours and layout, not detail
 GW, GH = 8, 5                 # the layout grid

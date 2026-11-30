@@ -1,4 +1,4 @@
-import sys, tempfile; from pathlib import Path; sys.path.insert(0, "tools/scout"); import digest
+import sys, tempfile; from pathlib import Path; sys.path.insert(0, "tools"); from scout import digest
 T = lambda s: [c["text"] for c in digest.parse_subs(s)]
 cue = lambda i, a, b, *lines: f"{i}\n00:00:0{a},000 --> 00:00:0{b},000\n" + "\n".join(lines) + "\n"
 bad = []

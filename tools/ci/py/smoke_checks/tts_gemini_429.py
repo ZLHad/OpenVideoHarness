@@ -1,8 +1,8 @@
 import importlib.util, json, os, sys, threading
 os.environ["no_proxy"] = "127.0.0.1"   # urlopen would send the stub's requests through an http_proxy
 from http.server import BaseHTTPRequestHandler
-sys.path.insert(0, "tools/assets")
-from fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
+sys.path.insert(0, "tools")
+from assets.fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
 spec = importlib.util.spec_from_file_location("tts", "tools/audio/tts.py"); tts = importlib.util.module_from_spec(spec); spec.loader.exec_module(tts)
 def body(*ids, delay="30s"):
     return json.dumps({"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": [

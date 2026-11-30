@@ -36,8 +36,8 @@ import re
 import unicodedata
 from pathlib import Path
 
-from music_clock import MusicClock, number
-from time_map import ID, TimeMap
+from audio.music_clock import MusicClock, number
+from audio.time_map import ID, TimeMap
 
 
 class RefError(ValueError):

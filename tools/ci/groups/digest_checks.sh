@@ -123,6 +123,6 @@ digest_checks() {   # bin/vh ref digest and look (tools/scout/digest.py) on a ma
     if a=$(python3 "$ROOT/tools/ci/py/digest_checks/digest_subtitles.py" </dev/null 2>&1)
     then ok "ref digest's subtitles: two-line rolling cues in SRT read once each, a line said twice kept twice, a --> among the words kept; unpunctuated Chinese cues joined with a space at each edge, punctuated ones as they are; a stamp rounded to the tenth (750.95 is 12:31); a failed search for pauses said, not cached"
     else bad "ref digest's subtitle parsing, stamps or pauses: $a"; fi
-  else bad "ref digest's chunk bounds: $(python3 -c 'import sys; sys.path.insert(0, "tools/scout"); import digest; print(digest.bounds(1500, 600, [(590.0, 592.0), (600.5, 601.0), (1195.0, 1199.0)]), digest.bounds(630, 600))' 2>&1)"; fi
+  else bad "ref digest's chunk bounds: $(python3 -c 'import sys; sys.path.insert(0, "tools"); from scout import digest; print(digest.bounds(1500, 600, [(590.0, 592.0), (600.5, 601.0), (1195.0, 1199.0)]), digest.bounds(630, 600))' 2>&1)"; fi
   rm -rf "$t"
 }

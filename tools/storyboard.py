@@ -29,7 +29,6 @@ the film draws them (bin/vh frames on the project).
 import argparse, json, math, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 from PIL import Image, ImageDraw
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vhdraw as V
 import readcheck as RC
 import shot_source as SS

@@ -1,6 +1,6 @@
 import hashlib, json, sys
-sys.path.insert(0, "tools/assets")
-import ledger
+sys.path.insert(0, "tools")
+from assets import ledger
 p, a, b, c, d, e = sys.argv[1:]; a, b = json.loads(a), json.loads(b); bad = []
 if [r["id"] for r in a["results"]] != ["kloofendal_48d_partly_cloudy_puresky", "sunflowers_puresky"] or a["results"][0]["max_resolution"] != "16k":
     bad.append(f"search: {[r['id'] for r in a['results']]}")

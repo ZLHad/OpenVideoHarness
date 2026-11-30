@@ -1,6 +1,6 @@
 import json, struct, subprocess, sys
-sys.path.insert(0, "tools/model3d")
-import fixture, glb
+sys.path.insert(0, "tools")
+from model3d import fixture, glb
 vh, t = sys.argv[1].split("|"), sys.argv[2]
 def zeros(g, b):
     g["accessors"].append({"componentType": 5126, "type": "SCALAR", "count": 10**12})

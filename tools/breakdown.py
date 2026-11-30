@@ -32,7 +32,6 @@ import argparse, json, math, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
 GW, GH = 64, 36
 
 
@@ -290,8 +289,7 @@ def main(argv):
     if a.out:
         out = Path(a.out).expanduser()
     else:
-        sys.path.insert(0, str(ROOT / "tools" / "assets"))
-        import ledger
+        from assets import ledger
         proj = ledger.project_of(video.parent)
         out = proj / "research" / "breakdown" / video.stem if proj else video.parent / f"{video.stem}-breakdown"
     out.mkdir(parents=True, exist_ok=True)

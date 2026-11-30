@@ -37,8 +37,6 @@ Exit: 0 · 1 a version that is not there or not kept, ffmpeg failed · 2 usage, 
 import fcntl, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 import jsonerr   # noqa: E402
 
 RECORD = "versions.json"

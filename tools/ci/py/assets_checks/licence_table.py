@@ -1,6 +1,6 @@
 import sys
-sys.path.insert(0, "tools/assets")
-import licenses
+sys.path.insert(0, "tools")
+from assets import licenses
 bad, n = [], 0
 for k, line in enumerate(open("tools/assets/fixtures/licenses.tsv", encoding="utf-8"), 1):
     if line.startswith("#") or not line.strip("\n"):

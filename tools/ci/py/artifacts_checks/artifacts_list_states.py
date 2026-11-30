@@ -1,7 +1,7 @@
 import hashlib, json, os, struct, subprocess, sys, zlib
 from pathlib import Path
-sys.path.insert(0, "tools"); sys.path.insert(0, "tools/audio")
-import mixstate
+sys.path.insert(0, "tools")
+from audio import mixstate
 P = Path(sys.argv[1])
 def put(rel, body):
     f = P / rel; f.parent.mkdir(parents=True, exist_ok=True)

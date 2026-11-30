@@ -32,9 +32,6 @@ Exit: 0, with parts missing too · 2 usage, or no project.
 import hashlib, json, math, os, re, sys, time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE / "audio"))
 import activity, jsonerr   # noqa: E402,E401
 from timegrid import frame_at, frame_from   # noqa: E402
 
@@ -251,7 +248,7 @@ class Doc:
 
     # ---- narration
     def narration(self, lang, doc, fps, words):
-        import timeline_lint as TL
+        from audio import timeline_lint as TL
         f = None
         if doc is not None:
             import edit

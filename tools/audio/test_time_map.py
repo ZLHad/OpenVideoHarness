@@ -11,8 +11,10 @@ import sys
 import tempfile
 import unittest
 
-from time_map import TimeMap
-from time_refs import RefError, Refs, load_events
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from audio.time_map import TimeMap
+from audio.time_refs import RefError, Refs, load_events
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / 'engines/canvas-film/template/src'

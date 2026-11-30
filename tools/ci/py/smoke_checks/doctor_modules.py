@@ -54,8 +54,8 @@ if pr.get("gemini", {}).get("state") != "ok" or "6 models" not in pr["gemini"]["
     bad.append(f"doctor --probe from recordings: {pr}")
 pt = doc("--probe", "--offline", rec); outs += [pt.stdout, pt.stderr]
 import http.server, threading
-sys.path.insert(0, "tools/assets")
-from fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
+sys.path.insert(0, "tools")
+from assets.fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
 heard = []
 class Next(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
@@ -87,7 +87,6 @@ if lp["dashscope"]["state"] != "failed" or "not an https address" not in lp["das
     bad.append(f"an http base address: {lp['dashscope']}")
 if any(v[i:i + 6] in o for v in keys.values() for i in range(len(v) - 5) for o in outs):
     bad.append("six or more of a key's characters are in doctor's output")
-sys.path.insert(0, "tools")
 import datetime, doctor
 table = json.load(open("tools/modules.json", encoding="utf-8"))
 mod = {x["name"]: x for x in table["modules"]}

@@ -43,10 +43,9 @@ HDRI, no such size or format, an id taken, an --offline folder that is not there
 import argparse, hashlib, json, re, sys, time, urllib.parse
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent))
-import assets as A, fetch, ledger, licenses   # noqa: E402,E401
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from assets import assets as A, fetch, ledger, licenses   # noqa: E402,E401
 
 PROG = "bin/vh hdri"
 API = "https://api.polyhaven.com"

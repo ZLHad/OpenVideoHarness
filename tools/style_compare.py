@@ -10,10 +10,9 @@ every preset shows the same moment. 2–6 presets.
 Output: --out, else <project>/out/check/style-compare-<a>-<b>-<c>.png when run inside a project folder, else
 <harness>/projects/style-compare-<a>-<b>-<c>.png (projects/ is not versioned). Deterministic.
 """
-import argparse, json, os, re, subprocess, sys, tempfile
+import argparse, json, re, subprocess, sys, tempfile
 from pathlib import Path
 from PIL import Image, ImageDraw
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vhdraw as V
 
 STYLES = V.ROOT / "styles"

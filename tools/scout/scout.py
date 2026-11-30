@@ -52,11 +52,10 @@ import argparse, csv, datetime, io, json, math, os, re, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent))
-sys.path.insert(0, str(HERE.parent / "assets"))
-import sources   # noqa: E402
-from sources import Blocked, SourceError   # noqa: E402
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from scout import sources   # noqa: E402
+from scout.sources import Blocked, SourceError   # noqa: E402
 
 PROG = "bin/vh scout"
 SUB = ("topic", "channel", "post", "hot", "add", "list")
@@ -84,7 +83,7 @@ def iso(t=None):
 # ---- where the records go ----
 
 def project(arg):
-    import ledger
+    from assets import ledger
     p = Path(arg).expanduser()
     if p.exists():
         proj = ledger.project_of(p if p.is_dir() else p.parent)
@@ -103,7 +102,7 @@ def project(arg):
 
 def where(a):
     """(the research folder, how it was chosen), or (None, None): nothing is written."""
-    import ledger
+    from assets import ledger
     if getattr(a, "dir", None):
         return Path(a.dir).expanduser().resolve(), "--dir"
     if getattr(a, "project", None):

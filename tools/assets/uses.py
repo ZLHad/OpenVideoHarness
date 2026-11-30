@@ -25,12 +25,10 @@ used_ids(entries, used) → the ids of the records a film in used loaded or a mi
 overview(project) → the counts bin/vh status gives (version 1 of its "assets" field): records, uncleared, not_taken,
 aigc, unregistered, policy, and the budget (budget.summary()'s shape).
 """
-import json, os, sys
+import json, os
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import budget, ledger, licenses   # noqa: E402,E401
+from assets import budget, ledger, licenses   # noqa: E402,E401
 
 VIDEO = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
 SKIP = {"frames", "node_modules", "__pycache__", ".venv", "venv"}
@@ -78,7 +76,6 @@ def uses(project, film=None, all_films=False):
     res = {"films": [], "older": [], "unknown": [], "mixes": []}
     current = {}
     try:   # each film path's current version and when it was made
-        sys.path.insert(0, str(HERE.parent))
         import versions as V
         r = V.read(project)
         for e in r["versions"]:

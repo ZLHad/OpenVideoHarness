@@ -1,7 +1,7 @@
 import json, sys
 from pathlib import Path
-sys.path.insert(0, "tools/assets")
-import ledger
+sys.path.insert(0, "tools")
+from assets import ledger
 p = Path(sys.argv[1])
 d = json.loads((p / "research/refs.json").read_text(encoding="utf-8"))
 by = {r["id"]: r for r in d["assets"]}

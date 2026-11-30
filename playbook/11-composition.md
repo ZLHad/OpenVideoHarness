@@ -162,8 +162,9 @@ PY
 ```bash
 # 在仓库根目录跑；第二个参数是主旋律声部的 id，逗号分隔
 uv run --with numpy --with scipy python - projects/<p>/audio/score.json brass_theme,str_theme <<'PY'
-import json, sys; sys.path.insert(0, "tools/audio")
-import numpy as np, music, instruments as ins
+import json, sys; sys.path.insert(0, "tools")
+import numpy as np
+from audio import music, instruments as ins
 score, lead = json.load(open(sys.argv[1])), set(sys.argv[2].split(","))
 stems, info = {}, {}; _, bm = music.render(score, stems=stems, info=info)
 g, SR = info["gain"], music.SR

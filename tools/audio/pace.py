@@ -67,9 +67,10 @@ Output voiceover.<lang>.wav and timeline.<lang>.json written back (timeline.json
 import argparse, hashlib, importlib.util, json, math, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import tts   # noqa: E402  parse_script, align_lines, transcribe, asr_record: one alignment for the whole harness
-import firstuse   # noqa: E402  the local Whisper's model: its first download's progress
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from audio import tts   # noqa: E402  parse_script, align_lines, transcribe, asr_record: one alignment for the whole harness
+from audio import firstuse   # noqa: E402  the local Whisper's model: its first download's progress
 try:
     import numpy as np
 except ImportError:              # -h on a plain python3; bin/vh pace runs it with numpy
@@ -613,7 +614,7 @@ def main():
         if copies:
             shutil.copyfile(tlp, latest); shutil.copyfile(wav, audio / "voiceover.wav")
         print(f"restored the original take: {rel(wav)}, {rel(tlp)}")
-        import timeline_lint   # undoing must not stop on a lint: the original take comes back as it was, captions too
+        from audio import timeline_lint   # undoing must not stop on a lint: the original take comes back as it was, captions too
         if lint := timeline_lint.lint(json.loads(tlp.read_text(encoding="utf-8")), a.lang):
             print(f"  warning: the restored timeline has {len(lint)} problem(s) (bin/vh timeline); the captions are timed anyway:\n"
                   + timeline_lint.report(lint, "    "))
@@ -637,7 +638,7 @@ def main():
         src_wav = wav                                     # a new take (or the first run): it becomes the original
         if raw_wav.exists() and not a.dry_run:
             print(f"  {rel(wav)} is a new take: it replaces the old {rel(raw_wav)}")
-    import timeline_lint   # pace measures each line between its word times: a slip there is a wrong tempo
+    from audio import timeline_lint   # pace measures each line between its word times: a slip there is a wrong tempo
     if (lint := timeline_lint.lint(tl, a.lang)) and not a.skip_lint:
         sys.exit(f"pace: the timeline has {len(lint)} problem(s), so the pace of those lines would be measured wrong:\n" + timeline_lint.report(lint)
                  + "\nfix the timeline (bin/vh tts again, or by hand), or pass --skip-lint to go on anyway")

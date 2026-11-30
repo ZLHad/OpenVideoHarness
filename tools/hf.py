@@ -42,9 +42,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.insert(0, str(HERE / "assets"))
-sys.path.insert(0, str(HERE))
-import fetch, ledger, purity   # noqa: E402,E401
+from assets import fetch, ledger   # noqa: E402,E401
+import purity
 
 PROG = "bin/vh hf"
 REPO = "https://raw.githubusercontent.com/heygen-com/hyperframes"

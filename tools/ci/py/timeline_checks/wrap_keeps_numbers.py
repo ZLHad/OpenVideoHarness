@@ -1,6 +1,6 @@
 import sys
-sys.path.insert(0, sys.argv[1])
-import capbreak, captions
+sys.path.insert(0, sys.argv[1] + "/tools")
+from audio import capbreak, captions
 bad = []
 for text, w, keep in (("价格从1,000,000元涨到2,500,000元", 8, ("1,000,000", "2,500,000")), ("价格从1,000,000元涨到", 6, ("1,000,000",)),
                       ("会议定在12:30开始，别迟到", 6, ("12:30",)), ("在12:30:45开始", 6, ("12:30:45",)),

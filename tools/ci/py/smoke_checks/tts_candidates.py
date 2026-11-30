@@ -3,8 +3,8 @@ import numpy as np
 os.environ["no_proxy"] = "127.0.0.1"; os.environ["GEMINI_API_KEY"] = "ci-stub"
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler
-sys.path.insert(0, "tools/audio"); sys.path.insert(0, "tools/assets")
-from fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
+sys.path.insert(0, "tools")
+from assets.fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
 spec = importlib.util.spec_from_file_location("tts", "tools/audio/tts.py"); tts = importlib.util.module_from_spec(spec); spec.loader.exec_module(tts)
 SR, PITCH = 24000, {"Kore": 200.0, "Puck": 130.0, "Charon": 110.0}
 st = {"n": 0, "vary": False, "takes": []}                  # takes: (duration, [(unit, start, end)]) of every synthesis

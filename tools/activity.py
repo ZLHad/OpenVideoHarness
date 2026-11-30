@@ -678,7 +678,6 @@ def follow(project, as_json, limit, poll=0.5):
 
 def main(argv):
     import argparse
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import jsonerr
     ap = argparse.ArgumentParser(prog="bin/vh activity", description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -722,7 +721,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import jsonerr
     try:
         sys.exit(jsonerr.guard(lambda: main(sys.argv[1:])))

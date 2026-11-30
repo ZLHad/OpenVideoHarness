@@ -74,9 +74,12 @@ Deterministic (seeded room IRs, no threads, no ffmpeg filters in the signal path
 non-WAV out, encodes): the same inputs give the same bytes. About 3–4 s for a 25 s film on an M3 Max.
 """
 import json, os, re, subprocess, sys, time
-from mixstate import Build, InvalidMix
-import roomtone
-import time_refs
+from pathlib import Path
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from audio.mixstate import Build, InvalidMix
+from audio import roomtone
+from audio import time_refs
 
 try:   # the profile path only: the default chain needs nothing but ffmpeg
     import numpy as np
@@ -106,13 +109,14 @@ def main():
         layered_chain = kv.get("profile", "none") != "none"   # the target the record keeps: bin/vh check reads it against the film
         build.state["target"] = {"lufs": float(kv.get("lufs", -14)), "tp": float(kv.get("tp", -1.65 if layered_chain else -1.5))}
         if "edit" in kv:   # built before the snapshot: an events.json header naming out/edit.resolved.json reads it as it is now
-            import editsound
+            from audio import editsound
             try: editsound.load(kv["edit"], write=True)
             except ValueError as e: sys.exit(str(e))   # it names edit= itself
         build.snapshot(kv)   # edit=: the edit list, its time sources and every sound it places are inputs too (tools/audio/mixstate.py)
         said, extra, tmp = [], [], None
         if "edit" in kv:   # the sounds the edit list places, cut and put on their buses (tools/audio/editsound.py)
-            import editsound, shutil, tempfile
+            from audio import editsound
+            import shutil, tempfile
             tmp = tempfile.mkdtemp(prefix="vh-mix-edit-")
             try: kv, extra, said = editsound.apply(kv, tmp)
             except (ValueError, subprocess.CalledProcessError) as e:
@@ -142,7 +146,6 @@ def main():
     for line in said:
         print(f"  {line}")
     print(report)
-    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import activity   # tools/activity.py: the run's summary in the project's log, when bin/vh ran us
     activity.note(report, [out])
 
@@ -493,7 +496,7 @@ def event_levels(y):
 def place_info(e, lib=None, root=None, cache=None):
     """one event the way `bin/vh sfx place` puts it on the track → (first sample, (m, 2) array, {variant, shape, landmark}).
     Its variant (when it pins none) depends on its place in the event list: number the list first (sfx.numbered)"""
-    import sfx
+    from audio import sfx
     return sfx.put(e, None, lib, root, cache)
 
 def place(e, lib=None, root=None, cache=None):
@@ -518,7 +521,7 @@ def mixdown(P, voice=None, music=None, events=(), lib=None, root=None, sfx_bus=N
     def note(s): meta["decisions"].append(s); say("  " + s)
     lens = [len(x) for x in (voice, music, sfx_bus) if x is not None]
     placed_end, cache = 0, {}
-    import sfx
+    from audio import sfx
     events = sfx.numbered(events)   # each event's occurrence of its sound: the variant it gets, wherever it is placed alone
     if not lens and not dur:   # events only: long enough for the last one
         for e in events: i, y = place(e, lib, root, cache); placed_end = max(placed_end, i + len(y))

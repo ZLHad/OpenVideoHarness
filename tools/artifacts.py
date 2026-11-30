@@ -45,8 +45,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 TABLE = HERE / "artifacts.json"
 SCHEMAS = HERE / "schemas"
-for sub in (HERE, HERE / "audio", HERE / "assets"):
-    sys.path.insert(0, str(sub))
 import jsonerr   # noqa: E402
 
 VIDEO = "mp4|mov|webm|mkv|m4v|avi"   # tools/clean.py's VIDEO
@@ -244,7 +242,7 @@ def said(state, why):
 
 def captions_state(r, _rel):
     """tools/audio/capstate.py: the timeline and its sha256 that audio/captions.args.json kept (an .srt with no captions.json: none)."""
-    import capstate
+    from audio import capstate
     got = capstate.state(r.project)
     return said(*got) if got else said(NOT_CHECKED, "no audio/captions.json beside it")
 
@@ -252,7 +250,7 @@ def captions_state(r, _rel):
 def mix_state(r, rel):
     """tools/audio/mixstate.py's own verdict, the one bin/vh mux goes by, for the audio or for its record; the audio without
     one is not attested (mixstate.py: a file made by hand)."""
-    import mixstate
+    from audio import mixstate
     record = r.project / (rel if rel.endswith(".mix.json") else rel + ".mix.json")
     if str(record) in r.mixes:
         return r.mixes[str(record)]
@@ -465,7 +463,7 @@ def cast_state(r, rel):
 
 def ledger_state(r, _rel):
     """bin/vh assets check's own findings on the record's files, when they are small enough to read here."""
-    import assets as A, ledger as L
+    from assets import assets as A, ledger as L
     try:
         base, ents, _ = L.entries(r.project)
     except L.LedgerError as e:
@@ -497,7 +495,7 @@ def schema_result(r, e, rel, value, lines, err):
     if err:
         return dict(out, ok=False, problems=[err])
     if e["schema"].startswith("tools/assets/"):   # asset.schema.json: the ledger's own reader, which knows its record
-        import ledger as L
+        from assets import ledger as L
         bad = []
         if not isinstance(value, dict) or value.get("v") != 1 or not isinstance(value.get("assets"), list):
             bad.append('not {"v": 1, "assets": […]}')

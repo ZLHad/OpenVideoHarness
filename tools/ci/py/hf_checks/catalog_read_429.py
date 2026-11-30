@@ -1,6 +1,7 @@
 import json, os, sys
-sys.path.insert(0, "tools"); sys.path.insert(0, "tools/assets")
-import fetch, hf
+sys.path.insert(0, "tools")
+from assets import fetch
+import hf
 hf.time.sleep = lambda s: None
 os.environ["XDG_CACHE_HOME"] = sys.argv[1]
 class R:

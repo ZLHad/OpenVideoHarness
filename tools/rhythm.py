@@ -22,10 +22,9 @@ carry their ids and lengths, and the words are written out.
 Writes <project>/out/check/rhythm.png (rhythm-<segment>.png when zoomed) and prints the issues. Exit 0 even with
 issues: this is a picture to decide from, not a gate (bin/vh readcheck is the gate).
 """
-import argparse, math, os, re, sys
+import argparse, math, re, sys
 from pathlib import Path
 from PIL import Image, ImageDraw
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vhdraw as V
 import readcheck as RC
 import shot_source as SS

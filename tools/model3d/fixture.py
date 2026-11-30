@@ -24,8 +24,9 @@ build(scale) → (the glTF JSON, the BIN chunk's bytes), for a test that changes
 import json, math, struct, sys, zlib
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import glb   # noqa: E402
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from model3d import glb   # noqa: E402
 
 W, H = 0.25, 2.0   # half the width, the height (metres)
 

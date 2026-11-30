@@ -1,6 +1,7 @@
 import json, sys
-sys.path.insert(0, "tools/audio"); sys.path.insert(0, "tools")
-import edit, time_refs
+sys.path.insert(0, "tools")
+import edit
+from audio import time_refs
 p = sys.argv[1]
 tl = json.load(open(p + "/out/edit.timeline.zh.json"))
 lines = [(s["id"], s["start"], s["end"], s["text"]) for s in tl["segments"]]

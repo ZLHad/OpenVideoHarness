@@ -35,7 +35,6 @@ import argparse, html, json, os, re, sys
 from pathlib import Path
 from urllib.parse import quote
 
-ROOT = Path(__file__).resolve().parent.parent
 IMG = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif"}
 VID = {".mp4", ".webm", ".mov", ".m4v"}
 AUD = {".wav", ".mp3", ".m4a", ".ogg", ".flac", ".aac", ".opus"}
@@ -926,8 +925,7 @@ class Page:
     def spend(self):
         """Spent against the budget (tools/assets/budget.py), when there is a budget or a spend; never fails the page."""
         try:
-            sys.path.insert(0, str(ROOT / "tools" / "assets"))
-            import budget
+            from assets import budget
             b = budget.summary(self.project)
         except Exception:
             return ""
@@ -1188,7 +1186,6 @@ def brief_title(project):
 def find_project(arg):
     """The same lookup as bin/vh new, storyboard and style apply: a folder, or a name under $OVH_PROJECTS or
     <harness>/projects, the date prefix optional. None (with the reason on stderr) when nothing, or more than one, matches."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from projects import project_dir
     try:
         return project_dir(arg)

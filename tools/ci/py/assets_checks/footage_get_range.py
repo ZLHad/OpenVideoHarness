@@ -1,6 +1,6 @@
 import json, subprocess, sys
-sys.path.insert(0, "tools/assets")
-import ledger
+sys.path.insert(0, "tools")
+from assets import ledger
 fp, bad = sys.argv[1], []
 def luma(f, n=0):
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-vf", f"select='eq(n\\,{n})',format=gray", "-frames:v", "1", "-f", "rawvideo", "-"], capture_output=True).stdout

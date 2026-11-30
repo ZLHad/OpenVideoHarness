@@ -1,6 +1,6 @@
 import json, subprocess, sys
-sys.path.insert(0, "tools/assets")
-import ledger
+sys.path.insert(0, "tools")
+from assets import ledger
 p, lib = sys.argv[1:]
 bad = []
 def info(f):
