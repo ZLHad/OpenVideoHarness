@@ -48,9 +48,7 @@ render_checks() {
       a=$(vh render "$t/mb/stops.html" $flag --gop 3 --workers 1 --no-estimate --out "$t/mb/resume.mp4" 2>&1); rc2=$?
       if [ "$rc:$rc2" = 143:0 ] && [ -s "$t/mb/stopped/part0000.mp4" ] && [ ! -e "$t/mb/stopped/part0001.mp4" ] \
          && grep -q "the 1 chunks kept from an earlier render are not used (changed: the motion blur); starting over" <<<"$a" \
-         && python3 -c 'import subprocess, sys
-y = subprocess.run(["ffmpeg", "-v", "error", "-i", sys.argv[1], "-vf", "select=eq(n\\,2)", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
-sys.exit(0 if len(y) == 160 * 90 and not [v for v in y[45 * 160:46 * 160] if 38 < v < 213] else 1)' "$t/mb/resume.mp4"
+         && python3 "$ROOT/tools/ci/py/render_checks/sharp_frame.py" "$t/mb/resume.mp4" </dev/null
       then ok "render, $say: the blurred chunk a stopped render kept is not taken (the motion blur changed), the film drawn sharp"
       else bad "render, $say, over a blurred chunk a stopped render kept (exit $rc:$rc2; kept: $(ls "$t/mb/stopped" 2>/dev/null | tr '\n' ' ')): $(printf '%s' "$a" | grep -v '^render: ' | head -c 400) | the stopped render: $(tail -c 300 "$t/mb/stop.err")"; fi
     done

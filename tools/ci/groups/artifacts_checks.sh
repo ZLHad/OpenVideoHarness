@@ -57,11 +57,7 @@ artifacts_checks() {   # bin/vh artifacts (tools/artifacts.py, tools/artifacts.j
   # spec: the table, by stage; --json with every field. A usage error is 2
   a=$(vh artifacts spec); b=$(vh artifacts spec --stage 4 --json 2>/dev/null); c=$(vh artifacts spec --stage 不是阶段 2>&1); rc=$?
   d=$(vh artifacts list 2>&1); rc2=$?; vh artifacts list "$t/no-such-project" >/dev/null 2>&1; rc3=$?
-  if [ "$rc:$rc2:$rc3" = 2:2:2 ] && case "$a" in *"BRIEF.md"*"audio/timeline.<lang>.json"*"kinds of file"*) true ;; *) false ;; esac && python3 -c '
-import json, sys
-d = json.loads(sys.argv[1])
-ok = d["version"] == 1 and d["stage"] == "4" and d["artifacts"] and all("4" in e["stages"] for e in d["artifacts"]) and any(e["id"] == "timeline" and e["also"] == ["audio/timeline.json"] and "wins" in e["note"] for e in d["artifacts"])
-sys.exit(0 if ok else 1)' "$b"
+  if [ "$rc:$rc2:$rc3" = 2:2:2 ] && case "$a" in *"BRIEF.md"*"audio/timeline.<lang>.json"*"kinds of file"*) true ;; *) false ;; esac && python3 "$ROOT/tools/ci/py/artifacts_checks/spec_stage_json.py" "$b" </dev/null
   then ok "bin/vh artifacts spec: the table by stage, --json with every field (the timeline says which name wins); an unknown stage, list with no project or a project that is not there: exit 2"
   else bad "bin/vh artifacts spec and usage errors ($rc, $rc2, $rc3): $(printf '%s' "$c $d" | tail -c 300)"; fi
   # list on a new project, read-only: every file there the same bytes after it, and no line in the activity log
@@ -71,14 +67,7 @@ sys.exit(0 if ok else 1)' "$b"
   q="$ROOT/tools/ci/py/artifacts_checks/tree_hashes.py"
   b=$(python3 "$q" "$p"); a=$(vh artifacts list "$p" 2>&1); rc=$?; c=$(python3 "$q" "$p")
   d=$(vh artifacts list "$p" --json 2>/dev/null)
-  if [ $rc = 0 ] && [ -n "$b" ] && [ "$b" = "$c" ] && case "$a" in *"holds "*" kinds"*"BRIEF.md"*"blanks tools rely on:"*"BRIEF.md Output"*) true ;; *) false ;; esac && python3 -c '
-import json, sys
-d = json.loads(sys.argv[1])
-ids = {x["id"]: x for x in d["artifacts"]}
-ok = d["version"] == 1 and d["reached"] == {"new": True, "gate-1": False, "gate-2": False, "gate-3": False, "narration": False, "delivery": False} and not d["missing"]
-ok = ok and {"brief", "review-doc", "lessons-doc", "activity-log"} <= set(ids) and ids["brief"]["files"][0]["placeholders"] > 0 and ids["activity-log"]["files"][0]["version"] == 1 and ids["activity-log"]["files"][0]["schema"]["ok"]
-ok = ok and [b["key"] for b in d["blanks"]] == ["Output"] and not d["blanks"][0]["required"] and d["counts"]["missing"] == 0
-sys.exit(0 if ok else 1)' "$d"
+  if [ $rc = 0 ] && [ -n "$b" ] && [ "$b" = "$c" ] && case "$a" in *"holds "*" kinds"*"BRIEF.md"*"blanks tools rely on:"*"BRIEF.md Output"*) true ;; *) false ;; esac && python3 "$ROOT/tools/ci/py/artifacts_checks/list_new_project_json.py" "$d" </dev/null
   then ok "bin/vh artifacts list on a new project: only reads (the same bytes after it, nothing in the log), required by new is there, nothing else by now, the BRIEF's blank tools rely on said and not yet required"
   else bad "bin/vh artifacts list on a new project (exit $rc): $(printf '%s' "$a" | tail -c 500)"; fi
   # --strict: exit 1 on what is missing, invalid or out of date; a folder with no BRIEF.md but files of a project is listed, one with none is a usage error

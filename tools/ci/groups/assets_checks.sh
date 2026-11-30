@@ -74,12 +74,7 @@ footage_checks() {   # bin/vh footage (tools/assets/footage.py) from recorded an
   printf '{"v": 1, "responses": [{"url": "https://images-api.nasa.gov/search?q=Apollo%%2011&media_type=video&page_size=1", "status": 200, "body": "nasa.json"}, {"url": "https://commons.wikimedia.org/w/api.php?action=query&format=json&list=search&srsearch=Apollo%%2011&srnamespace=6&srlimit=1", "status": 200, "body": "commons.json"}]}' > "$t/rec/responses.json"
   a=$(python3 tools/doctor.py --json --probe --only nasa-images,wikimedia-commons --offline "$t/rec" 2>&1); rc=$?
   b=$(python3 tools/doctor.py --json --probe --only no-such-module --offline "$t/rec" 2>&1); rc2=$?
-  if [ "$rc:$rc2" = "0:2" ] && python3 -c '
-import json, sys
-m = {x["name"]: x["probe"] for x in json.loads(sys.argv[1])["modules"]}
-ok = (m["nasa-images"]["state"] == "ok" and "no key" in m["nasa-images"]["note"]
-      and m["wikimedia-commons"]["state"] == "failed" and "no query.search in the answer" in m["wikimedia-commons"]["note"] and m["internet-archive"] is None and m["gemini"] is None)
-sys.exit(0 if ok else 1)' "$a"
+  if [ "$rc:$rc2" = "0:2" ] && python3 "$ROOT/tools/ci/py/assets_checks/probe_offline_answers.py" "$a" </dev/null
   then ok "doctor --probe: footage's sites answered from recordings with no key (an answer without the path footage reads fails); --only probes those alone, an unknown name is exit 2"
   else bad "doctor --probe, key-less (exits $rc:$rc2): $(printf '%s | %s' "$a" "$b" | tail -c 500)"; fi
   # HDR: after --tonemap, the conform's scale reads what zscale made (BT.709, tv), not the source's matrix again (that
@@ -586,9 +581,7 @@ cast_checks() {   # bin/vh cast (tools/cast.py): a project's settled references,
   local t p a b c d rc rc2 rc3 rc4 rc5 rc6
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); p="$t/p"
   mkdir -p "$p/assets/genimg/x" && printf '# BRIEF\n\n- Budget: $0.20\n' > "$p/BRIEF.md"
-  png() { python3 -c 'import struct, sys, zlib; c = bytes.fromhex(sys.argv[2]); raw = b"".join(b"\x00" + c * 16 for _ in range(8))
-k = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
-open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + k(b"IHDR", struct.pack(">IIBBBBB", 16, 8, 8, 2, 0, 0, 0)) + k(b"IDAT", zlib.compress(raw)) + k(b"IEND", b""))' "$1" "$2"; }
+  png() { python3 "$ROOT/tools/ci/py/assets_checks/png_16x8.py" "$1" "$2" </dev/null; }
   png "$p/assets/genimg/x/a.png" c83c3c; png "$p/assets/genimg/x/b.png" 3cb43c; png "$t/sheet.png" 3c50c8
   # an entry from two of image gen's pictures (front, left), then a sheet from elsewhere with its source and licence, and
   # settled; list and check; a picture changed since fails, recorded again passes; status sums it up, in its text too

@@ -115,39 +115,12 @@ digest_checks() {   # bin/vh ref digest and look (tools/scout/digest.py) on a ma
   then ok "ref digest on a Bilibili part (?p=2): its own transcript (bili-BV…-p2) under the one reference, its links keeping p=2; the transcript's id finds it again"
   else bad "ref digest on a Bilibili part (exit $rc, $b bili records): $(printf '%s' "$a" | tail -c 600)"; fi
   # 5 · the pieces: a Whisper chunk's end moves to the longest pause within 30 s of its mark
-  if python3 -c '
-import sys; sys.path.insert(0, "tools/scout"); import digest
-b = digest.bounds(1500, 600, [(590.0, 592.0), (600.5, 601.0), (1195.0, 1199.0)])
-sys.exit(0 if b == [(0.0, 591.0), (591.0, 1197.0), (1197.0, 1500)] and digest.bounds(630, 600) == [(0.0, 630)] else 1)'
+  if python3 "$ROOT/tools/ci/py/digest_checks/digest_bounds.py" </dev/null
   then ok "ref digest's chunks: a mark moves to the longest pause near it; a tail under a quarter chunk joins the last"
-    if python3 -c '
-import sys; sys.path.insert(0, "tools/scout"); import digest
-P = lambda info, lang=None: (lambda r: (r[0], r[1], bool(r[2])))(digest.pick_track(info, lang))
-ok = P({"language": "en-US", "subtitles": {"en": [], "fr": []}}) == ("subtitles", "en", False)        # en-US is en
-ok = ok and P({"language": "en", "subtitles": {"en": [], "zh-Hans": []}}, "zh") == ("subtitles", "zh-Hans", True)   # a translation, marked
-ok = ok and P({"language": "en", "subtitles": {"en": []}}, "zh") == ("subtitles", "en", True)       # no zh: the words as spoken
-ok = ok and P({"subtitles": {"danmaku": [], "ai-zh": []}}) == ("ai", "ai-zh", True)                # Bilibili AI subtitles: machine
-ok = ok and P({"language": "en", "automatic_captions": ["en-orig", "en", "zh-Hans"]}) == ("automatic", "en-orig", True)
-ok = ok and P({"language": "en", "automatic_captions": ["en-orig", "zh-Hans"]}, "zh")[0] is None    # a machine translation refused
-ok = ok and "danmaku" in digest.pick_track({"subtitles": {"danmaku": []}}, None)[2]
-sys.exit(0 if ok else 1)'
+    if python3 "$ROOT/tools/ci/py/digest_checks/digest_track_choice.py" </dev/null
     then ok "ref digest's track choice: en-US takes en, a translation is marked, Bilibili's AI subtitles count as machine-made, automatic captions only in the spoken language"
     else bad "ref digest's track choice (tools/scout/digest.py pick_track)"; fi
-    if a=$(python3 -c '
-import sys, tempfile; from pathlib import Path; sys.path.insert(0, "tools/scout"); import digest
-T = lambda s: [c["text"] for c in digest.parse_subs(s)]
-cue = lambda i, a, b, *lines: f"{i}\n00:00:0{a},000 --> 00:00:0{b},000\n" + "\n".join(lines) + "\n"
-bad = []
-if T("\n".join([cue(1, 1, 3, "A"), cue(2, 3, 5, "A", "B"), cue(3, 5, 7, "B", "C")])) != ["A", "B", "C"]: bad.append("two-line rolling SRT")
-if T("\n".join([cue(1, 1, 2, "Yes."), cue(2, 2, 3, "Yes.")])) != ["Yes.", "Yes."]: bad.append("a line said twice")
-if T("\n".join([cue(1, 1, 2, "the arrow --> points right", "and on"), cue(2, 3, 4, "next")])) != ["the arrow --> points right", "and on", "next"]: bad.append("--> in the words")
-if [digest.stamp(x, frac=True) for x in (750.95, 750.04, 3600.96)] != ["12:31", "12:30", "1:00:01"]: bad.append("stamps")
-c = lambda i, s: {"start": i * 2.0, "end": i * 2 + 1.9, "text": s}
-j = digest.paragraphs([c(0, "第1个问题"), c(1, "今天我们来聊一聊"), c(2, "好。"), c(3, "下一句"), c(4, "「引号」")])[0]["text"]
-if j != "第1个问题 今天我们来聊一聊 好。下一句「引号」": bad.append(f"unpunctuated Chinese cues joined: {j}")
-d = Path(tempfile.mkdtemp()); r = digest.silences(d / "nothing.wav", d, "k")
-if r[0] != [] or not r[1] or (d / "silences.json").exists(): bad.append(f"a failed silence search cached: {r}")
-print("; ".join(bad)); sys.exit(1 if bad else 0)' 2>&1)
+    if a=$(python3 "$ROOT/tools/ci/py/digest_checks/digest_subtitles.py" </dev/null 2>&1)
     then ok "ref digest's subtitles: two-line rolling cues in SRT read once each, a line said twice kept twice, a --> among the words kept; unpunctuated Chinese cues joined with a space at each edge, punctuated ones as they are; a stamp rounded to the tenth (750.95 is 12:31); a failed search for pauses said, not cached"
     else bad "ref digest's subtitle parsing, stamps or pauses: $a"; fi
   else bad "ref digest's chunk bounds: $(python3 -c 'import sys; sys.path.insert(0, "tools/scout"); import digest; print(digest.bounds(1500, 600, [(590.0, 592.0), (600.5, 601.0), (1195.0, 1199.0)]), digest.bounds(630, 600))' 2>&1)"; fi

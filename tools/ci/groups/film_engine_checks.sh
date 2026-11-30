@@ -45,10 +45,7 @@ HTML
   # no face of film.html on this machine: each missing face is named once, the 900 serif and its face for two dashes apart
   mkdir "$t/cfn" && cp -R "$c/." "$t/cfn/" && sed 's/local("[^"]*")/local("No Such Face CI")/g' "$c/film.html" > "$t/cfn/film.html"
   a=$(vh frames "$t/cfn" --at 1 --out "$t/cfn/out" 2>&1 | grep 'fonts this machine does not have')
-  if printf '%s' "$a" | python3 -c '
-import re, sys
-m = re.search(r"drawn in a fallback: (.*) \(film\.html", sys.stdin.read()); L = m.group(1).split(" · ") if m else []
-sys.exit(0 if len(L) == len(set(L)) == 8 and {"Film Serif 900", "Film Serif 900 for U+2013, U+2212"} <= set(L) else 1)'
+  if printf '%s' "$a" | python3 "$ROOT/tools/ci/py/film_engine_checks/fallback_faces_named.py"
   then ok "canvas-film: a machine without the faces names each missing face once (a face for a few characters says which)"
   else bad "canvas-film missing faces: $a"; fi
   a=$(vh textcheck "$c" --out "$t/cftc" 2>&1); rc=$?

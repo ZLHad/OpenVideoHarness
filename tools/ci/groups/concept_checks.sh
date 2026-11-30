@@ -14,11 +14,7 @@ concept_checks() {   # bin/vh concept: the roulette (seeded by the project's nam
   else bad "concept roulette (exits $rc:$rc2:$rc3): $(printf '%s' "$a$c" | tail -c 400)"; fi
   if command -v uv >/dev/null 2>&1; then
     mkdir -p "$p/cards"
-    for i in 1 2 3; do python3 -c "import struct,zlib,sys
-w,h=$((32*i)),18
-raw=b''.join(b'\x00'+bytes([40*$i,90,160])*w for _ in range(h))
-c=lambda t,d: struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
-sys.stdout.buffer.write(b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+c(b'IDAT',zlib.compress(raw))+c(b'IEND',b''))" > "$p/cards/c$i.png"; done
+    for i in 1 2 3; do python3 "$ROOT/tools/ci/py/concept_checks/card_png.py" "$i" </dev/null > "$p/cards/c$i.png"; done
     printf '{"candidates": [{"id": "A", "title": "时间放大镜", "image": "cards/c1.png", "source": "designer", "note": "读数常驻"}, {"id": "B", "title": "证据桌", "image": "cards/c2.png", "source": "screenshot"}, {"id": "C", "title": "孔版", "image": "c3.png", "source": "library"}, {"id": "D", "title": "没有图", "source": "roulette"}]}' > "$p/cards/four.json"
     a=$(vh concept board "$p" "$p/cards/four.json" --pick A,C --json 2>/dev/null); rc=$?
     cp "$p/out/check/concept-board.png" "$t/b1.png"; vh concept board "$p" "$p/cards/four.json" --pick A,C >/dev/null 2>&1

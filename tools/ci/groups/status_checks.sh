@@ -151,8 +151,7 @@ status_checks() {
     || bad "status without REVIEW.md, or with bad records: $a |$b"
   vh status "$t/no-such" >/dev/null 2>&1; rc=$?; [ $rc = 2 ] && ok "status: no project exits 2" || bad "status of nothing exited $rc"
   next_step_checks "$t"
-  python3 -c 'import sys; sys.path.insert(0, "tools"); import status as S; d = S.director_stops
-sys.exit(0 if d("hook=own, stop=E1, stop=E3") == d("stop=E1,E3") == d("stop = e1，E3") == {"E1", "E3"} and not d("stop=E12") and not d("nostop=E3") else 1)' \
+  python3 "$ROOT/tools/ci/py/status_checks/director_stops.py" </dev/null \
     && ok "status: every stop= on the Director line counts (stop=E1, stop=E3), E12 and nostop= do not" || bad "status: the Director line's stop= items"
   rm -rf "$t"
 }
@@ -311,10 +310,7 @@ next_step_checks() {
   if [ "$a" = "1:skipped E1:in_progress 2:skipped 3:skipped deliver:not_started | agent" ] && [ -z "$b$c" ] && [ "$e" = "1:skipped E1:done 2:skipped 3:skipped deliver:in_progress | agent" ] && [ "$f" = "1:in_progress 2:skipped 3:skipped deliver:not_started | agent" ]
   then ok "status next, quick: a thing the person keeps is a stop even so (no gate of its own is added but its), said first; once on record the film goes on; gate ① then asks only for what they kept"
   else bad "status next, Director x=own on a quick project: $a | $b | $c | $e | $f"; fi
-  python3 -c 'import re, sys; sys.path.insert(0, "tools"); import status as S; d = S.director_own
-named = set(re.findall(r"`(\w+)`", next(x for x in open("playbook/01-pipeline.md", encoding="utf-8") if x.startswith("- **能点名的事**")).split("。")[0]))
-sys.exit(0 if d("hook=own, stop=E1, rest=delegate") == {"hook": "1"} and d("Voice = OWN，script=own") == {"voice": "E1", "script": "E1"} and d("default") == {} and d("hook=review") == {} and d("nope=own") == {"nope": None} \
-  and set(d("hook=review, rest=own")) == set(S.OWN_STOP) - {"hook"} and set(S.OWN_STOP.values()) <= set(S.ORDER) and named == set(S.OWN_STOP) else 1)' \
+  python3 "$ROOT/tools/ci/py/status_checks/director_own.py" </dev/null \
     && ok "status: the Director line's x=own items, a word it does not name without a stop, and rest=own; what playbook/01 lets a person name each has a stop" || bad "status: the Director line's x=own items"
   # quick skips the gates, not a stop the person asked for; a link to a film that is gone breaks nothing
   OVH_PROJECTS="$t" vh new math nd --effort quick >/dev/null 2>&1; d=$(ls -d "$t"/*-nd)

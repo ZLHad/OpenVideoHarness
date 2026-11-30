@@ -25,7 +25,10 @@ each group is defined in its own tools/ci/groups/<group>.sh and nowhere else, no
 there is a group's, and tools/ci/lib.sh and the group files hold only functions and comments (sourcing them only
 defines); bash finds every group's function in that one script, a line inside each one maps to that group alone, and
 the dispatch maps to every group. Each .py file of tools/ci/py/<group>/ is in the folder of a group of the table, and
-that group's file names it in code, no other file of tools/ci.sh's (so a change to it needs that group alone). And
+that group's file names it in code, no other file of tools/ci.sh's (so a change to it needs that group alone).
+tools/ci.sh and the group files hold no Python of their own beyond a one-line python3 -c: no heredoc fed to Python
+(python3 - <<'PY', one that writes a .py file, a delimiter PY…) and no python3 -c over several lines; that Python goes
+in a file of tools/ci/py/<group>/ (tools/ci/lib.sh is not read: its px_are stays). And
 each narrow line covers what its files reach (class Reach): from each
 file, what imports it or names it in code (a .py file's strings but its docstrings; a script's lines but its comments;
 tools/ci.sh's files are not among these), and on from those; then the bin/vh commands that name any of them (bash says
@@ -710,6 +713,109 @@ def py_layout(virtual, groups, root=ROOT):
     return out, len(files)
 
 
+def bash_code(lines):
+    """A bash file's lines as code: [(the line with its quoted text, its comment and the bodies of the heredocs it opens
+    blanked (quotes kept); [(column, delimiter, "-" or "")] of those heredocs; {column of a quote it opens: the line
+    number that quote closes on, None if never})]. Knows '…', "…", $'…', $( ) and ` ` (also inside "…"), (( )) and
+    $(( )), comments, backslashes and here-strings: enough for tools/ci.sh's files."""
+    out, stack, n = [], [], 0   # stack: [kind, the quote's record, depth of ( ) inside a $( )]
+    while n < len(lines):
+        x = lines[n]
+        code, docs, opens, j = list(x), [], {}, 0
+        while j < len(x):
+            c = x[j]
+            top = stack[-1][0] if stack else "code"
+            if top in ("sq", "dsq"):   # '…' and $'…' (where \' does not close it)
+                if top == "dsq" and c == "\\":
+                    code[j:j + 2] = " " * len(code[j:j + 2]); j += 2; continue
+                if c == "'":
+                    stack.pop()[1]["close"] = n + 1
+                else:
+                    code[j] = " "
+                j += 1; continue
+            if top == "dq":
+                if c == "\\":
+                    code[j:j + 2] = " " * len(code[j:j + 2]); j += 2; continue
+                if c == '"':
+                    stack.pop()[1]["close"] = n + 1
+                elif x.startswith("$(", j) and not x.startswith("$((", j):
+                    stack.append(["cmd", {}, 0]); j += 2; continue
+                elif c == "`":
+                    stack.append(["bt", {}, 0])
+                else:
+                    code[j] = " "
+                j += 1; continue
+            # code: the top level, inside $( ) or ` `
+            if c == "\\":
+                j += 2; continue
+            if c == "#" and (j == 0 or x[j - 1] in " \t;&|()"):
+                code[j:] = " " * (len(x) - j); break
+            if c in "'\"" or x.startswith("$'", j):
+                k = j + (c == "$")
+                opens[k] = {}
+                stack.append(["dsq" if c == "$" else "sq" if c == "'" else "dq", opens[k], 0]); j = k + 1; continue
+            m = re.match(r"\$?\(\(.*?\)\)", x[j:])
+            if m:   # arithmetic: a << in it is a shift
+                code[j:j + len(m.group(0))] = " " * len(m.group(0)); j += len(m.group(0)); continue
+            if x.startswith("$(", j):
+                stack.append(["cmd", {}, 0]); j += 2; continue
+            if top == "cmd" and c in "()":
+                if c == "(":
+                    stack[-1][2] += 1
+                elif stack[-1][2]:
+                    stack[-1][2] -= 1
+                else:
+                    stack.pop()
+                j += 1; continue
+            if c == "`":
+                if top == "bt":
+                    stack.pop()
+                else:
+                    stack.append(["bt", {}, 0])
+                j += 1; continue
+            if x.startswith("<<<", j):
+                j += 3; continue
+            m = re.match(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2", x[j:])
+            if m:
+                docs.append((j, m.group(3), m.group(1)))
+                j += len(m.group(0)); continue
+            j += 1
+        out.append(("".join(code), docs, opens))
+        n += 1
+        if not stack or stack[-1][0] in ("cmd", "bt"):   # (a newline inside quotes: the line goes on)
+            for _, delim, strip in docs:   # their bodies: not code
+                while n < len(lines) and (lines[n].lstrip("\t") if strip else lines[n]) != delim:
+                    out.append(("", [], {})); n += 1
+                out.append(("", [], {})); n += 1
+    return [(code, docs, {k: v.get("close") for k, v in opens.items()}) for code, docs, opens in out]
+
+
+PY_WORD = r"(?<![\w./-])python3?(?![\w.-])"
+
+
+def inline_python(virtual):
+    """Python written into tools/ci.sh or a group file instead of a file of tools/ci/py/<group>/: a heredoc fed to
+    Python (python3 - <<'PY', one that writes a .py file, or a delimiter PY…) and a python3 -c whose program runs over
+    several lines. A one-line python3 -c stays. tools/ci/lib.sh is not read: its px_are keeps its Python where it is,
+    since lib.sh needs no file beside it."""
+    out = []
+    for rel in virtual.files:
+        if rel == CI_LIB:
+            continue
+        lines = [virtual.lines[v - 1] for v in virtual.of[rel]]
+        g = Path(rel).stem if rel.startswith(CI_GROUPS + "/") else "<group>"
+        put = f"put it in {CI_PY}/{g}/<name>.py and run that file"
+        for n, (code, docs, opens) in enumerate(bash_code(lines), 1):
+            for col, delim, _ in docs:
+                if re.search(PY_WORD, code[:col]) or re.search(r">>?\s*\S*\.py\b", lines[n - 1][:col]) or delim.startswith("PY"):
+                    out.append(f"{rel}:{n}: Python in a heredoc (<<{delim}): {put}")
+            for m in re.finditer(PY_WORD + r"(?:\s+-[A-Za-z]+)*\s+-c\s+(?=\$?['\"])", code):
+                k = m.end() + (code[m.end()] == "$")
+                if opens.get(k, n) != n:
+                    out.append(f"{rel}:{n}: a python3 -c over several lines: {put}")
+    return out
+
+
 def check():
     problems = []
     groups = table_groups(ROOT / SHARDS)
@@ -734,7 +840,7 @@ def check():
     script = Script(virtual.text, groups)
     problems += layout(virtual, script, groups)
     py_problems, n_py = py_layout(virtual, groups)
-    problems += py_problems
+    problems += py_problems + inline_python(virtual)
     for g in groups:
         if g not in script.fns:
             problems.append(f"{CI}: bash finds no function {g}")

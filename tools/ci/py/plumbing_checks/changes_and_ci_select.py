@@ -1,4 +1,4 @@
-import os, shutil, subprocess, sys
+import os, re, shutil, subprocess, sys
 t, ROOT = sys.argv[1], sys.argv[2]
 env = dict({k: v for k, v in os.environ.items() if k not in ("OVH_CI_SHARDS", "OVH_CI_PATHS")}, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="ci", GIT_AUTHOR_EMAIL="ci@example.invalid",
            GIT_COMMITTER_NAME="ci", GIT_COMMITTER_EMAIL="ci@example.invalid")
@@ -187,6 +187,18 @@ put(d, "tools/ci/groups/b_checks.sh", lines("""
 |b_checks() {
 |  vh use x
 |  python3 "$ROOT/tools/ci/py/a_checks/twice.py"
+|  python3 - <<'PY'
+|print(1)
+|PY
+|  python3 -c 'import sys
+|print(2)'
+|  python3 -c 'print(3)' && x=$((1 << 3))
+|  cat > page.html <<'HTML'
+|<p>python3 -c 'x</p>
+|HTML
+|  cat > "$t/x.py" <<'EOF'
+|print(4)
+|EOF
 |}
 """))
 put(d, "tools/ci/groups/c_checks.sh", lines("""
@@ -223,9 +235,12 @@ p = [] if rc == 1 else [f"--check: exit {rc}"]
 p += [f"--check said nothing of: {w}" for w in ("tools/lib.py also reaches b_checks, c_checks (b_checks: tools/lib.py ← tools/user.py ← bin/vh use; c_checks: tools/lib.py ← tools/user.py ← bin/vh use)",
       "docs/** also reaches b_checks, c_checks", "tools/hubbed.py reaches every group (tools/hubbed.py ← tools/hub.py ← bin/vh, outside any one command)",
       "tools/ci/py/b_checks/orphan.py: tools/ci/groups/b_checks.sh does not run it", "tools/ci/py/nogroup/x.py: tools/ci/py/nogroup/ is no group of tools/ci-shards.txt",
-      "tools/ci/groups/b_checks.sh:3 names tools/ci/py/a_checks/twice.py too", "tools/ci/py/loose.py: in no group's folder") if w not in out]
+      "tools/ci/groups/b_checks.sh:3 names tools/ci/py/a_checks/twice.py too", "tools/ci/py/loose.py: in no group's folder",
+      "tools/ci/groups/b_checks.sh:4: Python in a heredoc (<<PY)", "tools/ci/groups/b_checks.sh:7: a python3 -c over several lines",
+      "tools/ci/groups/b_checks.sh:13: Python in a heredoc (<<EOF)") if w not in out]
 if "tools/solo.py" in out or "solo_run.py" in out: p.append(f"--check flagged tools/solo.py or c_checks' own Python, which only c_checks runs: {out}")
+if re.search(r"b_checks\.sh:(9|10|11):", out): p.append(f"--check flagged a one-line python3 -c, a shift or a heredoc that is no Python: {out}")
 if rc2 or [x.split() for x in out2.splitlines()] != [["tools/lib.py", "b_checks", "c_checks", "#", "was:"], ["docs/**", "b_checks", "c_checks", "#", "was:"], ["tools/hubbed.py", "ALL"], ["tools/solo.py", "c_checks"]]:
     p.append(f"--suggest: exit {rc2}: {out2!r}")
-report(p, "ci_select.py --check: a narrow line misses the group whose bin/vh command runs a tool that imports its module, or names its folder; a module the top of bin/vh reaches reaches every group; a group's Python counts with the bin/vh commands it runs; --suggest says what each line must name; a file of tools/ci/py/ in a folder that is no group or in none, one its group's file does not run and one another group's file names too fail")
+report(p, "ci_select.py --check: a narrow line misses the group whose bin/vh command runs a tool that imports its module, or names its folder; a module the top of bin/vh reaches reaches every group; a group's Python counts with the bin/vh commands it runs; --suggest says what each line must name; a file of tools/ci/py/ in a folder that is no group or in none, one its group's file does not run and one another group's file names too fail; so do Python fed to a heredoc (python3 -, a .py file written) and a python3 -c over several lines in a group's file, not a one-line -c, a shift or a heredoc of HTML")
 print("end")
