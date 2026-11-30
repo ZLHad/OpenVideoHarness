@@ -137,7 +137,7 @@ def find_project(arg):
     if p.is_dir():
         return p.resolve()
     sys.path.insert(0, str(HERE))
-    from vhdraw import project_dir, Usage as NameUsage
+    from projects import project_dir, Usage as NameUsage
     try:
         return project_dir(arg)
     except (NameUsage, SystemExit) as e:

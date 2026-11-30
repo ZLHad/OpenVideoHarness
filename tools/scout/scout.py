@@ -91,7 +91,7 @@ def project(arg):
         if proj is None:
             raise Usage(f"{arg} is not in a project (no BRIEF.md at or above it)")
         return proj
-    from vhdraw import project_dir, Usage as NameUsage
+    from projects import project_dir, Usage as NameUsage
     try:
         proj = project_dir(arg)
     except (NameUsage, SystemExit) as e:

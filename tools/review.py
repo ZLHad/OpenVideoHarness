@@ -1189,7 +1189,7 @@ def find_project(arg):
     """The same lookup as bin/vh new, storyboard and style apply: a folder, or a name under $OVH_PROJECTS or
     <harness>/projects, the date prefix optional. None (with the reason on stderr) when nothing, or more than one, matches."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from vhdraw import project_dir   # no pillow needed for this
+    from projects import project_dir
     try:
         return project_dir(arg)
     except SystemExit as e:

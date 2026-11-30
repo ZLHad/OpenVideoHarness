@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vhdraw as V
 import readcheck as RC
 import shot_source as SS
+from projects import project_dir
 
 ONSCREEN_SKIPPED = []   # what reading index.html left out, said once on stdout
 NICE = (0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600)
@@ -139,7 +140,7 @@ def main():
     ap.add_argument("--beats", help="beat map (default audio/music.beats.json)")
     ap.add_argument("--out", help="output PNG (default <project>/out/check/rhythm.png)")
     a = ap.parse_args()
-    project = V.project_dir(a.project)
+    project = project_dir(a.project)
     shots, _, sp, live = SS.load(project, a.shots, a.browser, required=False)
     shot_source = SS.label(sp, live, project) if sp else None
     narr, narr_src = V.narration(project, a.lang)

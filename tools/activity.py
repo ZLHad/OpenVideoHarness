@@ -691,7 +691,7 @@ def main(argv):
     p = Path(a.project).expanduser()
     project = project_of(p) if p.exists() else None
     if project is None:
-        from vhdraw import project_dir
+        from projects import project_dir
         try:
             project = project_dir(a.project)
         except SystemExit as e:

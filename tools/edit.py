@@ -146,10 +146,10 @@ def project_of(arg):
         return p.resolve().parent
     if p.is_dir():
         return p.resolve()
-    import vhdraw
+    import projects
     try:
-        return vhdraw.project_dir(arg)
-    except vhdraw.Usage as e:
+        return projects.project_dir(arg)
+    except projects.Usage as e:
         raise EditError(2, [str(e)], "no_project") from None
 
 

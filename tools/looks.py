@@ -50,7 +50,7 @@ def where(a):
 
 
 def project(arg):
-    from vhdraw import project_dir, Usage as NameUsage
+    from projects import project_dir, Usage as NameUsage
     p = Path(arg).expanduser()
     try:
         d = p.resolve() if p.is_dir() else project_dir(arg)
