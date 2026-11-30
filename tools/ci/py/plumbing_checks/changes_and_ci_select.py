@@ -199,6 +199,17 @@ put(d, "tools/ci/groups/b_checks.sh", lines("""
 |  cat > "$t/x.py" <<'EOF'
 |print(4)
 |EOF
+|  python3 "$d/feed.py" arg <<EOF
+|data
+|EOF
+|  python3.11 -W ignore -c 'import sys
+|print(5)'
+|  cat <<'E' > "$t/y.py"
+|print(6)
+|E
+|  python3 -c \\
+|    'import sys
+|print(7)'
 |}
 """))
 put(d, "tools/ci/groups/c_checks.sh", lines("""
@@ -244,14 +255,16 @@ p += [f"--check said nothing of: {w}" for w in ("tools/lib.py also reaches b_che
       "tools/ci/py/b_checks/orphan.py: tools/ci/groups/b_checks.sh does not run it", "tools/ci/py/nogroup/x.py: tools/ci/py/nogroup/ is no group of tools/ci-shards.txt",
       "tools/ci/groups/b_checks.sh:3 names tools/ci/py/a_checks/twice.py too", "tools/ci/py/loose.py: in no group's folder",
       "tools/ci/groups/b_checks.sh:4: Python in a heredoc (<<PY)", "tools/ci/groups/b_checks.sh:7: a python3 -c over several lines",
-      "tools/ci/groups/b_checks.sh:13: Python in a heredoc (<<EOF)", "tools/pkg/one.py also reaches c_checks",
+      "tools/ci/groups/b_checks.sh:13: Python in a heredoc (<<EOF)", "tools/ci/groups/b_checks.sh:19: a python3 -c over several lines",
+      "tools/ci/groups/b_checks.sh:21: Python in a heredoc (<<E)", "tools/ci/groups/b_checks.sh:25: a python3 -c over several lines",
+      "tools/pkg/one.py also reaches c_checks",
       "tools/pkg/two.py also reaches c_checks", "tools/pkg/three.py also reaches c_checks") if w not in out]
 if "tools/pkg/pkg.py" in out: p.append(f"--check took tools/pkg/pkg.py as imported (from pkg import one imports pkg/__init__.py and pkg/one.py): {out}")
 if "tools/solo.py" in out or "solo_run.py" in out: p.append(f"--check flagged tools/solo.py or c_checks' own Python, which only c_checks runs: {out}")
-if re.search(r"b_checks\.sh:(9|10|11):", out): p.append(f"--check flagged a one-line python3 -c, a shift or a heredoc that is no Python: {out}")
+if re.search(r"b_checks\.sh:(9|10|11|16):", out): p.append(f"--check flagged a one-line python3 -c, a shift, a heredoc of HTML or the data a heredoc feeds a Python file: {out}")
 if rc2 or [x.split() for x in out2.splitlines()] != [["tools/lib.py", "b_checks", "c_checks", "#", "was:"], ["docs/**", "b_checks", "c_checks", "#", "was:"], ["tools/hubbed.py", "ALL"], ["tools/solo.py", "c_checks"],
                                                     ["tools/pkg/one.py", "c_checks", "#", "was:"], ["tools/pkg/two.py", "c_checks", "#", "was:"],
                                                     ["tools/pkg/three.py", "c_checks", "#", "was:"], ["tools/pkg/pkg.py"]]:
     p.append(f"--suggest: exit {rc2}: {out2!r}")
-report(p, "ci_select.py --check: a narrow line misses the group whose bin/vh command runs a tool that imports its module, or names its folder; a module the top of bin/vh reaches reaches every group; a group's Python counts with the bin/vh commands it runs; --suggest says what each line must name; a file of tools/ci/py/ in a folder that is no group or in none, one its group's file does not run and one another group's file names too fail; a package's module is reached through each way of importing it with the package's name (from pkg import one, import pkg.two, from pkg.three import X), and a module named like its package only when it is imported itself; so do Python fed to a heredoc (python3 -, a .py file written) and a python3 -c over several lines in a group's file, not a one-line -c, a shift or a heredoc of HTML")
+report(p, "ci_select.py --check: a narrow line misses the group whose bin/vh command runs a tool that imports its module, or names its folder; a module the top of bin/vh reaches reaches every group; a group's Python counts with the bin/vh commands it runs; --suggest says what each line must name; a file of tools/ci/py/ in a folder that is no group or in none, one its group's file does not run and one another group's file names too fail; a package's module is reached through each way of importing it with the package's name (from pkg import one, import pkg.two, from pkg.three import X), and a module named like its package only when it is imported itself; so do Python fed to a heredoc (python3 -, a .py file written) and a python3 -c over several lines in a group's file (python3.11 -W ignore -c, a program on the line after -c, a .py written after the heredoc's mark too), not a one-line -c, a shift, a heredoc of HTML or the data a heredoc feeds a Python file")
 print("end")

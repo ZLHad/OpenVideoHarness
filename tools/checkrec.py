@@ -49,7 +49,6 @@ import argparse, json, os, re, subprocess, sys, time
 from pathlib import Path
 
 
-
 def load(d, name):
     try:
         return json.loads((Path(d) / name).read_text(encoding="utf-8"))

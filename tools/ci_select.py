@@ -26,9 +26,10 @@ there is a group's, and tools/ci/lib.sh and the group files hold only functions 
 defines); bash finds every group's function in that one script, a line inside each one maps to that group alone, and
 the dispatch maps to every group. Each .py file of tools/ci/py/<group>/ is in the folder of a group of the table, and
 that group's file names it in code, no other file of tools/ci.sh's (so a change to it needs that group alone).
-tools/ci.sh and the group files hold no Python of their own beyond a one-line python3 -c: no heredoc fed to Python
-(python3 - <<'PY', one that writes a .py file, a delimiter PY…) and no python3 -c over several lines; that Python goes
-in a file of tools/ci/py/<group>/ (tools/ci/lib.sh is not read: its px_are stays). And
+tools/ci.sh and the group files hold no Python of their own beyond a one-line python3 -c: no heredoc that is a Python
+program (python3 - <<'PY', python3 <<'PY', one that writes a .py file, a delimiter PY…; data a heredoc feeds a Python
+file is fine) and no python3 -c over several lines; that Python goes in a file of tools/ci/py/<group>/
+(tools/ci/lib.sh is not read: its px_are stays). And
 each narrow line covers what its files reach (class Reach): from each
 file, what imports it or names it in code (a .py file's strings but its docstrings; a script's lines but its comments;
 tools/ci.sh's files are not among these; a module of tools/ is imported by its one name: tools/x.py as x, a package's
@@ -797,7 +798,7 @@ def bash_code(lines):
                 j += 1; continue
             if x.startswith("<<<", j):
                 j += 3; continue
-            m = re.match(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2", x[j:])
+            m = re.match(r"<<(-?)\s*\\?(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2", x[j:])
             if m:
                 docs.append((j, m.group(3), m.group(1)))
                 j += len(m.group(0)); continue
@@ -812,26 +813,57 @@ def bash_code(lines):
     return [(code, docs, {k: v.get("close") for k, v in opens.items()}) for code, docs, opens in out]
 
 
-PY_WORD = r"(?<![\w./-])python3?(?![\w.-])"
+PY_WORD = r"(?<![\w./-])python(?:3(?:\.\d+)?)?(?![\w.-])"   # python, python3, python3.11
+PY_OPTS = r"(?:\s+(?:-[WX]\s*[^\s-]\S*|-[A-Za-z]+))*"   # options before -c: -I, -u, -W ignore, -X dev …
+
+
+def stdin_program(cmd):
+    """Whether the python command in cmd (bash_code's text of one command, up to its heredoc) takes its program from
+    stdin: its first argument that is no option is -, or it has none (python3 - "$x", uv run … python -). Not when it
+    runs a file or -c: the heredoc is then the program's data."""
+    m = None
+    for m in re.finditer(PY_WORD, cmd):
+        pass
+    if m is None:
+        return False
+    words, i = cmd[m.end():].split(), 0
+    while i < len(words):
+        w = words[i]
+        if w == "-" or w.startswith("-)"):   # (… python3 -) <<'PY': the subshell's stdin
+            return True
+        if w in ("-c", "-m") or not w.startswith("-"):   # -c, -m or a file ("…" blanked): the heredoc is data
+            return False
+        i += 2 if w in ("-W", "-X") else 1
+    return True
 
 
 def inline_python(virtual):
-    """Python written into tools/ci.sh or a group file instead of a file of tools/ci/py/<group>/: a heredoc fed to
-    Python (python3 - <<'PY', one that writes a .py file, or a delimiter PY…) and a python3 -c whose program runs over
-    several lines. A one-line python3 -c stays. tools/ci/lib.sh is not read: its px_are keeps its Python where it is,
-    since lib.sh needs no file beside it."""
+    """Python written into tools/ci.sh or a group file instead of a file of tools/ci/py/<group>/: a heredoc that is a
+    Python program (python3 - <<'PY', python3 <<'PY', a heredoc that writes a .py file, or a delimiter PY…) and a
+    python3 -c whose program runs over several lines (also when it starts on the next line, after a -c that ends its line). A one-line
+    python3 -c stays, and so does a heredoc fed as data to a Python file. tools/ci/lib.sh is not read: its px_are keeps
+    its Python where it is, since lib.sh needs no file beside it."""
     out = []
     for rel in virtual.files:
         if rel == CI_LIB:
             continue
         lines = [virtual.lines[v - 1] for v in virtual.of[rel]]
+        parsed = bash_code(lines)
         g = Path(rel).stem if rel.startswith(CI_GROUPS + "/") else "<group>"
         put = f"put it in {CI_PY}/{g}/<name>.py and run that file"
-        for n, (code, docs, opens) in enumerate(bash_code(lines), 1):
+        for n, (code, docs, opens) in enumerate(parsed, 1):
             for col, delim, _ in docs:
-                if re.search(PY_WORD, code[:col]) or re.search(r">>?\s*\S*\.py\b", lines[n - 1][:col]) or delim.startswith("PY"):
+                start = max((m.end() for m in re.finditer(r"&&|\|\||[;|({`]", code[:col])), default=0)   # its command
+                if stdin_program(code[start:col]) or re.search(r">>?\s*\S*\.py\b", lines[n - 1][start:]) or delim.startswith("PY"):
                     out.append(f"{rel}:{n}: Python in a heredoc (<<{delim}): {put}")
-            for m in re.finditer(PY_WORD + r"(?:\s+-[A-Za-z]+)*\s+-c\s+(?=\$?['\"])", code):
+            for m in re.finditer(PY_WORD + PY_OPTS + r"\s+-c(?:\s+(?=\$?['\"])|\s*\\$)", code):
+                if code[m.end() - 1] == "\\":   # -c \ and the program on the next line
+                    nxt = parsed[n][0] if n < len(parsed) else ""
+                    k = len(nxt) - len(nxt.lstrip())
+                    k += nxt[k:k + 1] == "$"
+                    if n < len(parsed) and k in parsed[n][2] and parsed[n][2][k] != n + 1:
+                        out.append(f"{rel}:{n + 1}: a python3 -c over several lines: {put}")
+                    continue
                 k = m.end() + (code[m.end()] == "$")
                 if opens.get(k, n) != n:
                     out.append(f"{rel}:{n}: a python3 -c over several lines: {put}")
