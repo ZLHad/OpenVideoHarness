@@ -2389,12 +2389,13 @@
     },
     {
       "name": "check",
-      "summary": "Check a rendered video: the probe, the BRIEF's spec, gate ① on record (and gate ②, for a film whose plan has it: any whole film, not an animatic or a part), black, freeze and silence, isolated frames, motion, subtitles, colour tags, loudness and the publishing copy; --against a 1080p cut.",
+      "summary": "Check a rendered video: the probe, the BRIEF's spec, gate ① on record (and gate ②, for a film whose plan has it: any whole film, not an animatic or a part), the film no longer its engine's template, black, freeze and silence, isolated frames, motion, subtitles, colour tags, loudness and the publishing copy; --against a 1080p cut.",
       "when": "on every draft, and once before release (CLAUDE.md's floors)",
       "stages": ["8", "7", "9"],
       "reads": [
         "<video>",
         "<project>/BRIEF.md, REVIEW.md, DECISIONS.md, confirmed.json, PACKAGING.md",
+        "<project>'s film page (film.html, index.html or studio.html; with edit.json, the pages it names) and the scripts it loads",
         "the .srt beside the video"
       ],
       "writes": [
@@ -2405,7 +2406,8 @@
           "synopsis": "check <video|project> [--allow t,t…] [--against <ref.mp4>] [--json]",
           "text": [
             "a project (a folder, or its name): its newest film, and it says which (a copy bin/vh deliver made or an animatic only when there is nothing else); none yet: exit 2, render first",
-            "ffprobe + the BRIEF's spec (size, rate, length; exit 1 on a mismatch) + gate ①",
+            "ffprobe + the BRIEF's spec (size, rate, length; exit 1 on a mismatch) + the film still its engine's template (the example unchanged,",
+            "the templates' OVH:PLACEHOLDER marker left in, or the BRIEF's Output size or rate or its Resolution still {…}: exit 1; not a sample under out/review/) + gate ①",
             "on record in a standard or studio project (REVIEW.md, DECISIONS.md; exit 1 without it) + the",
             "publishing copy in PACKAGING.md against the platforms' length limits (a warning) +",
             "subtitles (its tracks and the .srt beside it) shorter than it takes to read them (a warning) +",

@@ -27,7 +27,8 @@ A finding: {"kind", "severity", "message", "t", "t1", "frame", "frames", "eviden
             check.loudness (the film's sound against what it was mixed to), check.packaging,
             check.scale, check.confirmed (an entry of confirmed.json unused, lapsed or not taken), check.slate (an edit
             list's entry with no source yet, left in the film), check.edit (an image the film was drawn from that changed
-            since). The names are confirmed.json's ("tool": "check.iso")
+            since), check.template (the film still its engine's template: the example unchanged, the placeholder marker
+            left in, a BRIEF line check measures against still {…}). The names are confirmed.json's ("tool": "check.iso")
   severity  fail (it makes bin/vh check exit 1), warn (to look at), info (said, nothing to do)
   t, t1     the time, or the span, in seconds (null when it has none); frame / frames: the frame, or [first, last]
   evidence  what the finding rests on: the measured numbers, the BRIEF's line, the key, the entry that confirms it …
@@ -39,7 +40,7 @@ The pieces in --dir, each optional (a check that did not run is "skipped" or sim
 gate.json (gatecheck.py), detect.txt (ffmpeg's black/freeze/silence lines), iso.json (isoframes.py), subs.json
 (subcheck.py), captions.json (audio/capstate.py), colour.txt (ffprobe's csv), film.txt ("<size> <mtime_ns>" of the video when the checks began; without it, the
 video as it is when the record is made), pack.json (packcheck.py), scale.json (scalecheck.py), edit.json (tools/edit.py _film:
-an edit list's film, its entries, slates and changed images), skipped.txt (lines of "<check>\t<why>"), errors.txt (lines of
+an edit list's film, its entries, slates and changed images), template.json (templatecheck.py), skipped.txt (lines of "<check>\t<why>"), errors.txt (lines of
 "<kind>\t<severity>\t<message>": a failure with no result of its own).
 """
 import argparse, json, os, re, subprocess, sys, time
@@ -259,6 +260,12 @@ def edit_findings(ed):
     return out
 
 
+def template_findings(tp):
+    """What of the engine's template is left in the film (tools/templatecheck.py): each a failure."""
+    return [finding("check.template", "fail", f["message"], evidence={"what": f.get("what"), "file": f.get("file"), "line": f.get("line")})
+            for f in tp.get("findings") or []]
+
+
 def place_in_edit(findings, ed):
     """Each finding with a time, in an edit list's film: the entry it falls in ({"id", "kind", "src"})."""
     ents, fps = ed.get("entries") or [], ed.get("fps") or 30
@@ -305,7 +312,8 @@ def main():
     findings, skipped = [], []
     pieces = [("spec.json", spec_findings, load), ("gate.json", gate_findings, load), ("detect.txt", detect_findings, text),
               ("iso.json", iso_findings, load), ("subs.json", subs_findings, load), ("captions.json", captions_findings, load), ("colour.txt", colour_findings, text), ("loud.json", loud_findings, load),
-              ("pack.json", pack_findings, load), ("scale.json", scale_findings, load), ("edit.json", edit_findings, load)]
+              ("pack.json", pack_findings, load), ("scale.json", scale_findings, load), ("edit.json", edit_findings, load),
+              ("template.json", template_findings, load)]
     for name, fn, get in pieces:
         try:
             got = get(a.dir, name)

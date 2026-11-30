@@ -1159,6 +1159,7 @@ cmd_hf_init() { # HyperFrames 0.8.x `init` installs skills GLOBALLY (~/.claude/s
   # @font-face, so every render, snapshot and check requests it from Google Fonts and hangs where that is blocked: declare
   # system fonts through local() instead, as styles/_swatch/fonts.css does (in the scaffold, before the copy)
   python3 "$ROOT/tools/hfinit.py" fonts "$tmp/hf/index.html" && font=local   # tools/hfinit.py check states the rule
+  python3 "$ROOT/tools/hfinit.py" mark "$tmp/hf/index.html" || true   # the templates' placeholder marker: bin/vh check fails the film until it goes (tools/templatecheck.py)
   if [ -n "$h" ]; then   # 4:5 and 3:4 have no preset: the portrait scaffold, its height set in the three places it is written
     python3 - "$tmp/hf/index.html" "$h" <<'PY' || echo "$c_wa could not set the composition to 1080x$h: set the viewport, the CSS height and data-height in index.html by hand"
 import sys
@@ -1301,6 +1302,18 @@ cmd_check() {
       *) echo "$c_wa gate record check failed: $gr"; ck_note skipped.txt $'gate\tthe gate record check failed' ;;
     esac
   fi
+  # the film still its engine's template (tools/templatecheck.py): the example page or scaffold unchanged, the templates'
+  # OVH:PLACEHOLDER marker left in a file of the film, or a BRIEF line check measures against still {…}. A placeholder is
+  # never delivered; a sketch or sample under out/review/ is not the film and is not held to it
+  if [ -n "$gp" ]; then
+    local tp tprc=0
+    tp=$(python3 "$ROOT/tools/templatecheck.py" "$gp" --film "$v" ${J:+--json "$J/template.json"} 2>&1) || tprc=$?
+    case "$tprc" in
+      0) ;;
+      1) fail=1; printf '%s\n' "$tp" | sed "s/^/$c_no template: /" ;;
+      *) echo "$c_wa template check failed: $tp"; ck_note skipped.txt $'template\tthe template check failed' ;;
+    esac
+  fi
   # an edit list's film (engines/EDIT.md): a slate left in it (an entry with no source yet) is a placeholder, never delivered;
   # an image it was drawn from that changed since is said. The record puts each finding in the entry it falls in
   local ed erc=0
@@ -1411,7 +1424,7 @@ cmd_check() {
     fi
   fi
   local status=0
-  [ "$rc" != 1 ] && [ "$fail" = 0 ] || status=1   # exit 1 on isolated frames, a spec mismatch, no gate ① on record, a slate left or a scale FAIL; the other findings are for review
+  [ "$rc" != 1 ] && [ "$fail" = 0 ] || status=1   # exit 1 on isolated frames, a spec mismatch, no gate ① on record, the template left, a slate left or a scale FAIL; the other findings are for review
   # the record: out/check/<name>.check.json in the video's project (bin/vh status reads the last); with --json, on stdout too
   local ra=("$v" --dir "$J" --exit "$status")
   [ -z "$allow" ] || ra+=(--allow "$allow"); [ -z "$against" ] || ra+=(--against "$against")

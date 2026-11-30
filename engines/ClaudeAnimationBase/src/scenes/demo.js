@@ -1,5 +1,6 @@
 // demo.js: "The fallen star", an 11-second example that exercises the kit. It is one idea, not a template: don't
 // copy its story, staging or palette into your own video (see ANIMATION_GUIDE.md).
+// OVH:PLACEHOLDER: bin/vh check fails the film while this line is here; delete it once your own scenes replace the demo
 //   Shot A (0–4.4 s): Clawd dozes on a hill at night. A star falls behind the next hill. Clawd wakes, has an idea,
 //                     turns (drawn key views) and trots off after it. Brush wipe.
 //   Shot B (4.4–11 s): Clawd finds the star dim and sad in the grass, lifts it, and throws it back into the sky, where

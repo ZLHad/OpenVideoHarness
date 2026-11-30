@@ -2,7 +2,7 @@
 
 新项目一律建在 `projects/<date>-<slug>/` 下。本目录里的东西是模板，不要直接在里面改。
 
-最快的方式是 `bin/vh new <type> <slug>`：它会建好目录、复制模板；手绘和 MV 类还会复制 ClaudeAnimationBase 并装好依赖，short、promo、data、meme 类会自动运行 `bin/vh hf-init` 装好 HyperFrames（失败时留下项目、说清哪条命令补上，退出码是 1；现在没网就加 `--no-install`，先不装，它说之后用哪条命令补装，退出码是 0）。加 `--engine canvas-film` 时，不管哪一类，都改成复制旁白驱动的 canvas 引擎（下面"canvas-film"一节）；加 `--engine page` 时不用引擎，只放一个按页面合约写的空页面（下面"page"一节）。只有 Remotion、Manim 要在建好目录后，按下面对应的一节手动初始化；MV 或论文类改用 HyperFrames 时，以及 edit 类（实验性，首选 HyperFrames，做法见 [`editing.md`](editing.md)），对项目目录单独运行一次 `bin/vh hf-init`。
+最快的方式是 `bin/vh new <type> <slug>`：它会建好目录、复制模板（各引擎的示例片和 HyperFrames 的脚手架在要换掉的地方带一行 `OVH:PLACEHOLDER`，片子还是原样的示例、这一行还在，或者 BRIEF 的 Output 尺寸、帧率和 Resolution 还是 `{…}`，`bin/vh check` 都判失败；示例换成自己的片子以后删掉那一行）；手绘和 MV 类还会复制 ClaudeAnimationBase 并装好依赖，short、promo、data、meme 类会自动运行 `bin/vh hf-init` 装好 HyperFrames（失败时留下项目、说清哪条命令补上，退出码是 1；现在没网就加 `--no-install`，先不装，它说之后用哪条命令补装，退出码是 0）。加 `--engine canvas-film` 时，不管哪一类，都改成复制旁白驱动的 canvas 引擎（下面"canvas-film"一节）；加 `--engine page` 时不用引擎，只放一个按页面合约写的空页面（下面"page"一节）。只有 Remotion、Manim 要在建好目录后，按下面对应的一节手动初始化；MV 或论文类改用 HyperFrames 时，以及 edit 类（实验性，首选 HyperFrames，做法见 [`editing.md`](editing.md)），对项目目录单独运行一次 `bin/vh hf-init`。
 
 ## ClaudeAnimationBase（p5.js + p5.brush），已装好
 

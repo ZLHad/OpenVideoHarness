@@ -2,7 +2,7 @@
 
 new_checks() {   # bin/vh new: how a type may be written; a scaffold that fails keeps the project and says what finishes it (no ✓, exit 1);
   # --json. Stand-ins for npx and npm, no network
-  local t p a b c x rc rc2 rc3
+  local t p q a b c d e x rc rc2 rc3
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
   a=""
   for x in math 01 01-math-science-explainer math-science-explainer video-types/01-math-science-explainer.md; do
@@ -87,5 +87,34 @@ new_checks() {   # bin/vh new: how a type may be written; a scaffold that fails 
   if [ "$rc:$rc2" = 0:1 ] && grep -q "✓" "$t/j.err" && grep -q 'renders straight through' "$t/j.err" && python3 "$ROOT/tools/ci/py/new_checks/new_json.py" "$b" "$c" "$p" "$VH_BASH|$ROOT/bin/vh" </dev/null
   then ok "new --json: the record on stdout (project, type, doc, effort, engine, scaffold, next as status's next_step), the human lines on stderr; a failed scaffold says so, exit 1"
   else bad "new --json (exit $rc/$rc2): $b | $c"; fi
+  # a film still its engine's template: bin/vh check fails it and names the file (the example unchanged; once changed, the
+  # marker line left in; a BRIEF size back to {…}), a sample under out/review/ is not held to it, and the written film passes.
+  # HyperFrames' scaffold comes from a stand-in npx in its shape, so hf-init's marker is checked too; no browser, no network
+  if command -v ffmpeg >/dev/null; then
+    q="$ROOT/tools/ci/py/new_checks/template_film.py"; mkdir -p "$t/hfs"; python3 "$q" scaffold "$t/hfs/scaffold.html" </dev/null
+    printf '#!/bin/sh\nmkdir -p hf\ncp "%s" hf/index.html\nprintf "{}" > hf/hyperframes.json\n' "$t/hfs/scaffold.html" > "$t/hfs/npx"
+    printf '#!/bin/sh\nexit 0\n' > "$t/hfs/npm"; chmod +x "$t/hfs/npx" "$t/hfs/npm"
+    tpl() {   # tpl <kind> <project> <size>: "<exit> <record>" for the example, the example changed with its marker, and written
+      local k=$1 p=$2 x="" i
+      mkdir -p "$p/out"; ffmpeg -nostdin -v error -y -f lavfi -i "testsrc2=s=$3:r=30:d=2" -pix_fmt yuv420p "$p/out/film.mp4"
+      for i in example marker written; do
+        case $i in marker) python3 "$q" write "$p" "$k" --keep-marker </dev/null ;; written) python3 "$q" write "$p" "$k" </dev/null ;; esac
+        vh check "$p/out/film.mp4" --json >"$t/tp.json" 2>/dev/null; x="$x$?:$(python3 "$q" record "$t/tp.json" </dev/null) | "
+      done
+      printf '%s' "$x"
+    }
+    PATH="$t/hfs:$PATH" OVH_PROJECTS="$t/tp" vh new short tpa --engine page --effort quick >/dev/null 2>&1
+    PATH="$t/hfs:$PATH" OVH_PROJECTS="$t/tp" vh new long tpb --effort quick >/dev/null 2>&1
+    PATH="$t/hfs:$PATH" OVH_PROJECTS="$t/tp" vh new short tpc --effort quick >/dev/null 2>&1
+    p=$(ls -d "$t"/tp/*-tpa 2>/dev/null); mkdir -p "$p/out/review"
+    ffmpeg -nostdin -v error -y -f lavfi -i "testsrc2=s=1080x1920:r=30:d=2" -pix_fmt yuv420p "$p/out/review/sketch.mp4"
+    vh check "$p/out/review/sketch.mp4" --json >"$t/tp.json" 2>/dev/null; c="$?:$(python3 "$q" record "$t/tp.json" </dev/null)"
+    a=$(tpl page "$p" 1080x1920); b=$(tpl canvas "$(ls -d "$t"/tp/*-tpb 2>/dev/null)" 1920x1080); d=$(tpl hf "$(ls -d "$t"/tp/*-tpc 2>/dev/null)" 1080x1920)
+    python3 "$q" brief "$p" </dev/null; vh check "$p/out/film.mp4" --json >"$t/tp.json" 2>/dev/null; e="$?:$(python3 "$q" record "$t/tp.json" </dev/null)"
+    if [ "$a" = "1:fail page film.html | 1:fail marker film.html | 0:pass - - | " ] && [ "$b" = "1:fail page src/50-shots.js | 1:fail marker src/50-shots.js | 0:pass - - | " ] \
+      && [ "$d" = "1:fail page index.html | 1:fail marker index.html | 0:pass - - | " ] && [ "$c" = "0:pass - -" ] && [ "$e" = "1:fail brief BRIEF.md" ]
+    then ok "check fails a film still its engine's template (page, canvas-film, HyperFrames' scaffold): the example unchanged, then its marker left in, then a BRIEF size back to {…}, naming the file; a sample under out/review/ is not held to it; the written film passes"
+    else bad "check on a film still the template: page [$a] canvas [$b] hf [$d] sample [$c] brief [$e]"; fi
+  else skip "check on a film still the template" "no ffmpeg"; fi
   rm -rf "$t"
 }
