@@ -6,11 +6,14 @@
 textcheck_checks() {
   local t a rc
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
-  a=$(vh textcheck tools/textcheck/fixture --out "$t/out" 2>&1); rc=$?
+  a=$(vh textcheck tools/textcheck/fixture --out "$t/out" --json 2>&1 >"$t/tc.json"); rc=$?   # (--json: the record on stdout, the lines on stderr)
   case "$rc:$a" in 2:*"needs a headless Chrome"*) no_chrome "textcheck"; rm -rf "$t"; return ;; esac
   if [ $rc = 1 ] && python3 "$ROOT/tools/ci/py/textcheck_checks/textcheck_reads.py" "$t/out/textcheck.json" </dev/null
   then ok "textcheck: covered, faint, out-of-frame and captioned-over reads fail (exit 1); outlined, kinetic and split reads pass; a late read, a faint line outside the registry and a caption over a bright band warn"
   else bad "textcheck on its fixture (exit $rc): $(printf '%s' "$a" | tail -c 1200)"; fi
+  if b=$(python3 "$ROOT/tools/ci/py/textcheck_checks/textcheck_json.py" "$t/tc.json" </dev/null 2>&1) && case "$a" in *"read(s) covered"*) true ;; *) false ;; esac
+  then ok "textcheck --json: the record on stdout says what textcheck.json says (four reads fail, the warnings by kind), the lines on stderr"
+  else bad "textcheck --json: $b"; fi
   # without the contract: nothing can be drawn on demand, so exit 2 and say what to add
   sed 's/window.__vh = { draw, texts: TEXTS };//' tools/textcheck/fixture/index.html > "$t/index.html"
   a=$(vh textcheck "$t" --out "$t/out2" 2>&1); rc=$?

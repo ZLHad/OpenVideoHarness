@@ -102,5 +102,12 @@ for (const exe of process.argv.slice(1)) {
   a=$(vh determinism tools/film/fixture/stateful.html --samples 2 --out "$t/h" 2>&1); rc=$?
   case "$rc:$a" in 1:*"does not hold"*) ok "determinism: a frame that depends on the frames before it does not hold (exit 1)" ;;
     *) bad "determinism on a stateful page: exit $rc: $(printf '%s' "$a" | tail -c 700)" ;; esac
+  # --json: the verdict as a record on stdout, the lines on stderr: the stateful page's differences, the fixture's clock warning
+  a=$(vh determinism tools/film/fixture/stateful.html --samples 2 --out "$t/h" --json 2>&1 >"$t/h.json"); rc=$?
+  b=$(vh determinism tools/film/fixture --samples 2 --out "$t/g" --json 2>/dev/null >"$t/g.json"; python3 "$ROOT/tools/ci/py/film_checks/determinism_json.py" "$t/g.json" </dev/null 2>&1)
+  c=$(python3 "$ROOT/tools/ci/py/film_checks/determinism_json.py" "$t/h.json" </dev/null 2>&1)
+  if [ "$rc" = 1 ] && [ "$c" = "1 fail determinism.differs 2" ] && [ "$b" = "0 pass determinism.clock 2" ] && case "$a" in *"does not hold"*) true ;; *) false ;; esac
+  then ok "determinism --json: the record on stdout (a stateful page's differences fail, a page on the host's clock warns), the lines on stderr"
+  else bad "determinism --json (exit $rc): [$c] [$b] $(printf '%s' "$a" | tail -c 300)"; fi
   rm -rf "$t"
 }

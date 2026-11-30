@@ -71,11 +71,20 @@ existing file needs --force. Relative --out paths are relative to the working di
 
 Exit: 0 nothing under the floor (WARNs allowed) · 1 some text under the floor / subtitles too fast · 2 nothing to
 check (bad input). Writes nothing, except --export or canvas-film --out.
+
+--json: the check as a record on stdout, the lines a person reads on stderr (the shape of bin/vh check --json; schema
+tools/schemas/output/readcheck.schema.json): {"version": 1, "tool", "source", "exit", "verdict": "pass" | "fail", "rule",
+"pace", "pace_from", "retuned", "counts": {"fail", "warn", "info"}, "checked", "texts": [{"label", "text", "t", "t1",
+"mode", "pace", "state", "shown", "need", "target", "rate", "limit"}], "findings": [{"kind", "severity", "message", "t",
+"t1", "evidence"}], "notes"}. A finding's kind: readcheck.floor (under one brisk read: fail), readcheck.pace (under the
+pace's target: warn), readcheck.subtitle (a subtitle too fast or too short: fail). A failure: tools/jsonerr.py's shape.
+--json goes with a check, not --budget or --export.
 """
 import argparse, json, math, os, re, shlex, signal, subprocess, sys, tempfile
 from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
+import jsonerr   # tools/jsonerr.py: --json's failures
 
 CJK_RANGES = [(0x3040, 0x30FF), (0x31F0, 0x31FF), (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF),
               (0xAC00, 0xD7AF), (0x1100, 0x11FF), (0x3130, 0x318F), (0x20000, 0x2FA1F)]   # kana, Han, Hangul
@@ -522,8 +531,9 @@ def check_hint(a, out):
     there = find_pace(out)[0] or DEFAULT_PACE
     return f"bin/vh readcheck {shlex.quote(str(out))}" + (f" --pace {a.pace}" if there != a.pace else "")
 
-def canvas_texts(html, out, browser, force=False):
-    """Export the live registry; texts.mjs owns exclusive creation so two writers cannot silently replace each other."""
+def canvas_texts(html, out, browser, force=False, quiet=False):
+    """Export the live registry; texts.mjs owns exclusive creation so two writers cannot silently replace each other.
+    quiet: its lines go to stderr (--json, whose stdout is the record alone)."""
     if not browser:   # "": bin/vh looked and found none; None: run without bin/vh
         get = ("bin/vh settings chrome <project> (from the mirror)" if os.environ.get("OVH_MIRROR") == "cn"
                else "npx hyperframes browser ensure (in a HyperFrames project)")
@@ -531,7 +541,7 @@ def canvas_texts(html, out, browser, force=False):
                          else "run it as bin/vh readcheck, or pass --browser <chrome>"))
     cmd = ["node", str(Path(__file__).resolve().parent / "film" / "texts.mjs"), str(html), "--browser", browser,
            "--out", str(out)] + (["--force"] if force else [])
-    proc = subprocess.Popen(cmd)
+    proc = subprocess.Popen(cmd, stdout=sys.__stderr__ if quiet else None)
     try:
         rc = proc.wait()
     except KeyboardInterrupt:
@@ -570,8 +580,14 @@ def main():
     ap.add_argument("--latin-cps", type=float, help="retune the target: other non-space characters a second")
     ap.add_argument("--pad", type=float, help="retune the target: seconds added to every text")
     ap.add_argument("--min", type=float, help="retune the target: a minimum in seconds")
+    ap.add_argument("--json", action="store_true", help="the check as a record on stdout, the lines on stderr (tools/schemas/output/readcheck.schema.json)")
     ap.add_argument("--browser", help=argparse.SUPPRESS)   # bin/vh supplies its project-aware browser choice
     a = ap.parse_args()
+    if a.json and (a.budget is not None or a.export):
+        ap.error("--json goes with a check, not --budget or --export")
+    record = sys.stdout   # --json: the record goes here, the lines a person reads to stderr
+    if a.json:
+        sys.stdout = sys.stderr
     if any(v is not None and not (v > 0 and math.isfinite(v)) for v in (a.cjk_cps, a.latin_cps)):
         ap.error("--cjk-cps and --latin-cps must be > 0")
     if any(v is not None and not (v >= 0 and math.isfinite(v)) for v in (a.pad, a.min)):
@@ -591,7 +607,7 @@ def main():
             if a.export or a.out:
                 out = a.out or canvas.parent / "out" / "texts.json"
                 if out.is_dir(): out = out / "texts.json"
-                canvas_texts(canvas, out, a.browser, a.force)
+                canvas_texts(canvas, out, a.browser, a.force, quiet=a.json)
                 if a.export:
                     print(f"readcheck: exported; check it with {check_hint(a, out)}")
                     return
@@ -599,10 +615,11 @@ def main():
             else:
                 with tempfile.TemporaryDirectory(prefix="vh-readcheck-") as tmp:
                     out = Path(tmp) / "texts.json"
-                    canvas_texts(canvas, out, a.browser)
+                    canvas_texts(canvas, out, a.browser, quiet=a.json)
                     _, items = load_items(out)
                 path = canvas   # report the source; the private snapshot has already been removed
         except (OSError, ValueError) as e:
+            jsonerr.mark("invalid")
             print(f"readcheck: NOT {'EXPORTED' if a.export else 'CHECKED'} — {e}", file=sys.stderr); sys.exit(2)
     elif a.export:
         html = a.path / "index.html" if a.path.is_dir() else a.path
@@ -632,10 +649,12 @@ def main():
         if not canvas: path, items = load_items(a.path)
         todo = list(pieces(items, a.lang, None if explicit else "subtitle"))
     except (OSError, ValueError) as e:
+        jsonerr.mark("not_found" if isinstance(e, FileNotFoundError) else "invalid")
         print(f"readcheck: NOT CHECKED — {e}", file=sys.stderr); sys.exit(2)
     is_html = not canvas and path.suffix.lower() in (".html", ".htm")
     note = skipped_note(LAST_STATS) if is_html else ""
     if not todo:
+        jsonerr.mark("not_found")
         print(f"readcheck: NOT CHECKED — no text found in {path}{' (left out: ' + note + ')' if note else ''}. This is not a pass.", file=sys.stderr); sys.exit(2)
 
     caption = lambda it: "text" not in it and any(k in it for k in ("zh", "en")) and it.get("read") in (None, "")
@@ -645,6 +664,7 @@ def main():
     own = Counter(t[4] for t in todo if t[4] and t[4] != a.mode)   # texts whose own mark differs from the run's rule
     paced = False   # did any text go by a pace (not a subtitle)?
     tuned = any(v is not None for v in (a.cjk_cps, a.latin_cps, a.pad, a.min))   # the run's target retuned by hand
+    texts, findings = [], []   # --json
     for label, t0, t1, text, mode, pace in todo:
         dur = t1 - t0
         mode = mode or a.mode
@@ -659,6 +679,16 @@ def main():
             detail = f"shown {dur:5.2f}s  floor {need:5.2f}s  {name} {target:5.2f}s"
             paced = True
         count[state] += 1
+        r2 = lambda x: None if x is None else round(x, 3)   # noqa: E731
+        texts.append({"label": label, "text": text, "t": r2(t0), "t1": r2(t1), "mode": mode, "pace": None if mode == "subtitle" else "brisk" if mode == "label" else pace or a.pace,
+                      "state": state, "shown": r2(dur), "need": r2(need), "target": r2(target), "rate": r2(rate), "limit": limit})
+        if state != "ok":
+            kind = "readcheck.subtitle" if mode == "subtitle" else "readcheck.floor" if state == "fail" else "readcheck.pace"
+            why = (f"a subtitle on screen {dur:.2f} s needs {need:.2f} s ({rate:.1f}/s, limit {limit:g}/s)" if mode == "subtitle"
+                   else f"on screen {dur:.2f} s, under one brisk read ({need:.2f} s)" if state == "fail"
+                   else f"on screen {dur:.2f} s, under the {texts[-1]['pace']} pace's {target:.2f} s (over the floor, {need:.2f} s)")
+            findings.append({"kind": kind, "severity": "fail" if state == "fail" else "warn", "message": f"{label} {json.dumps(text, ensure_ascii=False)}: {why}",
+                             "t": r2(t0), "t1": r2(t1), "evidence": {k: texts[-1][k] for k in ("label", "text", "mode", "pace", "shown", "need", "target", "rate", "limit")}})
         short = text if len(text) <= 28 else text[:27] + "…"
         tag = f" {TAGS[mode] if mode != a.mode else '':<3}" if own else ""   # a tag column only when some text is not on the run's rule
         print(f"{STATUS[state]} {label:<{lw}}{tag} {t0:7.2f}–{t1:7.2f}s  {detail}  {json.dumps(short, ensure_ascii=False)}")
@@ -667,12 +697,29 @@ def main():
     tally = f"{len(todo) - count['fail']}/{len(todo)} pass" + (f" · {count['fail']} FAIL" if count["fail"] else "") \
         + (f" · {count['warn']} WARN (under the {'retuned' if tuned else a.pace} target, over the floor: a look, not a fix list)" if count["warn"] else "")
     print(f"readcheck ({rule}): {tally} · {path}")
+    notes = []
     if is_html:   # never claim everything was checked when something was left out
-        print(f"  spans from {LAST_STATS.get('source', 'the composition')}; a text that fades in is readable later than its clip starts")
-        print(f"  NOT checked: {note}" if note else "  every timed text in the composition was checked")
-        if zeroed_note(LAST_STATS): print(f"  note: {zeroed_note(LAST_STATS)}")
-        if badread_note(LAST_STATS): print(f"  note: {badread_note(LAST_STATS)}")
-    sys.exit(1 if count["fail"] else 0)
+        notes.append(f"spans from {LAST_STATS.get('source', 'the composition')}; a text that fades in is readable later than its clip starts")
+        notes.append(f"NOT checked: {note}" if note else "every timed text in the composition was checked")
+        notes += [f"note: {x}" for x in (zeroed_note(LAST_STATS), badread_note(LAST_STATS)) if x]
+    for x in notes:
+        print("  " + x)
+    rc = 1 if count["fail"] else 0
+    if a.json:
+        rec = {"version": 1, "tool": "bin/vh readcheck", "source": str(path), "exit": rc, "verdict": "fail" if rc else "pass", "rule": a.mode,
+               "pace": a.pace if paced else None, "pace_from": src if paced else None, "retuned": tuned,
+               "counts": {"fail": count["fail"], "warn": count["warn"], "info": 0}, "checked": len(todo), "texts": texts, "findings": findings, "notes": notes}
+        print(json.dumps(rec, ensure_ascii=False), file=record, flush=True)
+    return rc
+
+def run():
+    """main, with stdout put back once it ends: --json sends the lines a person reads to stderr, and a failure's record
+    (tools/jsonerr.py's guard, after main) goes to stdout."""
+    out = sys.stdout
+    try:
+        return main()
+    finally:
+        sys.stdout = out
 
 if __name__ == "__main__":
-    main()
+    sys.exit(jsonerr.guard(run))

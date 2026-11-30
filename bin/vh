@@ -982,7 +982,7 @@ cmd_textcheck() { # canvas text covered or too faint (tools/textcheck/textcheck.
   local b=${CHROME_PATH:-} d
   if [ -z "$b" ] || [ ! -x "$b" ]; then
     d=$(arg_dir "$@")
-    b=$(hf_shell_any "$d") || b=$(chrome_path) || { echo "$c_no bin/vh textcheck needs a headless Chrome: $(chrome_hint "$d"), install Chrome or Chromium, or set CHROME_PATH" >&2; exit 2; }
+    b=$(hf_shell_any "$d") || b=$(chrome_path) || vh_fail missing_tool 2 "$c_no bin/vh textcheck needs a headless Chrome: $(chrome_hint "$d"), install Chrome or Chromium, or set CHROME_PATH"
     hf_chrome "$d" >/dev/null || echo "$c_wa not the chrome-headless-shell hyperframes render uses for this project, so text can lay out a little differently in the film ($(chrome_hint "$d") fetches it)" >&2
   fi
   exec node "$ROOT/tools/textcheck/textcheck.mjs" --browser "$b" "$@"
@@ -1031,7 +1031,7 @@ cmd_film_tool() { # $1: frames | render | determinism | cues | fonts | patch (to
            ACT_SUMMARY="refused: no record of gate ① (REVIEW.md)"; exit 1; fi ;;
     esac
   fi
-  b=$(film_browser "$tool" "$(arg_dir "$@")") || exit 2
+  b=$(film_browser "$tool" "$(arg_dir "$@")" 2>/dev/null) || vh_fail missing_tool 2 "$(film_browser "$tool" "$(arg_dir "$@")" 2>&1 >/dev/null)"   # (said once, the same words, in the error's shape with --json)
   exec node "$ROOT/tools/film/$tool.mjs" --browser "$b" "$@"
 }
 on_ctrl_c() { # on_ctrl_c <command…>: run it; a Ctrl-C while it runs ends bin/vh (ctrl_c_exit) whatever the command exits with

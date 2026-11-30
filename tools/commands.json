@@ -2032,11 +2032,12 @@
       ],
       "usage": [
         {
-          "synopsis": "determinism <project|page.html> [--at t,t…] [--samples 6] [--min-psnr 45] [--frame-timeout 120]",
+          "synopsis": "determinism <project|page.html> [--at t,t…] [--samples 6] [--min-psnr 45] [--frame-timeout 120] [--json]",
           "text": [
             "is each frame a function of t? draws the same t in one browser in two orders and in a second browser, compares them, and again with the real clock;",
             "an edit list (edit.json) is sampled run by run: two frames inside each, and either side of each cut;",
-            "no --motion-blur: its sub-frames are the page at other times of the same function of t (--at 1.0167,… looks at them)"
+            "no --motion-blur: its sub-frames are the page at other times of the same function of t (--at 1.0167,… looks at them);",
+            "--json: the verdict as a record on stdout in bin/vh check's shape (tools/schemas/output/determinism.schema.json: each moment's PSNR three ways), the lines on stderr"
           ]
         }
       ]
@@ -2108,12 +2109,13 @@
       ],
       "usage": [
         {
-          "synopsis": "readcheck <texts.json|project|index.html> [--pace relaxed|normal|brisk] [--mode onscreen|label|subtitle] [--lang zh|en]",
+          "synopsis": "readcheck <texts.json|project|index.html> [--pace relaxed|normal|brisk] [--mode onscreen|label|subtitle] [--lang zh|en] [--json]",
           "text": [
             "reading time, no fixed seconds: FAIL under one brisk read (CJK/7 + other/20 + 0.8 s, at least 1.5 s; exit 1), WARN under the target of the BRIEF's",
             "Pace (exit 0); subtitles within reading speed. data-read=\"subtitle\"|\"label\" and data-pace=\"…\" mark clips",
             "readcheck --budget <s>: how many characters fit in a span · readcheck <page.html|project> --export [--out f] [--force]: export timed text without checking; canvas-film --out f saves and checks",
-            "a canvas-film project (film.html): reads and captions from window.film.texts; normal checks use a temporary snapshot"
+            "a canvas-film project (film.html): reads and captions from window.film.texts; normal checks use a temporary snapshot",
+            "--json: the check as a record on stdout in bin/vh check's shape (tools/schemas/output/readcheck.schema.json: each text's numbers, findings readcheck.floor | pace | subtitle), the lines on stderr"
           ]
         }
       ]
@@ -2132,13 +2134,14 @@
       ],
       "usage": [
         {
-          "synopsis": "textcheck <project|page.html> [--texts f.json] [--min-visible 0.7] [--min-contrast 3] [--samples 3] [--scan-step 1] [--caption-step 0.5] [--caption-close 0.12] [--ui-step 1] [--ui-share 0.002] [--out dir] [--soft-gl] [--frame-timeout 120] [--timeout 900]",
+          "synopsis": "textcheck <project|page.html> [--texts f.json] [--min-visible 0.7] [--min-contrast 3] [--samples 3] [--scan-step 1] [--caption-step 0.5] [--caption-close 0.12] [--ui-step 1] [--ui-share 0.002] [--out dir] [--soft-gl] [--frame-timeout 120] [--timeout 900] [--json]",
           "text": [
             "text drawn into a canvas, which npx hyperframes check cannot see: a read covered by the picture (under 70% of it",
             "shows), under 3:1, outside or cut by the frame, or under a DOM caption (exit 1); canvas text outside the registry",
             "and captions over a bright picture warn, and so does a scene drawing under the interface (a page with window.film.ui(t)",
             "and frame(t, { layer: \"scene\" })). The composition opts in with window.film = { frame(t), duration, texts? }",
-            "(engines/CONTRACT.md; the older window.__vh = { draw(t), texts? } still works)"
+            "(engines/CONTRACT.md; the older window.__vh = { draw(t), texts? } still works)",
+            "--json: the verdict as a record on stdout in bin/vh check's shape (tools/schemas/output/textcheck.schema.json), the lines on stderr; every number stays in textcheck.json"
           ]
         }
       ]

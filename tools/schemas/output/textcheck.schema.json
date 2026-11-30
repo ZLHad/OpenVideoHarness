@@ -1,0 +1,155 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/textcheck.schema.json",
+ "title": "bin/vh textcheck <project | page.html> --json",
+ "description": "Text drawn into a canvas: covered, faint, outside the frame or under a caption (tools/textcheck/textcheck.mjs), in the shape of bin/vh check --json; every number is in the file named by numbers. Nothing measured, or a page that could not be checked: error.schema.json.",
+ "type": "object",
+ "required": [
+  "version",
+  "tool",
+  "page",
+  "size",
+  "duration",
+  "registry",
+  "exit",
+  "verdict",
+  "counts",
+  "reads",
+  "findings",
+  "numbers",
+  "crops"
+ ],
+ "properties": {
+  "version": {
+   "enum": [
+    1
+   ]
+  },
+  "tool": {
+   "type": "string"
+  },
+  "exit": {
+   "type": "integer"
+  },
+  "verdict": {
+   "enum": [
+    "pass",
+    "fail"
+   ]
+  },
+  "counts": {
+   "type": "object",
+   "required": [
+    "fail",
+    "warn",
+    "info"
+   ],
+   "properties": {
+    "fail": {
+     "type": "integer"
+    },
+    "warn": {
+     "type": "integer"
+    },
+    "info": {
+     "type": "integer"
+    }
+   }
+  },
+  "findings": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/finding"
+   }
+  },
+  "page": {
+   "type": "string"
+  },
+  "size": {
+   "type": "array",
+   "items": {
+    "type": "number"
+   }
+  },
+  "duration": {
+   "type": "number"
+  },
+  "registry": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "reads": {
+   "type": "object",
+   "required": [
+    "registered",
+    "ok",
+    "fail"
+   ],
+   "properties": {
+    "registered": {
+     "type": "integer"
+    },
+    "ok": {
+     "type": "integer"
+    },
+    "fail": {
+     "type": "integer"
+    }
+   }
+  },
+  "numbers": {
+   "type": "string"
+  },
+  "crops": {
+   "type": [
+    "string",
+    "null"
+   ]
+  }
+ },
+ "$defs": {
+  "finding": {
+   "type": "object",
+   "required": [
+    "kind",
+    "severity",
+    "message",
+    "t",
+    "t1",
+    "evidence"
+   ],
+   "properties": {
+    "kind": {
+     "type": "string"
+    },
+    "severity": {
+     "enum": [
+      "fail",
+      "warn",
+      "info"
+     ]
+    },
+    "message": {
+     "type": "string"
+    },
+    "t": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "t1": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "evidence": {
+     "type": "object"
+    }
+   }
+  }
+ }
+}

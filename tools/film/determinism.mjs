@@ -8,7 +8,7 @@
 // A difference is measured as PSNR over the RGB pixels; hard rule 1 allows a tolerance for the GPU (45 dB).
 //
 // usage: node tools/film/determinism.mjs <project | page.html> --browser <chrome> [--at t[,t…]] [--samples 6]
-//          [--min-psnr 45] [--size WxH] [--dpr 1] [--soft-gl] [--runtime auto|on|off] [--out dir] [--frame-timeout 120]
+//          [--min-psnr 45] [--size WxH] [--dpr 1] [--soft-gl] [--runtime auto|on|off] [--out dir] [--frame-timeout 120] [--json]
 //        (bin/vh determinism finds the browser: CHROME_PATH, HyperFrames' chrome-headless-shell, then Chrome or Chromium)
 //
 // --frame-timeout 120: a frame not drawn after this many seconds, in any of the four ways, stops the check at once
@@ -21,6 +21,15 @@
 // each at its frame's exact time; --samples is not used there. --size is not taken (the edit list's own size).
 // Exit: 0 A, B and C agree (identical, or above --min-psnr) · 1 they do not, or a frame failed · 2 could not draw.
 // D only warns, its errors too: it tells whether the page leans on the host's clock.
+//
+// --json: the verdict as a record on stdout, every line above on stderr (tools/schemas/output/determinism.schema.json, the
+// shape of bin/vh check --json): {"version": 1, "tool", "page", "kind", "size", "dpr", "min_psnr", "exit", "verdict",
+// "counts": {"fail", "warn", "info"}, "frames": [{"t", "reversed", "other_browser", "no_clock"}], "worst", "ms_per_frame",
+// "findings": [{"kind", "severity", "message", "t", "t1", "evidence"}], "out"}. Each comparison is a PSNR in dB, or
+// "identical", "not drawn" or "could not compare"; worst is the lowest of A–C's in dB, null when all were identical.
+// Kinds: determinism.differs (B or C under --min-psnr), determinism.frame (a frame of A–C failed) and determinism.clip (an
+// edit list's footage decoded two ways differs) fail; determinism.clock (D differs or fails) warns. Exit 2: tools/jsonerr.py's shape.
+import "./jsonout.mjs";   // first: with --json, the lines a person reads go to stderr from here on
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -29,6 +38,7 @@ import { build as buildEdit, clipIndex, clipRaw, clipSums, editProject, openEdit
 import { frameAt } from "./timegrid.mjs";
 import crypto from "node:crypto";
 import "./activity.mjs";   // bin/vh exec's into this: the run's end line in the project's activity log
+import { mark, record } from "./jsonout.mjs";
 
 process.stdout.on("error", (e) => { if (e.code !== "EPIPE") throw e; });
 const HELP = fs.readFileSync(new URL(import.meta.url), "utf8").split("\nimport ")[0].replace(/^\/\/ ?/gm, "");
@@ -51,6 +61,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (k === "--out") out = val();
   else if (k === "--browser") o.browser = val();
   else if (k === "--soft-gl") o.softGl = true;
+  else if (k === "--json") { /* tools/film/jsonout.mjs */ }
   else if (k === "--runtime") { o.runtime = val(); if (!["auto", "on", "off"].includes(o.runtime)) bail("--runtime: auto, on or off"); }
   else if (k.startsWith("-")) bail(`unknown option ${k} (-h for the options)`);
   else if (target) bail(`one project or page, got ${target} and ${a}`);
@@ -58,6 +69,8 @@ for (let i = 0; i < argv.length; i++) {
 }
 if (!target) bail("which project or page? (-h for the usage)");
 if (!o.browser) bail("no browser: pass --browser <chrome>, or run it as bin/vh determinism");
+if (!fs.existsSync(target)) { mark("not_found"); bail(`no project or page at ${target}`); }
+mark("failed");   // the arguments are good: an exit 2 from here on is a page that could not be drawn
 const opts = { ...o, width: size && size[0], height: size && size[1] };
 const editRoot = editProject(target);
 let doc = null;
@@ -97,7 +110,8 @@ let failed = 0, dErrors = 0;
 const ms = [], touched = new Set();
 // draw the times in this order, write <way>-t<seconds>.png, return { t: file }. A frame that fails, or a page error,
 // fails the check in A, B and C; in D (no host clock) it is a sign of the same thing D looks for, and only warns
-const flag = (way, t, msg) => { if (way === "D") dErrors++; else failed++; console.log(`  ${way} t=${t} s: ${msg}${way === "D" ? " (warning: without the host's clock)" : ""}`); };
+const findings = [], find = (kind, severity, message, t, evidence) => findings.push({ kind, severity, message, t: t ?? null, t1: null, evidence: evidence || {} });
+const flag = (way, t, msg) => { if (way === "D") dErrors++; else { failed++; find("determinism.frame", "fail", `${way} t=${t} s: ${msg}`, t, { way }); } console.log(`  ${way} t=${t} s: ${msg}${way === "D" ? " (warning: without the host's clock)" : ""}`); };
 async function pass(film, way, order, warm) {
   const files = {};
   if (warm !== undefined) await timely(film.frame(warm), `${way} t=${warm} s`).catch(async (e) => { if (e.stuck) await stop(e.message); });   // a frame elsewhere first, so carried state shows
@@ -130,10 +144,14 @@ function compare(x, y) {
 }
 const say = (v) => (v === null ? "not drawn" : v === Infinity ? "identical" : Number.isNaN(v) ? "could not compare" : `${v.toFixed(1)} dB`);
 let worst = Infinity, clockOnly = false;
+const rows = [], jv = (v) => (v === null ? "not drawn" : v === Infinity ? "identical" : Number.isNaN(v) ? "could not compare" : Math.round(v * 100) / 100);
 console.log(`  ${"t".padStart(8)}   ${"same browser, reversed".padEnd(24)}${"other browser".padEnd(16)}without the host's clock`);
 for (const t of times) {
   const vb = compare(a[t], b[t]), vc = compare(a[t], c[t]), vd = compare(a[t], d[t]);
   for (const v of [vb, vc]) if (v !== null && !(v >= o.minPsnr)) failed++;
+  rows.push({ t, reversed: jv(vb), other_browser: jv(vc), no_clock: jv(vd) });
+  const low = [["the same browser, reversed", vb], ["another browser", vc]].filter(([, v]) => v !== null && !(v >= o.minPsnr));
+  if (low.length) find("determinism.differs", "fail", `t=${t} s: ${low.map(([w, v]) => `${w} ${say(v)}`).join(", ")}, under ${o.minPsnr} dB`, t, { reversed: jv(vb), other_browser: jv(vc), min_psnr: o.minPsnr });
   for (const v of [vb, vc]) if (v !== null && !Number.isNaN(v)) worst = Math.min(worst, v);
   if (vd !== null && !(vd >= o.minPsnr)) clockOnly = true;
   console.log(`  ${t.toFixed(3).padStart(8)}   ${say(vb).padEnd(24)}${say(vc).padEnd(16)}${say(vd)}`);
@@ -148,19 +166,24 @@ if (editRoot) {
     try {
       const js = ks.map((k) => clipIndex(r, k, doc.fps)), run = await clipSums(r, editRoot, r.j0, js, W, H);
       const off = js.filter((j) => md5(clipRaw(r, editRoot, j, 1, W, H)[0] || Buffer.alloc(0)) !== run.get(j));
-      if (off.length) failed++;
+      if (off.length) { failed++; find("determinism.clip", "fail", `${r.entry} (${r.path}): source frames ${off.join(", ")} decoded alone differ from one run from its first`, null, { entry: r.entry, path: r.path, frames: off }); }
       console.log(`  ${r.entry} (${r.path}): ${js.length} source frame${js.length === 1 ? "" : "s"} decoded alone and in one run from its first: ` +
         (off.length ? `frames ${off.join(", ")} differ` : "the same bytes"));
-    } catch (e) { failed++; console.log(`  ${r.entry} (${r.path}): ${e.message}`); }
+    } catch (e) { failed++; find("determinism.clip", "fail", `${r.entry} (${r.path}): ${e.message}`, null, { entry: r.entry, path: r.path }); console.log(`  ${r.entry} (${r.path}): ${e.message}`); }
   }
 }
 ms.sort((p, q) => p - q);
 if (ms.length) console.log(`  a frame takes ${ms[Math.floor(ms.length / 2)]} ms (median: draw and capture)`);
 if (dErrors) clockOnly = true;
 if (clockOnly && !failed) {   // only when A–C agree: otherwise D differs for the same reason they do
+  find("determinism.clock", "warn", `without the host's clock the frames differ${dErrors ? " or fail" : ""}${touched.has("Math.random") ? " (the page reads Math.random)" : ""}: the page leans on the host holding its clocks at t`,
+    null, { errors: dErrors, math_random: touched.has("Math.random") });
   console.log(`  warning: without the host's clock the frames differ${dErrors ? " or fail" : ""}${touched.has("Math.random") ? " (the page reads Math.random)" : ""}: the page leans on the ` +
     `host holding its clocks at t. Hard rule 1: take time from t and randomness from a seeded hash, or a renderer that does not hold them will draw other frames.`);
 }
 console.log(`determinism: ${failed ? `does not hold (${failed} difference${failed > 1 ? "s" : ""} under ${o.minPsnr} dB or failed frames)` :
   `holds${worst === Infinity ? ", every frame identical" : `, worst ${worst.toFixed(1)} dB`}`} · PNGs in ${rel(outDir)}`);
+const counts = { fail: findings.filter((f) => f.severity === "fail").length, warn: findings.filter((f) => f.severity === "warn").length, info: 0 };
+record({ version: 1, tool: "bin/vh determinism", page: A.page, kind: A.kind, size: [A.width, A.height], dpr: o.dpr, min_psnr: o.minPsnr, exit: failed ? 1 : 0, verdict: failed ? "fail" : "pass",
+  counts, frames: rows, worst: worst === Infinity ? null : Math.round(worst * 100) / 100, ms_per_frame: ms.length ? ms[Math.floor(ms.length / 2)] : null, findings, out: outDir });
 process.exit(failed ? 1 : 0);
