@@ -123,7 +123,7 @@ bin/vh beats <任意音乐文件>                          # 外来音乐的节�
 
 ### 音效（`sfx`）
 
-- **录好的音效**：`bin/vh sfx search` 查本机声音库和 Openverse（Freesound 的 CC0、CC BY，免 key），`sfx pick` 转成 48 kHz 放进 `audio/sfx/`，连许可和署名记进台账；本地下好的包用 `bin/vh sound add` 登记（参数见 `bin/vh sfx search -h`、`bin/vh sound -h`）。下面讲内置的合成音效。
+- **录好的音效**：`bin/vh sfx search` 查本机声音库和 Openverse（Freesound 的 CC0、CC BY，免 key），`sfx pick` 转成 48 kHz 放进 `audio/sfx/`，连许可和署名记进台账；本地下好的包用 `bin/vh sound add` 登记（参数见 `bin/vh sfx search -h`、`bin/vh sound -h`）。登记和挑选时量出击中点（最响 50 ms 的中间，`hit_ms`），记进库和台账，摆放时这一下落在 `t` 上；要从第一个采样起放（铺底、环境声），事件里写 `"hit": 0`。下面讲内置的合成音效。
 - **音效是独立的事件层**，和音乐分开：`audio/events.json` 写成 `[{t, sfx, gain_db, pan, dist}]`，后两项可选；内置音效还可以带 `variant` 和塑形参数（见下）。`sfx place` 输出 48 kHz 立体声。
 - **`t` 可以写引用，不写死秒数**：给 events.json 加一个表头，`t` 就能写成画面用的同一种挂点（`"@a4>"`、`"@a2:风"`、`{"$music": [12, 3]}`、时间映射的 `"@#e2"`），改了配音、谱子或映射，重跑 `sfx place` 或 `mix` 声音就跟上；写法见 `tools/audio/README.md`。
 - **`t` 是"落点"**：内置音效各自带落点偏移（例如 whoosh 的峰值、riser 的顶点），摆放时会自动对齐，保证声音峰值和动作在同一帧。riser 因此写在它要冲到的那一刻，声音从 `t − dur` 开始；写成铺垫开始的时刻，整段声音就早了一个 `dur`，峰值落在铺垫刚开始的地方。

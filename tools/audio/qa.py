@@ -967,8 +967,9 @@ def events_from_lib(events, bus, lib, root, n):
     return out
 
 def analyse(voice=None, music=None, sfx=None, mixed=None, events=(), timeline=None, words=None, profile="explainer",
-            t1=None, event_levels_list=None, meta=None, beats=None):
-    """the mix report (ported from the mix lab's mix_report.py) → a dict with fails / warns"""
+            t1=None, event_levels_list=None, meta=None, beats=None, lib=None, root=None):
+    """the mix report (ported from the mix lab's mix_report.py) → a dict with fails / warns; lib and root find the events'
+    sounds (a recording's hit point: where its window starts)"""
     import mix
     SR, lufs, frames, integrated, kpow = mix.SR, mix.lufs, mix.frames, mix.integrated, mix.kpow
     P = targets(profile); buses = {k: v for k, v in (("voice", voice), ("music", music), ("sfx", sfx)) if v is not None and np.abs(v).max() > 1e-6}
@@ -1058,7 +1059,7 @@ def analyse(voice=None, music=None, sfx=None, mixed=None, events=(), timeline=No
         evs = sorted(sfxmod.numbered(events), key=lambda e: e["t"]); lmc = {}
         for q, e in enumerate(evs):
             nxt = evs[q + 1]["t"] if q + 1 < len(evs) else e["t"] + 0.5
-            a, b = at(e["t"] - 0.03 - sfxmod.landmark_of(e, cache=lmc)), at(min(e["t"] + 0.45, max(e["t"] + 0.06, nxt - 0.02)))
+            a, b = at(e["t"] - 0.03 - sfxmod.landmark_of(e, None, lib, root, cache=lmc)), at(min(e["t"] + 0.45, max(e["t"] + 0.06, nxt - 0.02)))
             lv = mix.event_levels(S[a:b]) if b > a + 480 else None
             if lv: lv["at"] += a / SR
             event_levels_list.append((e, lv))
@@ -1279,7 +1280,8 @@ def report(a, stems=None):
     prof = opt("--profile", meta.get("profile"))
     if not prof: sys.exit("qa mix: which profile? --profile explainer|short|promo|cartoon|mv|swatch (the stems' meta.json names it)")
     if prof not in mix.PROFILES: sys.exit(f"qa mix: unknown profile {prof}: {', '.join(mix.PROFILES)}")
-    R = analyse(V, M, S, mixed, ev, tl, wd, prof, float(opt("--t1")) if opt("--t1") else None, lvl, meta, beats)
+    R = analyse(V, M, S, mixed, ev, tl, wd, prof, float(opt("--t1")) if opt("--t1") else None, lvl, meta, beats,
+                opt("--lib", in_stems(st, meta.get("lib"))), opt("--root", in_stems(st, meta.get("root"))))
     if opt("--json"):
         with open(opt("--json"), "w") as fh: json.dump(jsonable(R), fh, ensure_ascii=False, indent=1)
     return fmt(R), R

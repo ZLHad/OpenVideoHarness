@@ -21,7 +21,11 @@ events.json: [{"t": 3.20, "sfx": "click", "gain_db": -6}, {"t": 7.95, "sfx": "wh
   bit depth or sample rate ffmpeg decodes; stereo files are folded to mono and treated as a point source).
   t is when the sound should LAND; each built-in sound's landmark (its perceptual hit) is aligned to t,
   so a whoosh peaks on the cut and a riser peaks on the drop (a shaped or varied swell: the middle of its loudest 50 ms;
-  swish_rev, tape and riser end on t, on their last sample; shimmer starts on it).
+  swish_rev, tape and riser end on t, on their last sample; shimmer starts on it). A recording (a file, or a --lib WAV
+  under a name of its own) lands the middle of its loudest 50 ms on t too, the hit point bin/vh sound add and sfx pick
+  keep in the record (tools/audio/hit.py); a --lib WAV named after a built-in with a landmark keeps that one.
+  hit  (optional, seconds ≥ 0): the moment of the sound that lands on t, instead of the one measured: 0 starts it on t
+       (a bed, a room tone, a loop that should begin with the shot).
   pan  (optional, −1 left … 0 centre … 1 right): equal-power, normalised so centre = the mono level on both channels
        (events without pan are sample-identical to the old mono placement); hard left/right = +3 dB on that side, total
        power constant. Derive it from the sounding object's on-screen x: pan = 2 · x / width − 1 (clamp; soften × 0.7).
@@ -88,6 +92,7 @@ import json, os, subprocess, sys, wave, zlib
 from pathlib import Path
 import numpy as np
 from scipy.signal import butter, lfilter, sosfilt
+import hit as H   # tools/audio/hit.py: where a sound hits (the middle of its loudest 50 ms), the same for the library's records
 
 SR = 48000
 CLASSES = ("hero", "detail", "ambience", "signal")
@@ -398,6 +403,8 @@ def check(e, k=None):
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
                 sys.exit(f"sfx: {where}: {key} {v!r} must be a number in {lo} … {hi}")
     if "dir" in e and str(e["dir"]).lower() not in ("up", "down"): sys.exit(f"sfx: {where}: dir {e['dir']!r} must be \"up\" or \"down\"")
+    if "hit" in e and (isinstance(e["hit"], bool) or not isinstance(e["hit"], (int, float)) or not 0 <= e["hit"] < float("inf")):
+        sys.exit(f"sfx: {where}: hit {e['hit']!r} must be a number of seconds ≥ 0 (the moment of the sound that lands on t)")
     if "variant" in e and (isinstance(e["variant"], bool) or not isinstance(e["variant"], int) or e["variant"] < 0):
         sys.exit(f"sfx: {where}: variant {e['variant']!r} must be a whole number ≥ 0")
     if "center" in e and name in SPEC and "crange" in SPEC[name]:
@@ -442,8 +449,7 @@ def landmark(name, p, x=None):
     a frame before its loudest 50 ms) so a plain whoosh is placed where it always was. swish_rev, tape and riser end on t
     (tape: its last sample; a rewind's last 6 ms fade), shimmer and the gestures start on it."""
     if name in PEAKED and x is not None and not (p["plain"] and name in LANDMARK):
-        w = int(.05 * SR); c = np.concatenate([[0.0], np.cumsum(np.asarray(x, np.float64) ** 2)])
-        return (int(np.argmax(c[w:] - c[:-w])) + w / 2) / SR if len(x) > w else len(x) / 2 / SR
+        return H.loudest_middle(x, SR)
     if name in PEAKED: return p["peak"] * p["dur"]
     if name in ("swish_rev", "riser"): return p["dur"]
     if name == "tape": return p["peak"] * p["dur"]
@@ -622,13 +628,15 @@ def event_sound(e, occ=None, lib_dir=None, root=None, cache=None):
         if ("file", str(f)) not in cache:
             try: cache[("file", str(f))] = read(f)
             except subprocess.CalledProcessError: sys.exit(f"sfx: ffmpeg cannot decode {name}")
-        return cache[("file", str(f))], LANDMARK.get(name, 0.0), None, None
+            x = cache[("file", str(f))]   # a --lib WAV under a built-in's name keeps its landmark; any other recording, its own hit point
+            cache[("hit", str(f))] = LANDMARK[name] if name in LANDMARK else H.loudest_middle(x, SR)
+        return cache[("file", str(f))], float(e["hit"]) if "hit" in e else cache[("hit", str(f))], None, None
     p = resolve(name, e, occ); key = (name, json.dumps(p, sort_keys=True))
     if key not in cache:
         copy = Path(lib_dir) / f"{name}.wav" if lib_dir else None   # file_for said: the plain `sfx lib` copy, if it exists
         x = read(copy) if p["plain"] and copy is not None and copy.exists() else render(name, p)   # (the plain one as it was read)
         cache[key] = (x, landmark(name, p, x))
-    return cache[key][0], cache[key][1], p["variant"], shape(p)
+    return cache[key][0], float(e["hit"]) if "hit" in e else cache[key][1], p["variant"], shape(p)
 
 def put(e, occ=None, lib_dir=None, root=None, cache=None):
     """one event as placed on the track → (first sample, (m, 2) samples, {"variant", "shape", "landmark"})"""

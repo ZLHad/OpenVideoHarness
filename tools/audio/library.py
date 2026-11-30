@@ -14,7 +14,7 @@ usage: bin/vh sfx search <query> [--top 8] [--dur 0.3-2] [--where all|library|op
 --lib DIR on any of them: the library (else $OVH_SOUND_LIB, else LOCAL.md's 声音库 / Sound library line, else ~/.ovh/sound).
 
 The library: <lib>/ledger.jsonl, one asset record a line (tools/assets/asset.schema.json; appended, a later line with the
-same id supersedes), with "sound": {"kind": sfx|bgm, "duration", "channels", "rate", "restrictions"}; the files a pick
+same id supersedes), with "sound": {"kind": sfx|bgm, "duration", "channels", "rate", "restrictions", "hit_ms"}; the files a pick
 downloaded under <lib>/<kind>/openverse/, previews for --audition under <lib>/cache/ (not on record, deletable). The
 library is the user's, outside the repo (its files are other people's work); the repo has only this tool and the format.
 
@@ -44,6 +44,9 @@ library is the user's, outside the repo (its files are other people's work); the
            Pixabay free, Incompetech's free tier CC BY); --restrict notes what the terms forbid (Sonniss: no_resell,
            no_ai_train). A file whose bytes are on record already is skipped
   list     the library: counts by kind, source and licence class, and each record
+hit_ms (an effect's): where it hits, the middle of its loudest 50 ms in ms from its first sample (tools/audio/hit.py), measured
+when add or a download records it; a pick measures the library's when its record has none (and records it there), and
+the project's copy for its record in assets/ledger.json ("sound": {"hit_ms"}). bin/vh sfx place lands that moment on t.
 --json: {"version": 1, "tool", …}; the lines go to stderr. --offline DIR: the answers (and files) from DIR/responses.json,
 recorded before (CONTRIBUTING.md, 联网的命令): no network.
 Exit: 0 · 1 a download, a conversion or a licence refused · 2 usage: no project, no such ref, a name or an id taken.
@@ -56,6 +59,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "tools" / "assets"))
 sys.path.insert(0, str(ROOT / "tools"))
 import assets as A, fetch, ledger, licenses   # noqa: E402,E401
+import hit   # noqa: E402  (tools/audio/hit.py: where an effect hits)
 
 OPENVERSE = "https://api.openverse.org/v1/audio/"
 AUDIO = (".wav", ".flac", ".mp3", ".ogg", ".oga", ".aif", ".aiff", ".m4a", ".opus")
@@ -218,6 +222,15 @@ def resolve_ov(lib, key, opener):
 MAX_BYTES = 100_000_000   # a sound or a track; a link to more than this is not one
 
 
+def hit_ms(path):
+    """An effect's hit point in whole ms (tools/audio/hit.py); None when it cannot be decoded (said, not a failure)."""
+    try:
+        return hit.ms(hit.of_file(path))
+    except (OSError, ValueError, subprocess.CalledProcessError) as e:
+        say(f"  ! {path}: its hit point could not be measured ({type(e).__name__}): bin/vh sfx place lands its first sample on t")
+        return None
+
+
 def take(url, dest, opener):
     """fetch.download, for a link from a search's answer (other people's data): http(s) only, at most MAX_BYTES."""
     if urllib.parse.urlsplit(url).scheme not in ("https", "http"):
@@ -244,6 +257,9 @@ def into_library(lib, it, kind, opener):
                       "provider": PROVIDERS.get(it["source"], it["source"] or "openverse"), "provider_id": it["id"], "title": it["title"],
                       "author": it["author"], "retrieved": time.strftime("%Y-%m-%d"), "library": "openverse"},
            "aigc": False, "added_at": ledger.iso(), "tags": it["tags"], "sound": {"kind": kind, "duration": d, "channels": ch, "rate": sr}}
+    n = hit_ms(dest) if kind == "sfx" else None
+    if n is not None:
+        rec["sound"]["hit_ms"] = n
     rec["source"] = {k: v for k, v in rec["source"].items() if v}
     if it.get("attribution") and licenses.attribution(it["class"]) == "required":   # the site's line, verbatim (CC0 asks for none)
         rec["attribution"] = it["attribution"]
@@ -274,7 +290,7 @@ def from_ref(lib, ref, kind, opener, policy, project):
     return (into_library(lib, it, kind, opener) if it else r), it
 
 
-def project_record(project, dest, lib, r, kind, used_by, by):
+def project_record(project, dest, lib, r, kind, used_by, by, hit=None):
     src = {k: v for k, v in (r.get("source") or {}).items() if k != "origin"}
     src.update({"origin": "library", "library": src.get("library") or lib.name})
     lic = r.get("license") or {}
@@ -292,7 +308,7 @@ def project_record(project, dest, lib, r, kind, used_by, by):
     rec, _, _ = ledger.add(project, str(dest), id=pid, kind="audio", license=lic.get("name"), license_url=lic.get("url"),
                            license_class=lic.get("class") if lic.get("by") == "given" else None, source=src, attribution=r.get("attribution"),
                            tags=[kind] + [t for t in r.get("tags") or [] if isinstance(t, str)][:6], used_by=used_by, note=note,
-                           extra={"library_id": r["id"], "library_sha256": r.get("sha256")}, by=by)
+                           extra={"library_id": r["id"], "library_sha256": r.get("sha256"), **({"sound": {"hit_ms": hit}} if hit is not None else {})}, by=by)
     return rec
 
 
@@ -422,8 +438,13 @@ def cmd_pick(a, kind):
             k += 1
             if k > 25:
                 raise Usage(f"{name}: 26 takes already")
+        if (r.get("sound") or {}).get("hit_ms") is None:   # a record from before hit points: measured now, and kept in the library
+            n = hit_ms(src)
+            if n is not None:
+                r = dict(r, sound=dict(r.get("sound") or {}, hit_ms=n))
+                ledger.append_jsonl(lib / "ledger.jsonl", r)
         to_wav(src, dest)
-        extra = {}
+        extra = {"hit_ms": hit_ms(dest)}   # the project's copy (48 kHz): what bin/vh sfx place reads
     else:
         dest = project / "audio" / f"{name}.wav"
         if dest.exists():
@@ -467,12 +488,13 @@ def cmd_pick(a, kind):
             (project / "audio" / f"{name}.beats.json").write_text(json.dumps(g, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         extra = {"cut": round(length, 3), "grid": how}
     try:
-        rec = project_record(project, dest, lib, r, kind, used or (["bgm"] if kind == "bgm" else None), f"bin/vh {kind} pick")
+        rec = project_record(project, dest, lib, r, kind, used or (["bgm"] if kind == "bgm" else None), f"bin/vh {kind} pick", extra.get("hit_ms"))
     except (ledger.Refused, ValueError, ledger.LedgerError) as e:
         raise Usage(f"made {ledger.rel(project, dest)}, but not registered: {e}")
     note_activity(f"picked {r['id']} → {ledger.rel(project, dest)} ({rec['license']['class']})", [project / ledger.LEDGER, dest])
     say(f"picked {r['id']} → {ledger.rel(project, dest)} · {rec['license']['class']}" + (f" ({rec['license'].get('name')})" if rec["license"].get("name") else "")
-        + f" · on record as {rec['id']}" + (f" · cut at {extra['cut']:.3f} s ({extra['grid'] or 'no grid'})" if kind == "bgm" and extra.get("cut") else ""))
+        + f" · on record as {rec['id']}" + (f" · cut at {extra['cut']:.3f} s ({extra['grid'] or 'no grid'})" if kind == "bgm" and extra.get("cut") else "")
+        + (f" · hits at {extra['hit_ms']} ms" if extra.get("hit_ms") is not None else ""))
     if licenses.attribution(rec["license"]["class"]) == "required":
         say(f"  credit: {rec.get('attribution') or '(its author and source: bin/vh assets credits)'}")
     if kind == "bgm" and (project / "audio" / f"{name}.beats.json").exists():
@@ -532,6 +554,10 @@ def cmd_add(a):
                           "retrieved": time.strftime("%Y-%m-%d")},
                "aigc": False, "added_at": ledger.iso(), "tags": tags, "sound": {"kind": a.kind, "duration": d, "channels": ch, "rate": sr,
                                                                                 **({"restrictions": restrict} if restrict else {})}}
+        if a.kind == "sfx":
+            n = hit_ms(f)
+            if n is not None:
+                rec["sound"]["hit_ms"] = n
         if a.attribution:
             rec["attribution"] = a.attribution
         bad = ledger.validate(rec)
