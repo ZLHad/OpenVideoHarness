@@ -207,6 +207,15 @@ library_checks() {   # the sound library (tools/audio/library.py: bin/vh sfx sea
   if [ "$rc:$rc2:$rc3" = 0:0:0 ] && a=$(python3 "$ROOT/tools/ci/py/assets_checks/sfx_hit_point.py" "$p" "$l" </dev/null 2>&1)
   then ok "sound add and sfx pick keep an effect's hit point (the middle of its loudest 50 ms); sfx place lands it on t (300 ms of silence before it: its peak within a frame of t), and \"hit\": 0 starts it on t"
   else bad "an effect's hit point (exits $rc:$rc2:$rc3): ${a:-} $(tail -c 300 "$t/e7")"; fi
+  # an ambience recording (a name with rain in it) starts on its t: a bed whose loudest moment is 1 s in, placed at t = 0, keeps
+  # its first second; the same file as a hero ("role": "hero") lands that moment on t
+  ffmpeg -v error -y -f lavfi -i "anoisesrc=d=1:c=pink:r=44100:a=0.02:seed=3" -f lavfi -i "sine=f=1000:r=44100:d=0.2,afade=t=out:st=0:d=0.2" \
+    -f lavfi -i "anoisesrc=d=0.8:c=pink:r=44100:a=0.02:seed=4" -filter_complex "[1]volume=0.5[b];[0][b][2]concat=n=3:v=0:a=1" "$t/late/rain_bed.wav"
+  printf '[{"t": 0, "sfx": "%s"}]\n' "$t/late/rain_bed.wav" > "$t/bed.json"; printf '[{"t": 1.5, "sfx": "%s", "role": "hero"}]\n' "$t/late/rain_bed.wav" > "$t/hero.json"
+  vh sfx place "$t/bed.json" "$t/bed.wav" 3 >/dev/null 2>"$t/e8"; rc=$?; vh sfx place "$t/hero.json" "$t/hero.wav" 3 >/dev/null 2>>"$t/e8"; rc2=$?
+  if [ "$rc:$rc2" = 0:0 ] && a=$(python3 "$ROOT/tools/ci/py/assets_checks/sfx_ambience_start.py" "$t/bed.wav" "$t/hero.wav" </dev/null 2>&1)
+  then ok "sfx place: an ambience recording (rain) starts on its t, its loudest moment 1 s in kept where it is; the same file as a hero lands that moment on t"
+  else bad "an ambience recording's start (exits $rc:$rc2): ${a:-} $(tail -c 300 "$t/e8")"; fi
   a=$(vh sfx lib "$t/builtin" 2>&1); rc=$?; b=$(vh sfx search -h 2>&1); rc2=$?
   mkdir -p "$t/rec"; printf '{"results": [{"id": "x"}]}' > "$t/rec/ov.json"
   printf '{"v": 1, "responses": [{"url": "https://api.openverse.org/v1/audio/?q=whoosh&source=freesound&license=cc0&page_size=1", "status": 200, "body": "ov.json"}]}' > "$t/rec/responses.json"

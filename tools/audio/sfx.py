@@ -23,9 +23,11 @@ events.json: [{"t": 3.20, "sfx": "click", "gain_db": -6}, {"t": 7.95, "sfx": "wh
   so a whoosh peaks on the cut and a riser peaks on the drop (a shaped or varied swell: the middle of its loudest 50 ms;
   swish_rev, tape and riser end on t, on their last sample; shimmer starts on it). A recording (a file, or a --lib WAV
   under a name of its own) lands the middle of its loudest 50 ms on t too, the hit point bin/vh sound add and sfx pick
-  keep in the record (tools/audio/hit.py); a --lib WAV named after a built-in with a landmark keeps that one.
-  hit  (optional, seconds ≥ 0): the moment of the sound that lands on t, instead of the one measured: 0 starts it on t
-       (a bed, a room tone, a loop that should begin with the shot).
+  keep in the record (tools/audio/hit.py); a --lib WAV named after a built-in with a landmark keeps that one. An ambience
+  recording (the class bin/vh mix gives it: "role": "ambience", else a name such as rain, wind, room, hum, drone) starts
+  on t instead: a bed's loudest moment can be seconds in, and placing by it would cut its start off.
+  hit  (optional, seconds ≥ 0): the moment of the sound that lands on t, instead of the one above: 0 starts it on t (a
+       loop that should begin with the shot); a bed's hit point lands on t when it is given.
   pan  (optional, −1 left … 0 centre … 1 right): equal-power, normalised so centre = the mono level on both channels
        (events without pan are sample-identical to the old mono placement); hard left/right = +3 dB on that side, total
        power constant. Derive it from the sounding object's on-screen x: pan = 2 · x / width − 1 (clamp; soften × 0.7).
@@ -630,13 +632,21 @@ def event_sound(e, occ=None, lib_dir=None, root=None, cache=None):
             except subprocess.CalledProcessError: sys.exit(f"sfx: ffmpeg cannot decode {name}")
             x = cache[("file", str(f))]   # a --lib WAV under a built-in's name keeps its landmark; any other recording, its own hit point
             cache[("hit", str(f))] = LANDMARK[name] if name in LANDMARK else H.loudest_middle(x, SR)
-        return cache[("file", str(f))], float(e["hit"]) if "hit" in e else cache[("hit", str(f))], None, None
+        if "hit" in e: lm = float(e["hit"])
+        elif name not in LANDMARK and ambience(e): lm = 0.0   # a bed starts on t: placed by its loudest moment it would lose its start
+        else: lm = cache[("hit", str(f))]
+        return cache[("file", str(f))], lm, None, None
     p = resolve(name, e, occ); key = (name, json.dumps(p, sort_keys=True))
     if key not in cache:
         copy = Path(lib_dir) / f"{name}.wav" if lib_dir else None   # file_for said: the plain `sfx lib` copy, if it exists
         x = read(copy) if p["plain"] and copy is not None and copy.exists() else render(name, p)   # (the plain one as it was read)
         cache[key] = (x, landmark(name, p, x))
     return cache[key][0], float(e["hit"]) if "hit" in e else cache[key][1], p["variant"], shape(p)
+
+def ambience(e):
+    """Is the event an ambience sound, as bin/vh mix classes it (its "role", else its name: rain, wind, room, hum, drone …)?"""
+    import mix   # the class hints live with the mix profiles (tools/audio/mix.py), as for the sidecar
+    return mix.sfx_class(e)[0] == "ambience"
 
 def put(e, occ=None, lib_dir=None, root=None, cache=None):
     """one event as placed on the track → (first sample, (m, 2) samples, {"variant", "shape", "landmark"})"""
