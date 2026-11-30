@@ -1,0 +1,7 @@
+**`tools/` 的 Python 一种办法找模块：子目录变成包，里面的模块一律带包名 import**
+- Why: `tools/` 子目录（assets、audio、model3d、scout、web）里的模块有两种名字：先把子目录塞进路径再写 `import ledger`，或者带包名写 `assets.ledger`。同一个进程里两种都出现时，同一个模块会载入两份，各有各的缓存。改 `sys.path` 的有 68 个文件 111 行，写法十几种；子目录没有 `__init__.py`，路径上别处同名的文件夹（比如片子里的 `assets/`）还会被拼进同名的包。
+- 五个子目录各加一个空的 `__init__.py`，成了正式的包。它们的模块从哪儿 import 都带包名：`from assets import ledger`、`from audio.mixstate import Build`；`tools/assets/assets.py` 是 `from assets import assets`。
+- 改 `sys.path` 只剩两种写法。子目录里能直接跑的脚本开头一句：作为文件跑时把 `sys.path[0]` 从自己的目录换成 `tools/`，被 import 时不动。CI 的 py 文件只把 `tools/` 放进路径。顶层的脚本和模块不改：`python3 tools/x.py` 时 `tools/` 本来就在最前面。`tools/<名>.py` 的路径和各脚本 `-h` 的输出都没变。
+- 仓库外的客户端照旧把 `tools/` 放进路径，按 `docs/project-format.md` 的白名单 import，表上的名字都还在（`assets.ledger.sha256_file`、`vhdraw.project_dir` 等）。不再能用的写法：先把 `tools/audio` 这样的子目录放进路径，再写裸名字（`import mix`）。仓库里这样写的几处一起改了：`styles/_swatch/custom_sfx.py`、`styles/_swatch/render.sh`、四支 showcase 的 `tools/build_audio.sh`、`playbook/11-composition.md` 的示例代码。
+- 找项目目录的 `project_dir`（连同 `Usage`、`projects_base`）挪进 `tools/projects.py`，11 个模块不再为它 import 画图的 `vhdraw`；`vhdraw` 留了同名的转发，`vhdraw.Usage` 和 `projects.Usage` 是同一个类。
+- 检查：`static_checks` 用 AST 读 `tools/` 下的每个 .py，`sys.path` 不是用这两种写法改的、子目录的模块不带包名 import（或者只 import 包本身、写相对 import），就失败；`tools/ci_select.py` 按模块的全名认谁 import 了谁（`from assets import ledger`、`import assets.ledger`、`from assets.ledger import x` 都认；只 import `ledger` 的不再被算成用了 `assets.py`）。`plumbing_checks` 测 `ci_select` 的小仓库补了这几种写法。规矩写进 `CONTRIBUTING.md` 的"加命令、加状态"。

@@ -31,7 +31,9 @@ tools/ci.sh and the group files hold no Python of their own beyond a one-line py
 in a file of tools/ci/py/<group>/ (tools/ci/lib.sh is not read: its px_are stays). And
 each narrow line covers what its files reach (class Reach): from each
 file, what imports it or names it in code (a .py file's strings but its docstrings; a script's lines but its comments;
-tools/ci.sh's files are not among these), and on from those; then the bin/vh commands that name any of them (bash says
+tools/ci.sh's files are not among these; a module of tools/ is imported by its one name: tools/x.py as x, a package's
+tools/assets/ledger.py as assets.ledger, by from assets import ledger, import assets.ledger or from assets.ledger
+import …, and its __init__.py by any of them), and on from those; then the bin/vh commands that name any of them (bash says
 where bin/vh's functions start; a function goes to the case arms that call it, a line at the top outside an arm to
 every command) and the groups that run those commands (a group's own lines and its Python in tools/ci/py/<group>/),
 and the groups whose lines in tools/ci.sh's files name any of them (its dispatch left out: it only picks the groups).
@@ -394,30 +396,36 @@ SKIP = ("references/", "projects/")
 
 
 def code_text(path, text):
-    """(what a file's code says, the module names it imports): a .py file's strings but its docstrings, and the names
-    in its imports; a script's or a page's text without its comments."""
+    """(what a file's code says, the names in its imports, the modules it imports by their full names): a .py file's
+    strings but its docstrings, each part of each name its imports say, and each module they can mean (import a.b:
+    a and a.b; from a.b import c: a, a.b and a.b.c, which may be a module or a name in one); a script's or a page's
+    text without its comments."""
     if path.endswith(".py"):
         try:
             tree = ast.parse(text)
         except SyntaxError:
-            return text, set()
+            return text, set(), set()
         docs = {id(n.body[0].value) for n in ast.walk(tree)
                 if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body
                 and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant) and isinstance(n.body[0].value.value, str)}
         strings = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
-        names = set()
+        names, mods = set(), set()
+        prefixes = lambda m: {".".join(m.split(".")[:i]) for i in range(1, m.count(".") + 2)}
         for n in ast.walk(tree):
             if isinstance(n, ast.Import):
                 names |= {p for a in n.names for p in a.name.split(".")}
+                mods |= {x for a in n.names for x in prefixes(a.name)}
             elif isinstance(n, ast.ImportFrom):
                 names |= set((n.module or "").split(".")) | {a.name for a in n.names}
-        return "\n".join(strings), names - {""}
+                if n.module and not n.level:
+                    mods |= prefixes(n.module) | {f"{n.module}.{a.name}" for a in n.names}
+        return "\n".join(strings), names - {""}, mods
     if path.endswith(".html"):
-        return re.sub(r"<!--.*?-->", "", text, flags=re.S), set()
+        return re.sub(r"<!--.*?-->", "", text, flags=re.S), set(), set()
     if path.endswith((".js", ".mjs")):
         text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-        return "\n".join(x for x in text.split("\n") if not x.lstrip().startswith("//")), set()
-    return "\n".join(re.sub(r"(^|\s)#.*$", "", x) for x in text.split("\n")), set()   # bash
+        return "\n".join(x for x in text.split("\n") if not x.lstrip().startswith("//")), set(), set()
+    return "\n".join(re.sub(r"(^|\s)#.*$", "", x) for x in text.split("\n")), set(), set()   # bash
 
 
 NEEDLE = {}   # a regex's pattern → a plain string each of its matches holds, for a quick test before the regex
@@ -520,17 +528,18 @@ class Reach:
     """Which groups a change to a file reaches: through the files that import it or name it (and those that import or
     name them, on and on), bin/vh's commands that name one of them and the groups that run those commands, and the
     groups of tools/ci.sh that name one. A file is named by its name when no other file has that name, else by its
-    folder and name (or by its name from a file in the same folder)."""
+    folder and name (or by its name from a file in the same folder). A module of tools/ is imported by its full name
+    (module); another .py file by its name, when that is unique or the importer is beside it or names its folder."""
 
     def __init__(self, groups):
         self.groups = groups
         names = [f for f in git("ls-files", "-z").split("\0") if f and not f.startswith(SKIP) and "/node_modules/" not in f]
         self.files = names
-        self.code, self.imports = {}, {}
+        self.code, self.imports, self.mods = {}, {}, {}
         for f in names:
             if f.endswith(CODE) and not is_ci(f):
                 try:
-                    self.code[f], self.imports[f] = code_text(f, (ROOT / f).read_text(encoding="utf-8"))
+                    self.code[f], self.imports[f], self.mods[f] = code_text(f, (ROOT / f).read_text(encoding="utf-8"))
                 except (OSError, UnicodeDecodeError):
                     pass
         count = {}
@@ -542,6 +551,16 @@ class Reach:
             if f.endswith(".py"):
                 stems[Path(f).stem] = stems.get(Path(f).stem, 0) + 1
         self.unique_stem = {n for n, c in stems.items() if c == 1}
+        # a module of tools/ by the one name it is imported by (tools/ is first on the path): tools/x.py is x; in a
+        # package (a folder of tools/ with an __init__.py) tools/assets/ledger.py is assets.ledger, its __init__.py assets
+        pkgs = {f.split("/")[1] for f in names if f.count("/") == 2 and f.startswith("tools/") and f.endswith("/__init__.py")}
+        self.module = {}
+        for f in names:
+            parts = f[:-3].split("/") if f.endswith(".py") else []
+            if len(parts) == 2 and parts[0] == "tools":
+                self.module[f] = parts[1]
+            elif len(parts) == 3 and parts[0] == "tools" and parts[1] in pkgs:
+                self.module[f] = parts[1] if parts[2] == "__init__" else f"{parts[1]}.{parts[2]}"
         self.ci = Script(Virtual().text, groups)
         # tools/ci.sh's lines (with the files it sources), but their comments and its dispatch (from usage= on: it picks
         # which groups run, the groups' code is above it)
@@ -586,7 +605,10 @@ class Reach:
             if u == node:
                 continue
             same = Path(u).parent == p.parent and not node.startswith("token:")
-            imp = stem and stem in self.imports[u] and (stem in self.unique_stem or same or p.parent.name in self.imports[u])
+            if node in self.module:   # a module of tools/: by its full name (from assets import ledger, import assets.ledger …)
+                imp = self.module[node] in self.mods[u]
+            else:
+                imp = stem and stem in self.imports[u] and (stem in self.unique_stem or same or p.parent.name in self.imports[u])
             if imp or (needle in text and rx.search(text)) or (same and p.name in text and bare.search(text)):
                 out.append(u)
         self.memo_users[node] = out
