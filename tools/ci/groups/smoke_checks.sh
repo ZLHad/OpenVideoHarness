@@ -773,6 +773,17 @@ print(s.duration_tag({"DURATION-eng": "00:00:03.000000000"}), s.duration_tag({"E
     if case "$db" in "0.0 | 4.3,8.4 | 4.2,8.4 | 5"[0-9]) true ;; *) false ;; esac && ! printf '%s' "$da" | grep -q "a frozen picture 0.00"
     then ok "check: a still black stretch is black only, a dark one that is not black is frozen and still, so the freeze lines and the still share agree"
     else bad "check on black, dark and grey still stretches (black | freeze | static | still %: $db): $(printf '%s' "$da" | grep -E 'black|frozen|still|static')"; fi
+    # the opening: 4 s of a still picture before anything moves is a warning (a line and check.opening), the exit status
+    # untouched; a film moving from its first frame says its events and is not warned
+    ffmpeg -nostdin -v error -f lavfi -i "color=c=0x305070:s=320x180:r=30:d=4" -f lavfi -i "testsrc2=s=320x180:r=30:d=2" \
+      -filter_complex "[0]format=yuv420p[a];[1]format=yuv420p[b];[a][b]concat=n=2:v=1:a=0" "$t/calm.mp4"
+    ffmpeg -nostdin -v error -f lavfi -i "testsrc2=s=320x180:r=30:d=6" -pix_fmt yuv420p "$t/busy.mp4"
+    oa=$(vh check "$t/calm.mp4" 2>&1); vh check "$t/calm.mp4" --json >"$t/calm.json" 2>/dev/null; ob=$(python3 "$ROOT/tools/ci/py/smoke_checks/opening_line.py" "$t/calm.json" </dev/null)
+    oc=$(vh check "$t/busy.mp4" 2>&1); vh check "$t/busy.mp4" --json >"$t/busy.json" 2>/dev/null; od=$(python3 "$ROOT/tools/ci/py/smoke_checks/opening_line.py" "$t/busy.json" </dev/null)
+    if [ "$ob|$od" = "0 0 True 1|0 1 False 0" ] && case "$oa" in *"opening: 0 picture events in the first 3 s, under 1"*"opening (1): "*"recipes list --intent hook"*) true ;; *) false ;; esac \
+      && case "$oc" in *"opening: 1 picture event in the first 3 s"*) true ;; *) false ;; esac
+    then ok "check: an opening where nothing happens for 3 s is a warning with a way out (a hook recipe); one moving from its first frame says its events and is not warned"
+    else bad "check on a calm and a busy opening ($ob | $od): $(printf '%s' "$oa" | grep opening) | $(printf '%s' "$oc" | grep opening)"; fi
     # the ways out (tools/remedies.json) after the lines, for the kinds found: a still stretch → breath recipes, a bright cut → rising seams
     case "$a" in *"ways out (tools/remedies.json"*"static (1): "*"bin/vh recipes list --role breath"*"cut (1): "*"bin/vh recipes list --family seam --jump rise"*) ok "check names a way out for what it found (a breath recipe for a still stretch, a rising seam for a bright cut), from tools/remedies.json" ;;
       *) bad "check's ways out: $(printf '%s' "$a" | tail -c 600)" ;; esac

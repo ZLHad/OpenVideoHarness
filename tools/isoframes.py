@@ -1,6 +1,7 @@
 """Isolated-frame scan: a frame unlike both of its neighbours while the neighbours agree with each other.
 
-usage: uv run --with numpy python tools/isoframes.py <video> [--allow t,t,a-b,…] [--confirmed f] [--motion [--black f]] [--json f]
+usage: uv run --with numpy python tools/isoframes.py <video> [--allow t,t,a-b,…] [--confirmed f] [--motion [--black f]
+              [--opening s] [--opening-events n]] [--json f]
 exit status: 0 none found (or only declared, confirmed or periodic ones), 1 isolated frames found (times floored to the
              ms), 2 the video could not be read, 3 a bad --allow or an unreadable --confirmed file (bin/vh check fails on
              it, so a typo cannot switch the scan off)
@@ -15,6 +16,7 @@ exit status: 0 none found (or only declared, confirmed or periodic ones), 1 isol
            missing file is no entries yet; each unconfirmed run gets a `confirm?` line to paste there, with why and
            evidence
   --motion also, from the same decode, how the film moves (never a failure; bin/vh check passes it): see MOTION below
+  --opening s, --opening-events n  the opening line below: how many seconds (3) and the fewest picture events (1)
   --black  ffmpeg's blackdetect lines for the same video (bin/vh check passes its own, detect.txt): which still runs are
            black. Without it, the scan's own measure below; the two disagree on a dark picture with fine bright detail
            (a still star field), which blackdetect at full size calls not black and the scan at 192x108 calls black
@@ -53,6 +55,11 @@ MOTION (--motion). Same 192x108 grey frames. The thresholds are first guesses ch
            second apart differ) or a slow drift. Black runs are left to blackdetect, so each still stretch is said once:
            with --black, a run its spans cover by half or more; without, a run with under 2 % of the pixels above 25 of 255.
            A held formula on a black background is not black.
+  opening  the first 3 s (--opening): its picture events (hard cuts, and starts of motion: a frame pair that moves after
+           0.2 s or more of still pairs, or the film's first that moves) and its still share. Under 1 event (--opening-events)
+           is a warning: nothing starts moving and nothing cuts while a viewer decides whether to stay. The still share is
+           said, not judged: a formula written slowly changes too little to count as moving (showcase 03 opens 97 % still,
+           with 2 starts of motion). On the five showcase films and the 33 style swatches every opening has 1 or more
   ending   the mean brightness still falling on each of the last 4 frames, by at least 6 levels in all and 1 on the last step,
            and the last frame still above 4: a fade that stops short of black. A fade timed to the film's length ends after
            its last frame is drawn (that frame is at length − 1 frame), and the next shot, or a clip's end, then jumps.
@@ -79,6 +86,7 @@ STILL_SUM, STILL_LIST = 2.0, 3.0     # still runs of STILL_SUM s count towards t
 JUMP_RATIO, JUMP_MIN, JUMP_MOVING, AFTER_CUT = 8.0, 6.0, 0.3, 0.35
 MOVING = 0.005
 FADE_FRAMES, FADE_DROP, FADE_STEP, FADE_BLACK = 4, 6.0, 1.0, 4.0   # --motion: still falling on the last frames, and not black yet
+OPENING, OPENING_EVENTS, QUIET = 3.0, 1, 0.2   # --motion: the opening's seconds and fewest picture events; still before a start of motion
 PIC_COLS, PIC_ROWS, PIC_MAX, PIC_MEAN = 8, 6, 1, 0.25   # --confirmed: the key's thumbnails, and how far they may move
 
 def die(msg):
@@ -204,9 +212,28 @@ def black_spans(text):
     """[(start, end)] in seconds from blackdetect's lines ("black_start:0 black_end:4 black_duration:4")."""
     return [(float(a), float(b)) for a, b in re.findall(r"black_start\s*:\s*(-?[\d.]+)\s+black_end\s*:\s*(-?[\d.]+)", text or "")]
 
-def motion_report(st, n, fps, hits_near, black=None):
+def opening_of(area, area6, cuts, n, fps, seconds, least):
+    """The first `seconds` of the film: {seconds, events, cuts, starts, first, still_share, least, warn}. A start of motion is a
+    frame pair that moves (over STILL_STEP on STILL_SHARE of the picture or more) after QUIET s or more of still pairs, or the
+    film's first moving pair; first: the time of the first event (None when there is none)."""
+    k = min(n, int(round(seconds * fps)) + 1)   # frames 0 … k-1, pairs 1 … k-1
+    pairs = range(1, k)
+    quiet, run, starts = max(1, int(round(QUIET * fps))), max(1, int(round(QUIET * fps))), []
+    for i in pairs:
+        if area6[i] >= STILL_SHARE:
+            if run >= quiet: starts.append(i)
+            run = 0
+        else: run += 1
+    c = [i for i in cuts if i < k]
+    ev = sorted(set(starts) | set(c))
+    still = sum(area6[i] < STILL_SHARE for i in pairs) / len(pairs) if len(pairs) else 0.0
+    return {"seconds": seconds, "events": len(ev), "cuts": len(c), "starts": len(starts), "first": round(ev[0] / fps, 3) if ev else None,
+            "still_share": still, "least": least, "warn": len(ev) < least}
+
+def motion_report(st, n, fps, hits_near, black=None, opening=OPENING, least=OPENING_EVENTS):
     """The --motion findings: (lines, numbers). black: blackdetect's spans in seconds (--black), which then decide which still
-    runs are black; None: the scan's own measure (under 2 % of the pixels above LIT)."""
+    runs are black; None: the scan's own measure (under 2 % of the pixels above LIT). opening, least: the opening's seconds and
+    its fewest picture events (opening_of)."""
     area, area6, energy, luma, lit, still = st["area"], st["area6"], st["energy"], st["luma"], st["lit"], st["still"]
     # hard cuts: one frame of large change, well above the frames around it (a camera that keeps moving after a cut too)
     cuts = []
@@ -258,6 +285,14 @@ def motion_report(st, n, fps, hits_near, black=None):
     top = max(jumps, key=lambda x: x[1] / x[2], default=None)
     lines = [f"  motion: {moving:.0%} of the frame pairs move (over {MOVING:.1%} of the picture) · {len(cuts)} hard cut(s) · still in runs of "
              f"{STILL_SUM:g} s or more: {still_s / (n / fps):.0%} of the film" + (f" · the largest jump inside a shot {top[1] / top[2]:.0f}x its median at {t(top[0])} s" if top else "")]
+    op = opening_of(area, area6, cuts, n, fps, opening, least)
+    ev = f"{op['events']} picture event{'' if op['events'] == 1 else 's'} in the first {opening:g} s"
+    what = f"{op['cuts']} cut{'' if op['cuts'] == 1 else 's'}, {op['starts']} start{'' if op['starts'] == 1 else 's'} of motion"
+    if op["warn"]:
+        lines.append(f"  opening: {ev}, under {least} ({what}) · still {op['still_share']:.0%} of it: little happens while a viewer decides whether "
+                     "to stay (a calm opening you meant: fine; otherwise open on something happening)")
+    else:
+        lines.append(f"  opening: {ev} ({what}; the first at {op['first']:.2f} s) · still {op['still_share']:.0%} of it")
     if long_:
         lines.append(f"  static: {len(long_)} stretch(es) of {STILL_LIST:g} s or more where nothing moves from frame to frame: "
                      + ", ".join(f"{t(i)}–{t(j + 1)} s{' (frozen)' if fz else ' (a slow drift)'}" for i, j, fz in long_[:8])
@@ -269,7 +304,7 @@ def motion_report(st, n, fps, hits_near, black=None):
     if fade_tail:
         lines.append(f"  ending: the picture is still fading when the film stops: its last {FADE_FRAMES} frames fall from mean {tail[0]:.0f} to {tail[-1]:.0f}, not to black "
                      "(a fade timed to the film's length ends after its last frame is drawn; meant to end there: fine)")
-    nums = {"moving": moving, "black_by": "blackdetect" if black is not None else "scan", "fade_tail": fade_tail, "still_share": still_s / (n / fps), "cuts": [k / fps for k in cuts], "flashes": [[i / fps, b, a] for i, b, a in flashes],
+    nums = {"moving": moving, "black_by": "blackdetect" if black is not None else "scan", "opening": op, "fade_tail": fade_tail, "still_share": still_s / (n / fps), "cuts": [k / fps for k in cuts], "flashes": [[i / fps, b, a] for i, b, a in flashes],
             "static": [[i / fps, (j + 1) / fps, fz] for i, j, fz in stretches], "jumps": [[k / fps, p, m] for k, p, m in jumps]}
     return lines, nums
 
@@ -280,6 +315,8 @@ def main():
     ap.add_argument("--confirmed", help="the project's confirmed.json (a missing file: no entries yet)")
     ap.add_argument("--motion", action="store_true", help="also how the film moves: cuts, flashes, static stretches, jumps")
     ap.add_argument("--black", help="ffmpeg's blackdetect lines for this video: the still runs they cover are black")
+    ap.add_argument("--opening", type=float, default=OPENING, help=f"the opening's length in seconds (default {OPENING:g})")
+    ap.add_argument("--opening-events", type=int, default=OPENING_EVENTS, help=f"the fewest picture events in it before a warning (default {OPENING_EVENTS})")
     ap.add_argument("--json", help="every number into this file")
     a = ap.parse_args()
     allow, num = [], r"(\d+(?:\.\d*)?|\.\d+)"
@@ -382,7 +419,7 @@ def main():
                 black = black_spans(Path(a.black).read_text(encoding="utf-8", errors="replace"))
             except OSError:   # unreadable: the scan's own measure, as without it
                 black = None
-        lines, nums = motion_report(st, n, fps, {j for i, *_ in hits for j in (i, i + 1)}, black)
+        lines, nums = motion_report(st, n, fps, {j for i, *_ in hits for j in (i, i + 1)}, black, a.opening, a.opening_events)
         for line in lines: print(line)
     if a.json:
         out = {"frames": n, "fps": fps, "isolated": [i for i, *_ in found], "periodic": [[c, g] for c, g in chains],

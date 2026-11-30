@@ -158,6 +158,16 @@
     "run": "bin/vh edit build"
    }
   ],
+  "check.opening": [
+   {
+    "say": "nothing happens in the first seconds: an opening shot that starts on a change",
+    "run": "bin/vh recipes list --intent hook"
+   },
+   {
+    "say": "what the first seconds have to do, by platform",
+    "doc": "playbook/10-hooks-and-packaging.md#2-钩子梯子"
+   }
+  ],
   "check.template": [
    {
     "say": "the film is still the engine's example: what to write in its place, and where",

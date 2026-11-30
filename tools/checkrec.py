@@ -13,7 +13,9 @@ them as "remedies" whether or not it is given.
 
 {"version": 1, "tool": "bin/vh check", "video", "project", "record", "t", "at", "size", "mtime_ns", "args": {"allow", "against"},
  "exit", "verdict": "pass" | "fail", "counts": {"fail", "warn", "info"}, "probe": {"duration", "size", "streams"},
- "motion": {"moving", "still_share", "cuts"} | null, "findings": [...], "skipped": [{"check", "why"}]}
+ "motion": {"moving", "still_share", "cuts", "opening"?} | null, "findings": [...], "skipped": [{"check", "why"}]}
+motion.opening  the first seconds (isoframes.py --motion): {"seconds", "events", "cuts", "starts", "first", "still_share", "least",
+                "warn"}; absent in a record made before it was kept
 size, mtime_ns  the video file's bytes and modification time (nanoseconds) when the checks began, from os.stat (film.txt, below):
                 a reader tells whether the file is still the one that was checked by comparing them with the file now
                 (film_changed; bin/vh status and versions do), which the time of the record alone cannot (a film put back
@@ -22,7 +24,7 @@ size, mtime_ns  the video file's bytes and modification time (nanoseconds) when 
 A finding: {"kind", "severity", "message", "t", "t1", "frame", "frames", "evidence", "confirmed", "remedies"?}.
   kind      check.spec, check.gate, check.black, check.freeze, check.silence, check.iso (an isolated frame), check.periodic,
             check.static, check.cut (a hard cut from dark to bright), check.fade (a fade still under way at the last frame),
-            check.blind (frames that move too much to judge),
+            check.blind (frames that move too much to judge), check.opening (too few picture events in the first seconds),
             check.subtitles, check.captions (the captions older than the timeline they were timed from), check.colour,
             check.loudness (the film's sound against what it was mixed to), check.packaging,
             check.scale, check.confirmed (an entry of confirmed.json unused, lapsed or not taken), check.slate (an edit
@@ -180,6 +182,11 @@ def iso_findings(iso):
     for t, before, after in iso.get("flashes") or []:
         out.append(finding("check.cut", "warn", f"a hard cut from dark to bright at {t:.2f} s (mean {before:.0f} → {after:.0f}): it reads as a flash",
                            t=t, frame=round(t * fps) if fps else None, evidence={"before": round(before, 1), "after": round(after, 1)}))
+    op = iso.get("opening")
+    if isinstance(op, dict) and op.get("warn"):
+        out.append(finding("check.opening", "warn", f"{op.get('events')} picture event(s) in the first {op.get('seconds'):g} s, under {op.get('least')}: "
+                           "little happens while a viewer decides whether to stay (a calm opening you meant is fine)",
+                           t=0.0, t1=op.get("seconds"), frame=0, evidence={k: op.get(k) for k in ("events", "cuts", "starts", "still_share")}))
     if iso.get("fade_tail"):
         t, before, after = iso["fade_tail"]
         out.append(finding("check.fade", "warn", f"still fading at the last frame (mean {before:.0f} → {after:.0f}, not black): a fade meant to reach black stops short",
@@ -360,6 +367,8 @@ def main():
     counts = {s: sum(f["severity"] == s for f in findings) for s in ("fail", "warn", "info")}
     iso = load(a.dir, "iso.json") or {}
     motion = {"moving": iso.get("moving"), "still_share": iso.get("still_share"), "cuts": len(iso.get("cuts") or [])} if "moving" in iso else None
+    if motion is not None and isinstance(iso.get("opening"), dict):
+        motion["opening"] = iso["opening"]
     now = time.time()
     size = ns = None   # the film as it was when the checks began (film.txt), else as it is now: later readers compare it with the film then (film_changed)
     try:
