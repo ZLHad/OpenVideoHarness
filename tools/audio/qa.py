@@ -4,6 +4,7 @@ and the mix report: the level hierarchy of a profile mix (bin/vh mix … profile
 usage (via bin/vh qa):
   python tools/audio/qa.py <mix> [beats.json] [events.json] [--fps 30] [--from 1.0] [--to S] [--voice vo.wav]
                           [--stems DIR] [--lib DIR] [--root DIR] [--click-grace 0.04] [--out report.txt]     all three
+                          [--sfx-gap 0.5] [--sfx-per 4] [--sfx-window 3] [--sfx-class hero|all]   density (below)
   python tools/audio/qa.py scan <mix> [beats.json] [--events events.json] [--stems DIR] [--confirmed f] [...]  scan only
                           (both: --clips DIR for excerpts of the scan's findings, below)
   python tools/audio/qa.py cues <mix> <beats.json|-> [events.json] [--lib DIR] [--root DIR] [...]             cues only
@@ -123,6 +124,12 @@ repetition (with events, in every mode; a WARNING, never a failure): a sound tha
   (ding, success, error, toggle, "role": "signal", a sonification layer) are meant to sound the same and are left out;
   events that cannot be rendered are listed. Each built-in event varies unless it pins "variant"; shape each to its move
   (dur, pitch|center, dir, bright, tone; bin/vh sfx audition).
+density (with events, in every mode; a WARNING, never a failure): the loud sounds too close together. The ones counted
+  are the hero class, as bin/vh mix classes an event ("role", else its name: impact, boom, slam, ding …; --sfx-class
+  hero,detail or all for more), sounds within 0.1 s of each other being one layered hit. Two hits under 0.5 s apart
+  (--sfx-gap), and more than 4 in any 3 s (--sfx-per, --sfx-window), are listed with their times. The numbers are taste:
+  on the five showcase films the hero sounds stand 0.75 s apart or more and 3 at most in 3 s, while their details and
+  signals (footsteps, key thocks, ticks, a sonification) run every 0.1 s by design, so those are not counted by default.
 Known limits: pumping misses long shallow dips (≈ 300 ms at −8 dB fills half the 600 ms median; only the −12 dB dropout
   check catches it); the onset detector normalises to the loudest onset in the file, so one huge onset elsewhere can
   make a weak cue marginal or OFF (the margin column shows it); clicks are judged against local HF content, so a click
@@ -139,6 +146,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import confirm   # noqa: E402  (tools/confirm.py: the project's confirmed.json)
 
 REPEAT_CORR, REPEAT_MIN = 0.98, 3   # this alike (waveform correlation over 150 Hz), this many times in a row: a repetition
+DENSE_GAP, DENSE_PER, DENSE_WINDOW, DENSE_LAYER = 0.5, 4, 3.0, 0.1   # density: hits closer than this, more than this in a window; one layered hit
 LOSSLESS = ("flac", "alac", "wavpack", "tta", "ape", "mlp", "truehd", "shorten")
 AAC_MARGIN = 0.012     # s: in the mix lab's 16 AAC mp4s, 284 cues' onsets moved ≤ 5.4 ms from their WAV (marginal ones can flip)
 TONAL = 0.01           # spectral flatness under which an SFX counts as a (near-)pure tone
@@ -887,6 +895,37 @@ def repeats(ev, lib=None, root=None):
     if lost: head += f"\n    not checked, {len(lost)} event(s) that could not be rendered: " + "; ".join(lost[:6]) + (" …" if len(lost) > 6 else "")
     return [head] + rows, n
 
+def density(ev, gap=DENSE_GAP, per=DENSE_PER, window=DENSE_WINDOW, classes=("hero",)):
+    """The counted sounds too close together → (report lines, number of findings). Counted: the events of these classes (bin/vh
+    mix's sfx_class: "role", else the name; classes None: every event), sounds within DENSE_LAYER s of each other one hit
+    (a layered hit). Found: a pair of hits under gap s apart; a window of window s holding more than per hits (each run of
+    overlapping windows said once, at its fullest)."""
+    import mix
+    ts = sorted(float(e["t"]) for e in ev if isinstance(e.get("t"), (int, float)) and (classes is None or mix.sfx_class(e)[0] in classes))
+    hits = []
+    for t in ts:
+        if hits and t - hits[-1] <= DENSE_LAYER: continue
+        hits.append(t)
+    what = "the sounds" if classes is None else f"the {', '.join(classes)} sounds"
+    close = [(a, b) for a, b in zip(hits, hits[1:]) if b - a < gap - 1e-9]
+    full = []
+    for i, a in enumerate(hits):   # windows starting on each hit; overlapping crowded windows are one stretch
+        j = i
+        while j + 1 < len(hits) and hits[j + 1] < a + window - 1e-9: j += 1
+        if j - i + 1 > per:
+            if full and a < full[-1][1]: full[-1] = (full[-1][0], hits[j], max(full[-1][2], j - i + 1))
+            else: full.append((a, hits[j], j - i + 1))
+    rows = []
+    if close:
+        rows.append(f"    {len(close)} pair(s) under {gap:g} s apart: " + ", ".join(f"{a:.2f}/{b:.2f}" for a, b in close[:12]) + (" …" if len(close) > 12 else "") + " s")
+    for a, b, n in full[:8]:
+        rows.append(f"    {n} in {window:g} s from {a:.2f} s (to {b:.2f} s), over {per}")
+    n = len(close) + len(full)
+    head = (f"SFX density — WARNING, not a failure: {what} crowd each other ({n} finding(s); a hit that lands needs room around it: "
+            f"drop one, move one to a detail, or set it lower; --sfx-gap, --sfx-per and --sfx-window are taste)"
+            if n else f"SFX density: {what} stand {gap:g} s apart or more, {per} at most in {window:g} s ({len(hits)} hit(s))")
+    return [head] + rows, n
+
 # ═════════════════════════════ qa mix: the level hierarchy (the mix report) ═════════════════════════════
 def targets(name):
     """the checks of a profile, from bin/vh mix's table"""
@@ -1286,6 +1325,23 @@ def report(a, stems=None):
         with open(opt("--json"), "w") as fh: json.dump(jsonable(R), fh, ensure_ascii=False, indent=1)
     return fmt(R), R
 
+def dense_args(a):
+    """density's (gap, per, window, classes) from the command line: --sfx-gap s, --sfx-per n, --sfx-window s, --sfx-class
+    hero[,detail …] | all"""
+    def val(k, d, kind):
+        if k not in a: return d
+        v = a[a.index(k) + 1] if a.index(k) + 1 < len(a) else no(f"{k} needs a value")
+        try: x = kind(v)
+        except ValueError: no(f"{k} {v}: not a {'whole number' if kind is int else 'number'}")
+        if not 0 < x < float("inf"): no(f"{k} {v}: must be above 0")
+        return x
+    import mix
+    cls = a[a.index("--sfx-class") + 1] if "--sfx-class" in a and a.index("--sfx-class") + 1 < len(a) else "hero"
+    classes = None if cls == "all" else tuple(x.strip() for x in cls.split(",") if x.strip())
+    if classes is not None and (not classes or set(classes) - set(mix.CLASSES)):
+        no(f"--sfx-class {cls}: one or more of {', '.join(mix.CLASSES)}, comma-separated, or all")
+    return val("--sfx-gap", DENSE_GAP, float), val("--sfx-per", DENSE_PER, int), val("--sfx-window", DENSE_WINDOW, float), classes
+
 def main():
     a = sys.argv[1:]; opt = lambda k, d=None: a[a.index(k) + 1] if k in a else d
     if {"-h", "--help"} & set(a): print(__doc__); return   # also `qa mix -h`: no file is called -h
@@ -1314,7 +1370,7 @@ def main():
         st = pos[0] if pos else opt("--stems"); mp = os.path.join(st, "meta.json") if st else None
         meta = read_json(mp, "the stems' meta.json") if mp and os.path.exists(mp) else {}
         rev = events_file(opt("--events")) if opt("--events") else meta.get("events", [])
-        if rev: txt += "\n" + "\n".join(repeats(rev, opt("--lib", in_stems(st, meta.get("lib"))), opt("--root", in_stems(st, meta.get("root"))))[0])
+        if rev: txt += "\n" + "\n".join(repeats(rev, opt("--lib", in_stems(st, meta.get("lib"))), opt("--root", in_stems(st, meta.get("root"))))[0] + density(rev, *dense_args(a))[0])
         old = stale(mp, [opt("--events"), opt("--timeline"), opt("--words")] + [in_stems(st, p) for p in (meta.get("inputs") or {}).values()]) if meta else []
         if old: txt = "\n".join(old) + "\n" + txt + "\nSTALE?  these stems may be from an earlier mix (see the top)"
         if "--out" in a: open(opt("--out"), "w").write(txt + "\n")
@@ -1355,6 +1411,8 @@ def main():
         o, f, w, faint = cues(mix_path, bm, ev, float(opt("--fps", 30)), lib, root); out += o; fails += f; warns += w
     rev, nrep = ev or sev or meta.get("events") or [], 0   # the same sound again and again: a warning
     if rev: o, nrep = repeats(rev, lib, root); out += o
+    ndense = 0
+    if rev: o, ndense = density(rev, *dense_args(a)); out += o
     if mode == "all" and stems and lossy(mix_path):   # the report reads the stems, not this file: it belongs to the lossless run
         out.append("mix report: not repeated on an encoded file; it reads the stems (bin/vh qa <the mix WAV> … --stems)")
     elif mode == "all" and stems:   # the report reads the stems only: --voice / --events above are the scan's raw inputs
@@ -1372,6 +1430,7 @@ def main():
     verdict = (("✓ audio QA passed" if not fails else f"✗ {fails} problem(s)") + (f" · {nconf} confirmed ({confirm.NAME})" if nconf else "")
                + (" (click warnings above: 请人耳复听)" if any(r.startswith("[4]") and "请人耳复听" in r for r in out) else "")
                + (f" ({warns} cue warning(s) above)" if warns else "") + (f" ({nrep} repeated SFX above)" if nrep else "")
+               + (f" ({ndense} crowded SFX above)" if ndense else "")
                + (" (advice above)" if any(r.startswith("advice") for r in out) else "")
                + (" · STALE? this may be an earlier mix (see the top)" if old else "")
                + (f" · full report {opt('--out')}" if "--out" in a else ""))

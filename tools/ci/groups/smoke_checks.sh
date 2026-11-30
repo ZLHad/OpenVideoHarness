@@ -1033,6 +1033,19 @@ print([x["evidence"]["duration"] for x in f])')
       uv run -q --no-project --with numpy --with scipy python "$ROOT/tools/audio/music.py" "$t/qs/np.json" "$t/qs/np.wav" >/dev/null 2>&1
       a=$(python3 -c 'import json, sys; b = json.load(open(sys.argv[1])); print(b.get("unmapped"), len(b.get("notes", [])))' "$t/qs/np.beats.json" 2>&1)
       case "$a" in "['piano#0'] 1") ok "music: the note map says which parts it leaves out (unmapped; a texture plays no notes)" ;; *) bad "music: unmapped in the beat map: $a" ;; esac
+      # SFX density: hero hits under 0.5 s apart or over 4 in 3 s are a warning with their times (a layered hit within 0.1 s
+      # is one; clicks are details, not counted); the same list under looser numbers, and a sparse one, say nothing
+      printf '%s' '[{"t": 1.0, "sfx": "impact"}, {"t": 1.3, "sfx": "boom"}, {"t": 1.35, "sfx": "impact"}, {"t": 2.0, "sfx": "impact"},' \
+        '{"t": 2.6, "sfx": "boom"}, {"t": 3.2, "sfx": "impact"}, {"t": 4.0, "sfx": "click"}, {"t": 4.1, "sfx": "click"}, {"t": 4.2, "sfx": "click"}]' > "$t/qs/crowd.json"
+      ffmpeg -nostdin -v error -y -f lavfi -i "sine=f=220:r=48000:d=6" -ac 2 "$t/qs/tone.wav"
+      printf '%s' '[{"t": 1.0, "sfx": "impact"}, {"t": 2.5, "sfx": "boom"}, {"t": 4.0, "sfx": "click"}, {"t": 4.1, "sfx": "click"}, {"t": 4.2, "sfx": "click"}]' > "$t/qs/sparse.json"
+      a=$(qs "$t/qs/tone.wav" --events "$t/qs/crowd.json" 2>&1); rc=$?
+      b=$(qs "$t/qs/tone.wav" --events "$t/qs/crowd.json" --sfx-gap 0.2 --sfx-per 6 2>&1); rb=$?
+      c=$(qs "$t/qs/tone.wav" --events "$t/qs/sparse.json" 2>&1); rc2=$?
+      if [ "$rc:$rb:$rc2" = 0:0:0 ] && case "$a" in *"SFX density — WARNING, not a failure: the hero sounds crowd each other (2 finding(s)"*"1 pair(s) under 0.5 s apart: 1.00/1.30 s"*"5 in 3 s from 1.00 s (to 3.20 s), over 4"*"(2 crowded SFX above)"*) true ;; *) false ;; esac \
+        && case "$b|$c" in *"SFX density: the hero sounds stand 0.2 s apart or more, 6 at most in 3 s (5 hit(s))"*"|"*"SFX density: the hero sounds stand 0.5 s apart or more, 4 at most in 3 s (2 hit(s))"*) true ;; *) false ;; esac
+      then ok "qa: hero sounds crowding each other (under --sfx-gap apart, over --sfx-per in --sfx-window) are a warning with their times, not a failure; looser numbers or a sparse list say nothing"
+      else bad "qa SFX density ($rc/$rb/$rc2): $(printf '%s' "$a" | grep -A2 density) | $(printf '%s' "$b$c" | grep density)"; fi
       # what qa and beats are given by mistake (a missing beat map, as --beats too, a missing mix, a list where the beat
       # map goes, a file that is not audio, a missing track, no track): one line that names it and exit 2, no traceback; the
       # event list where the beat map goes, beside --beats, gets the command with - in its place

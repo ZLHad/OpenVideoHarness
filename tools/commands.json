@@ -2464,7 +2464,7 @@
     },
     {
       "name": "qa",
-      "summary": "QA of the final mix: silence, dropouts, pumping, clicks and the cue check; qa mix: a profile mix's level report.",
+      "summary": "QA of the final mix: silence, dropouts, pumping, clicks and the cue check, sound effects repeated or crowded; qa mix: a profile mix's level report.",
       "when": "after mix, before mux",
       "stages": ["8", "7"],
       "reads": [
@@ -2481,7 +2481,9 @@
           "synopsis": "qa <mix> [beats.json] [events.json] [--stems DIR]",
           "text": [
             "final-mix QA: silence, dropouts, pumping, clicks + cue check (+ qa mix) (exit 1 on fail);",
-            "a dropout, dip or click burst the score asks for: confirm it in the project's confirmed.json (the confirm? line)"
+            "a dropout, dip or click burst the score asks for: confirm it in the project's confirmed.json (the confirm? line);",
+            "with events, two warnings: the same sound back to back, and loud sounds crowding each other (the hero class: under",
+            "--sfx-gap 0.5 s apart, over --sfx-per 4 in --sfx-window 3 s; --sfx-class hero,detail or all counts more), with their times"
           ]
         },
         {
