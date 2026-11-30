@@ -349,7 +349,6 @@ v0.10.0 体验版 import 它自己那份 `tools/`，这里改 Python 模块碰�
 | 模块 | 客户端用到的名字 | 谁在用 |
 |---|---|---|
 | `activity` | `read` `runs` `note` `event` `exiting` `agent_of` `agent_alive` `AGENT_PROGRAMS` `RUNTIMES`；私有的 `_alive` `_ps` | 反馈、agent 锁、启动 |
-| `assets.ledger` | `sha256_file` | 复审记录 |
 | `checkrec` | `probe` | 复审记录 |
 | `gatecheck` | `read` `record` `sections` | 反馈 |
 | `jsonerr` | `fail` `force` `guard` `mark` | 命令行入口 |
@@ -358,12 +357,10 @@ v0.10.0 体验版 import 它自己那份 `tools/`，这里改 Python 模块碰�
 | `projects` | `listing` `roots_of` `row` | 首页、设置页、启动 |
 | `resolved` | `document` | 时间线 |
 | `review` | `T` `current_page` `gate_pages` `gate_title` `image_ratio` `merge_includes` `page_for` `review_lang` `stage_for` | 关卡视图、项目页的画面 |
-| `schemalite` | `load` `problems` | 测试 |
 | `settings` | `load` `path` `MODES` `Newer` `STUDIO` `studio` `set_studio` `mirror` `set_mirror` `kept_own` `env_changes`；测试另用 `save` | 设置页 |
 | `shot_source` | `rows` | 读项目 |
-| `standing` | `WORDS` `ago` `of` `plan_line` | 测试 |
+| `standing` | `WORDS` `ago` `of` `plan_line` | "在做"那一句、测试 |
 | `status` | `collect` | 每一支片子到哪了 |
-| `vhdraw` | `project_dir` | 命令行入口 |
 
 App 的页面测试另外 import 这里的 `tools/textcheck/browser.mjs`（Node，`launchTab`：无头 Chrome 开一页），同样当成名单上的一项。
 

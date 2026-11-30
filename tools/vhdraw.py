@@ -9,9 +9,9 @@ from pathlib import Path
 import projects
 
 ROOT = Path(__file__).resolve().parents[1]
-# a project named on the command line and a path as the user reads it: tools/projects.py has them; the names stay
-# here for the callers that take them from vhdraw
-Usage, project_dir, projects_base, shown = projects.Usage, projects.project_dir, projects.projects_base, projects.shown
+# a mistake in what a command was given, and a path as the user reads it: tools/projects.py has them; the names stay
+# here for the callers that take them from vhdraw (storyboard, rhythm, concept, style compare)
+Usage, shown = projects.Usage, projects.shown
 
 # (path, face index): macOS first, then the usual Linux packages (fonts-noto-cjk, wqy), then Latin-only fallbacks
 REGULAR = [("/System/Library/Fonts/Hiragino Sans GB.ttc", 0), ("/System/Library/Fonts/STHeiti Light.ttc", 1),
