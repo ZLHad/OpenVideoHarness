@@ -761,6 +761,18 @@ print(s.duration_tag({"DURATION-eng": "00:00:03.000000000"}), s.duration_tag({"E
     a=$(vh check "$t/still.mp4" 2>&1); rc=$?
     case "$rc:$a" in 0:*"motion: "*"1 hard cut(s)"*"static: 1 stretch(es) of 3 s or more"*"2.00–6.00 s (frozen)"*"cuts: 1 hard cut(s) from dark to bright"*"2.00 s"*) ok "check --motion: a still stretch and a cut from dark to bright are warnings, the exit status untouched" ;;
       *) bad "check on a still stretch and a bright cut (rc $rc): $a" ;; esac
+    # three still stretches, black, dark and grey, between moving ones: each is said by one detector. The black one is black,
+    # not also frozen; the dark one (a still star field: 3 % of the pixels white, which blackdetect at full size does not call
+    # black but the scan at 192x108 would) is frozen and still, and counts towards the still share like the grey one
+    ffmpeg -nostdin -v error -f lavfi -i "color=c=black:s=1920x1080:r=30:d=3.2" -f lavfi -i "testsrc2=s=1920x1080:r=30:d=1" \
+      -f lavfi -i "color=c=black:s=1920x1080:r=30:d=0.0334,geq=lum='if(lt(random(1),0.03),255,0)':cb=128:cr=128,loop=loop=95:size=1,setpts=N/30/TB" \
+      -f lavfi -i "testsrc2=s=1920x1080:r=30:d=1" -f lavfi -i "color=c=0x808080:s=1920x1080:r=30:d=3.2" \
+      -filter_complex "[0]format=yuv420p[a];[1]format=yuv420p[b];[2]format=yuv420p[c];[3]format=yuv420p[d];[4]format=yuv420p[e];[a][b][c][d][e]concat=n=5:v=1:a=0" \
+      -c:v libx264 -preset ultrafast -crf 18 "$t/dark.mp4"
+    da=$(vh check "$t/dark.mp4" 2>&1); vh check "$t/dark.mp4" --json >"$t/dark.json" 2>/dev/null; db=$(python3 "$ROOT/tools/ci/py/smoke_checks/dark_still.py" "$t/dark.json" </dev/null)
+    if case "$db" in "0.0 | 4.3,8.4 | 4.2,8.4 | 5"[0-9]) true ;; *) false ;; esac && ! printf '%s' "$da" | grep -q "a frozen picture 0.00"
+    then ok "check: a still black stretch is black only, a dark one that is not black is frozen and still, so the freeze lines and the still share agree"
+    else bad "check on black, dark and grey still stretches (black | freeze | static | still %: $db): $(printf '%s' "$da" | grep -E 'black|frozen|still|static')"; fi
     # the ways out (tools/remedies.json) after the lines, for the kinds found: a still stretch → breath recipes, a bright cut → rising seams
     case "$a" in *"ways out (tools/remedies.json"*"static (1): "*"bin/vh recipes list --role breath"*"cut (1): "*"bin/vh recipes list --family seam --jump rise"*) ok "check names a way out for what it found (a breath recipe for a still stretch, a rising seam for a bright cut), from tools/remedies.json" ;;
       *) bad "check's ways out: $(printf '%s' "$a" | tail -c 600)" ;; esac

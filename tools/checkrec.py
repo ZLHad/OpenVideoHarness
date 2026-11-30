@@ -132,6 +132,12 @@ def detect_findings(txt):
                 dur[kind] = float(ms["duration"])
     for kind, a in open_.items():   # started and never ended: it runs to the end of the file
         out.append((kind, a, None, dur.get(kind)))
+    # a still black picture is black, not also frozen: blackdetect owns it, by the rule isoframes --black leaves it out of the
+    # still runs with (black spans cover half of it or more). A freeze that runs to the end is judged on its first 3 s
+    # (freezedetect's d=3 in bin/vh check): a frozen picture is one picture, black all through or not at all
+    blacks = [(a, b) for kind, a, b, _ in out if kind == "black" and a is not None and b is not None]
+    covered = lambda a, b: b > a and sum(max(0.0, min(b, y) - max(a, x)) for x, y in blacks) >= (b - a) / 2   # noqa: E731
+    out = [x for x in out if not (x[0] == "freeze" and x[1] is not None and covered(x[1], x[2] if x[2] is not None else x[1] + 3.0))]
     what = {"black": "a black picture", "freeze": "a frozen picture", "silence": "silence"}
     res = []
     for kind, a, b, d in out:
