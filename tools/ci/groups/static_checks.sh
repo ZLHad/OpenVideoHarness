@@ -88,4 +88,7 @@ AWK
   # every read of a service's key goes through tools/keys.py (tools/ci/py/static_checks/keyreads.py; it ran with Studio's settings page
   # until Studio left this repository)
   if out=$(python3 "$ROOT/tools/ci/py/static_checks/keyreads.py" 2>&1); then ok "keys: $out"; else bad "keys: $out"; fi
+  # one way to find a module and one name for each (tools/ci/py/static_checks/module_paths.py): sys.path written only by
+  # a package's header or CI's tools/, a module of tools/assets, audio, model3d, scout or web imported with its package
+  if out=$(python3 "$ROOT/tools/ci/py/static_checks/module_paths.py" 2>&1 </dev/null); then ok "modules: $out"; else echo "$out"; bad "modules: found one way, named one way"; fi
 }
