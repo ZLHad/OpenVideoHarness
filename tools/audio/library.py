@@ -56,10 +56,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-sys.path.insert(0, str(ROOT / "tools" / "assets"))
-sys.path.insert(0, str(ROOT / "tools"))
-import assets as A, fetch, ledger, licenses   # noqa: E402,E401
-import hit   # noqa: E402  (tools/audio/hit.py: where an effect hits)
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from assets import assets as A, fetch, ledger, licenses   # noqa: E402,E401
+from audio import hit   # noqa: E402  (tools/audio/hit.py: where an effect hits)
 
 OPENVERSE = "https://api.openverse.org/v1/audio/"
 AUDIO = (".wav", ".flac", ".mp3", ".ogg", ".oga", ".aif", ".aiff", ".m4a", ".opus")

@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 import tempfile
 
-import time_refs
+from audio import time_refs
 
 
 class InvalidMix(ValueError):
@@ -80,7 +80,7 @@ def locked(out, shared=False):
 def dependencies(kv, directory):
     paths = {Path(os.path.abspath(kv[k])) for k in ("voice", "music", "sfx", "events", "timeline", "roles") if kv.get(k)}
     if kv.get("edit"):   # the edit list, the time sources it read, every sound it places (tools/audio/editsound.py)
-        import editsound
+        from audio import editsound
         try:
             doc, project = editsound.load(kv["edit"])
         except ValueError as e:

@@ -1,6 +1,6 @@
 import base64, json, sys
-sys.path.insert(0, "tools/model3d")
-import fixture, glb
+sys.path.insert(0, "tools")
+from model3d import fixture, glb
 t = sys.argv[1]
 g, blob = fixture.build()
 g["extensionsUsed"] = g["extensionsRequired"] = ["KHR_draco_mesh_compression"]

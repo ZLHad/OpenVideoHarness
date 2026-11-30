@@ -58,7 +58,6 @@ ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "recipes"
 FPS = 30
 SHEET_MAX_KB, SHEET_MAX_W, SHEET_W = 120, 2000, 1600   # a sample sheet: at most this big and this wide; rendered this wide
-sys.path.insert(0, str(ROOT / "tools"))
 import purity   # noqa: E402  tools/purity.py: hard rule 1's patterns (bin/vh hf add and components check read them too)
 
 # Controlled vocabularies. Append only: a published term is never renamed or reused (recipes/README.md, "词表").

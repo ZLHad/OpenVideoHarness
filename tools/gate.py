@@ -17,8 +17,6 @@ Exit 2: missing or invalid data, a refused stop, or incorrect usage.
 import argparse, contextlib, json, re, sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 import activity, jsonerr, review   # noqa: E402,E401
 import gatecheck   # noqa: E402
 from gatecheck import effort_of, local_md, stop_of   # noqa: E402

@@ -1,5 +1,6 @@
 import sys
-import hf, fetch
+import hf
+from assets import fetch
 p, F = hf.Path(sys.argv[1]), sys.argv[2]
 res, v = hf.install_online(p, "grain-test", "0.0.0-ci", False, None)
 plan = hf.resolve("grain-test", hf.registry_of("0.0.0-ci"), fetch.Replay(F))

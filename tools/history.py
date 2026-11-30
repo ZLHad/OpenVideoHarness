@@ -32,8 +32,6 @@ Exit: 0 · 1 no such snapshot, no snapshot of that file, an object that is not w
 import argparse, difflib, errno, fcntl, hashlib, json, os, re, shlex, stat, sys, time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 import activity, jsonerr   # noqa: E402,E401
 
 MAX_FILE = 1 << 20

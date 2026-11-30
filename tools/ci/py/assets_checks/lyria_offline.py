@@ -1,9 +1,8 @@
 import glob, json, subprocess, sys
-sys.path.insert(0, "tools/assets")
-import budget, ledger
+sys.path.insert(0, "tools")
+from assets import budget, ledger
 p, bad = sys.argv[1], []
-sys.path.insert(0, "tools/audio")
-import lyria
+from audio import lyria
 if lyria.body_of("lyria-3-clip-preview", "x")["response_format"] != {"type": "audio"} or lyria.body_of("lyria-3.5", "x")["response_format"] != {"type": "audio", "mime_type": "audio/wav"}:
     bad.append("the response format: WAV asked of lyria-3.5 only")
 R = {x["id"]: x for x in json.load(open(f"{p}/assets/ledger.json", encoding="utf-8"))["assets"]}

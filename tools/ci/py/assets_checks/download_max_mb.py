@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
-sys.path.insert(0, "tools/assets")
-import fetch
+sys.path.insert(0, "tools")
+from assets import fetch
 d = Path(sys.argv[1])
 class NoLength(fetch.Live):   # a server that says no Content-Length
     def open(self, url, headers=None, timeout=60):

@@ -25,12 +25,10 @@ A paid command (bin/vh image, genvideo, model3d …):
     ledger.add(project, file, id="hero", cost={"amount": total, "currency": "USD"}, …)   # adds only what the log lacks
 check() answers the same question without holding anything (an estimate shown before asking).
 """
-import contextlib, fcntl, itertools, json, os, re, sys, time
+import contextlib, fcntl, itertools, json, os, re, time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import ledger   # noqa: E402
+from assets import ledger   # noqa: E402
 
 SPEND = Path("assets") / "spend.jsonl"
 LOCK = Path("assets") / ".spend.lock"

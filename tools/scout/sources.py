@@ -16,13 +16,11 @@ does yt-dlp: the JSON it prints is recorded and replayed under the pseudo-URL "y
 that answers with a verification page or a risk-control code raises Blocked: scout stops there and never retries round
 it. Between two requests to one host there is a pause (Pace; --sleep).
 """
-import datetime, hashlib, json, os, re, shlex, subprocess, sys, time, urllib.parse
+import datetime, hashlib, json, os, re, shlex, subprocess, time, urllib.parse
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "assets"))
-import fetch   # noqa: E402
+from assets import fetch   # noqa: E402
 
 YTDLP_ENV = "OVH_YTDLP"   # a command line to run instead of the yt-dlp on PATH ("uvx yt-dlp")
 BROWSER = "read it in the built-in browser and add the rows by hand (bin/vh scout add)"

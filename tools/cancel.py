@@ -38,8 +38,6 @@ Exit: 0, also with nothing running · 1 a run outlived both signals or could not
 import argparse, json, os, re, signal, subprocess, sys, time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 import activity, jsonerr   # noqa: E402,E401
 
 LISTENING = ("desk", "gate")   # someone waiting, not work being done (bin/vh status)

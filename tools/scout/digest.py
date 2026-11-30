@@ -66,10 +66,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent))
-sys.path.insert(0, str(HERE.parent / "assets"))
-import ledger   # noqa: E402
+from assets import ledger   # noqa: E402
 
 FOLDER = Path("research") / "digest"
 DEFAULT_MODEL = "mlx-community/whisper-large-v3-turbo"
@@ -286,7 +283,7 @@ def sha(p):
 
 def ensure_ref(project, target, a):
     """The reference's record: by id, or by URL or file (recorded first, as ref add does)."""
-    import refs, sources
+    from scout import refs, sources
     d = refs.read(project)
     recs = [r for r in d["assets"] if isinstance(r, dict)]
     by_id = {r.get("id"): r for r in recs}

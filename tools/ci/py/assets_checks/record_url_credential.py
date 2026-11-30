@@ -1,6 +1,6 @@
 import os, sys, tempfile
-sys.path.insert(0, "tools/assets")
-import fetch
+sys.path.insert(0, "tools")
+from assets import fetch
 d = tempfile.mkdtemp()
 try:
     fetch.Record(d).open("https://example.org/f.wav?X-Amz-Signature=abc")

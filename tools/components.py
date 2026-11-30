@@ -29,7 +29,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.insert(0, str(HERE))
 import purity   # noqa: E402  tools/purity.py: hard rule 1's patterns
 COMP = Path(os.environ.get("OVH_COMPONENTS") or ROOT / "components")   # another folder: the tests
 PROG = "bin/vh components"
@@ -136,8 +135,7 @@ def find_project(arg):
     p = Path(arg).expanduser()
     if p.is_dir():
         return p.resolve()
-    sys.path.insert(0, str(HERE))
-    from vhdraw import project_dir, Usage as NameUsage
+    from projects import project_dir, Usage as NameUsage
     try:
         return project_dir(arg)
     except (NameUsage, SystemExit) as e:

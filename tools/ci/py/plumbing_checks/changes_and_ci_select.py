@@ -1,4 +1,4 @@
-import os, shutil, subprocess, sys
+import os, re, shutil, subprocess, sys
 t, ROOT = sys.argv[1], sys.argv[2]
 env = dict({k: v for k, v in os.environ.items() if k not in ("OVH_CI_SHARDS", "OVH_CI_PATHS")}, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="ci", GIT_AUTHOR_EMAIL="ci@example.invalid",
            GIT_COMMITTER_NAME="ci", GIT_COMMITTER_EMAIL="ci@example.invalid")
@@ -187,12 +187,36 @@ put(d, "tools/ci/groups/b_checks.sh", lines("""
 |b_checks() {
 |  vh use x
 |  python3 "$ROOT/tools/ci/py/a_checks/twice.py"
+|  python3 - <<'PY'
+|print(1)
+|PY
+|  python3 -c 'import sys
+|print(2)'
+|  python3 -c 'print(3)' && x=$((1 << 3))
+|  cat > page.html <<'HTML'
+|<p>python3 -c 'x</p>
+|HTML
+|  cat > "$t/x.py" <<'EOF'
+|print(4)
+|EOF
+|  python3 "$d/feed.py" arg <<EOF
+|data
+|EOF
+|  python3.11 -W ignore -c 'import sys
+|print(5)'
+|  cat <<'E' > "$t/y.py"
+|print(6)
+|E
+|  python3 -c \\
+|    'import sys
+|print(7)'
 |}
 """))
 put(d, "tools/ci/groups/c_checks.sh", lines("""
 |c_checks() {
 |  python3 tools/solo.py
 |  python3 "$ROOT/tools/ci/py/c_checks/solo_run.py"
+|  python3 tools/pkg_user.py
 |}
 """))
 put(d, "bin/vh", "".join(x[1:] + "\n" for x in """
@@ -211,7 +235,13 @@ put(d, "tools/commands.json", '{"commands": [{"name": "use"}, {"name": "other"}]
 put(d, "tools/ci-shards.txt", "a_checks 1\nb_checks 1\nc_checks 1\n")
 put(d, "tools/lib.py", "X = 1\n"); put(d, "tools/user.py", "import lib\nfrom pathlib import Path\nprint(Path('.') / 'docs', lib.X)\n")
 put(d, "tools/hubbed.py", "Y = 2\n"); put(d, "tools/hub.py", "import hubbed\n"); put(d, "tools/solo.py", "print(1)\n"); put(d, "docs/a.md", "a\n")
-put(d, "tools/ci-paths.txt", "always a_checks\ntools/lib.py\ndocs/**\ntools/hubbed.py c_checks\ntools/solo.py c_checks\n")
+# a package (tools/pkg/, an __init__.py): its modules imported with its name, three ways, by a tool only c_checks runs;
+# tools/pkg/pkg.py, named like the package, is imported by none of them
+put(d, "tools/pkg/__init__.py", ""); put(d, "tools/pkg/one.py", "A = 1\n"); put(d, "tools/pkg/two.py", "B = 2\n")
+put(d, "tools/pkg/three.py", "X = 3\n"); put(d, "tools/pkg/pkg.py", "P = 4\n")
+put(d, "tools/pkg_user.py", "from pkg import one\nimport pkg.two\nfrom pkg.three import X\nprint(one.A, pkg.two.B, X)\n")
+put(d, "tools/ci-paths.txt", "always a_checks\ntools/lib.py\ndocs/**\ntools/hubbed.py c_checks\ntools/solo.py c_checks\n"
+       "tools/pkg/one.py\ntools/pkg/two.py\ntools/pkg/three.py\ntools/pkg/pkg.py\n")
 # c_checks' Python runs bin/vh use (so tools/user.py reaches c_checks too); one run by two groups, one by none, one in a
 # folder that is no group
 put(d, "tools/ci/py/c_checks/solo_run.py", 'import subprocess\nsubprocess.run(["bash", "bin/vh", "use", "y"])\n')
@@ -223,9 +253,18 @@ p = [] if rc == 1 else [f"--check: exit {rc}"]
 p += [f"--check said nothing of: {w}" for w in ("tools/lib.py also reaches b_checks, c_checks (b_checks: tools/lib.py ← tools/user.py ← bin/vh use; c_checks: tools/lib.py ← tools/user.py ← bin/vh use)",
       "docs/** also reaches b_checks, c_checks", "tools/hubbed.py reaches every group (tools/hubbed.py ← tools/hub.py ← bin/vh, outside any one command)",
       "tools/ci/py/b_checks/orphan.py: tools/ci/groups/b_checks.sh does not run it", "tools/ci/py/nogroup/x.py: tools/ci/py/nogroup/ is no group of tools/ci-shards.txt",
-      "tools/ci/groups/b_checks.sh:3 names tools/ci/py/a_checks/twice.py too", "tools/ci/py/loose.py: in no group's folder") if w not in out]
+      "tools/ci/groups/b_checks.sh:3 names tools/ci/py/a_checks/twice.py too", "tools/ci/py/loose.py: in no group's folder",
+      "tools/ci/groups/b_checks.sh:4: Python in a heredoc (<<PY)", "tools/ci/groups/b_checks.sh:7: a python3 -c over several lines",
+      "tools/ci/groups/b_checks.sh:13: Python in a heredoc (<<EOF)", "tools/ci/groups/b_checks.sh:19: a python3 -c over several lines",
+      "tools/ci/groups/b_checks.sh:21: Python in a heredoc (<<E)", "tools/ci/groups/b_checks.sh:25: a python3 -c over several lines",
+      "tools/pkg/one.py also reaches c_checks",
+      "tools/pkg/two.py also reaches c_checks", "tools/pkg/three.py also reaches c_checks") if w not in out]
+if "tools/pkg/pkg.py" in out: p.append(f"--check took tools/pkg/pkg.py as imported (from pkg import one imports pkg/__init__.py and pkg/one.py): {out}")
 if "tools/solo.py" in out or "solo_run.py" in out: p.append(f"--check flagged tools/solo.py or c_checks' own Python, which only c_checks runs: {out}")
-if rc2 or [x.split() for x in out2.splitlines()] != [["tools/lib.py", "b_checks", "c_checks", "#", "was:"], ["docs/**", "b_checks", "c_checks", "#", "was:"], ["tools/hubbed.py", "ALL"], ["tools/solo.py", "c_checks"]]:
+if re.search(r"b_checks\.sh:(9|10|11|16):", out): p.append(f"--check flagged a one-line python3 -c, a shift, a heredoc of HTML or the data a heredoc feeds a Python file: {out}")
+if rc2 or [x.split() for x in out2.splitlines()] != [["tools/lib.py", "b_checks", "c_checks", "#", "was:"], ["docs/**", "b_checks", "c_checks", "#", "was:"], ["tools/hubbed.py", "ALL"], ["tools/solo.py", "c_checks"],
+                                                    ["tools/pkg/one.py", "c_checks", "#", "was:"], ["tools/pkg/two.py", "c_checks", "#", "was:"],
+                                                    ["tools/pkg/three.py", "c_checks", "#", "was:"], ["tools/pkg/pkg.py"]]:
     p.append(f"--suggest: exit {rc2}: {out2!r}")
-report(p, "ci_select.py --check: a narrow line misses the group whose bin/vh command runs a tool that imports its module, or names its folder; a module the top of bin/vh reaches reaches every group; a group's Python counts with the bin/vh commands it runs; --suggest says what each line must name; a file of tools/ci/py/ in a folder that is no group or in none, one its group's file does not run and one another group's file names too fail")
+report(p, "ci_select.py --check: a narrow line misses the group whose bin/vh command runs a tool that imports its module, or names its folder; a module the top of bin/vh reaches reaches every group; a group's Python counts with the bin/vh commands it runs; --suggest says what each line must name; a file of tools/ci/py/ in a folder that is no group or in none, one its group's file does not run and one another group's file names too fail; a package's module is reached through each way of importing it with the package's name (from pkg import one, import pkg.two, from pkg.three import X), and a module named like its package only when it is imported itself; so do Python fed to a heredoc (python3 -, a .py file written) and a python3 -c over several lines in a group's file (python3.11 -W ignore -c, a program on the line after -c, a .py written after the heredoc's mark too), not a one-line -c, a shift, a heredoc of HTML or the data a heredoc feeds a Python file")
 print("end")

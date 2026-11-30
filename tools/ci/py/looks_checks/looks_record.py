@@ -1,6 +1,6 @@
 import json, sys
-sys.path.insert(0, "tools/assets")
-import ledger
+sys.path.insert(0, "tools")
+from assets import ledger
 r = json.loads(sys.argv[1])["record"]
 lk = r["look"]
 ok = not ledger.validate(r) and r["id"] == "lk-one-film" and r["license"]["class"] == "own" and r["source"]["origin"] == "self"

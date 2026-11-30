@@ -210,9 +210,8 @@ def ai_check(path, text):
     said = ai_said(text)
     if not said:
         return None
-    sys.path.insert(0, str(Path(__file__).resolve().parent / "assets"))
     try:
-        import assets as A, ledger, uses
+        from assets import assets as A, ledger, uses
         project = ledger.project_of(Path(path).resolve().parent)
         if project is None or not (project / ledger.LEDGER).is_file():
             return None

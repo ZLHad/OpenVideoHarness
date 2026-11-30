@@ -32,7 +32,6 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vhdraw as V
 
 # (key, platform, where zh, where en, w, h, aspect rule, overlay)

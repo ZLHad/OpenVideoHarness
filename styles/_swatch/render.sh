@@ -393,8 +393,8 @@ done
 if [ -n "$AUDIO" ]; then
   k=0
   while :; do
-    etp=$(uv run -q --no-project --with numpy --with scipy python -c "import sys; sys.path.insert(0, sys.argv[1]); import mix; print(f'{mix.true_peak(mix.load(sys.argv[2])):.2f}')" \
-          "$ROOT/tools/audio" "$TMP")
+    etp=$(uv run -q --no-project --with numpy --with scipy python -c "import sys; sys.path.insert(0, sys.argv[1]); from audio import mix; print(f'{mix.true_peak(mix.load(sys.argv[2])):.2f}')" \
+          "$ROOT/tools" "$TMP")
     python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) <= -1.5 else 1)" "$etp" && break
     [ $k -lt 3 ] || die "the AAC encode still peaks at $etp dBTP after 3 new mixes (mix tp=$TP): over −1.5 dBTP"
     k=$((k + 1)); TP=$(python3 -c "import json, sys; m = json.load(open(sys.argv[3])).get('tp', float(sys.argv[1]))

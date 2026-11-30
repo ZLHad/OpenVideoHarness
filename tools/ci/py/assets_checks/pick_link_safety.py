@@ -1,8 +1,8 @@
 import sys
 from pathlib import Path
-sys.path.insert(0, "tools/audio")
-sys.path.insert(0, "tools/assets")
-import fetch, library
+sys.path.insert(0, "tools")
+from assets import fetch
+from audio import library
 t, bad = Path(sys.argv[1]), []
 class Big(fetch.Live):
     def open(self, url, headers=None, timeout=60):

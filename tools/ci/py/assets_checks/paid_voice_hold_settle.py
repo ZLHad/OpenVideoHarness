@@ -5,8 +5,8 @@ repo, t = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 os.environ.update(OVH_KEYSTORE="none", OVH_LOCAL_MD=str(t / "no-LOCAL.md"), MINIMAX_API_KEY="ci-pay-as-you-go", ELEVENLABS_API_KEY="ci-el", DASHSCOPE_API_KEY="ci-ds")
 for k in ("MINIMAX_TOKEN_PLAN_KEY", "MINIMAX_BASE_URL", "DASHSCOPE_BASE_URL", "MINIMAX_TTS_MODEL", "ELEVENLABS_MODEL", "DASHSCOPE_TTS_MODEL"):
     os.environ.pop(k, None)
-sys.path.insert(0, str(repo / "tools/audio"))
-import tts, speechcost   # noqa: E402
+sys.path.insert(0, str(repo / "tools"))
+from audio import tts, speechcost   # noqa: E402
 bad = []
 def want(c, what):
     if not c: bad.append(what)

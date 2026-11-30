@@ -217,9 +217,11 @@ keeps every sample on the slow path).
 import json, os, re, sys, wave
 import numpy as np
 from scipy.signal import butter, lfilter, fftconvolve
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import instruments as ins
-import motifs as mt
+from pathlib import Path
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from audio import instruments as ins
+from audio import motifs as mt
 
 SR = 48000
 NOTE = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4, "F": 5, "F#": 6, "Gb": 6, "G": 7, "G#": 8,
@@ -1660,7 +1662,7 @@ def main():
     if os.path.dirname(out): os.makedirs(os.path.dirname(out), exist_ok=True)   # a fresh project has no audio/ yet
     stems = notes = info = None
     if roll:
-        import roll as R   # pillow, only for the pictures
+        from audio import roll as R   # pillow, only for the pictures
         stems, notes, info = R.Envelopes(), {}, {}
     mix, beatmap = render(score, stems=stems, info=info, length=length, note_log=notes)
     with wave.open(out, "wb") as w:

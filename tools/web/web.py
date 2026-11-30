@@ -49,9 +49,8 @@ import argparse, datetime, hashlib, html, json, os, platform, re, shutil, subpro
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
-sys.path.insert(0, str(HERE.parent / "assets"))
-sys.path.insert(0, str(HERE.parent / "scout"))
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 
 PROG = "bin/vh web"
 FOLDER = Path("research") / "web"
@@ -74,7 +73,7 @@ def say(*a):
 
 
 def project(arg):
-    import scout
+    from scout import scout
     try:
         return scout.project(arg)
     except scout.Usage as e:
@@ -449,7 +448,7 @@ def plat():
 
 
 def cmd_install(a):
-    import fetch
+    from assets import fetch
     pins = json.loads((Path(a.pins) if a.pins else HERE / "pins.json").read_text(encoding="utf-8"))
     key = plat()
     asset = pins["assets"].get(key)

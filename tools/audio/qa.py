@@ -142,7 +142,8 @@ import hashlib, json, os, re, subprocess, sys
 from pathlib import Path
 import numpy as np
 from scipy.ndimage import median_filter, maximum_filter1d
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 import confirm   # noqa: E402  (tools/confirm.py: the project's confirmed.json)
 
 REPEAT_CORR, REPEAT_MIN = 0.98, 3   # this alike (waveform correlation over 150 Hz), this many times in a row: a repetition
@@ -311,7 +312,7 @@ def voice_alone(path, stems=None, timeline=None):
     checked against what bin/vh tts joined it from (as_made): `changed` lists where it differs. Effects: where one sounds
     (`sfx`, from the stems' SFX stems, else the record's sfx= bus), the voice's pauses are not taken as its own; SFX events
     without the stems are not known by place, and the mix is judged as any mix."""
-    import mixstate
+    from audio import mixstate
     mix = os.path.abspath(path)
     try:
         rec = json.load(open(path + ".mux.json", encoding="utf-8"))
@@ -754,7 +755,7 @@ def locate(yb, needle, start, search, sr):
 
 def cues(path, bm, ev, fps, lib=None, root=None):
     import librosa  # provided by `uv run --with librosa`
-    import sfx      # which built-ins swell to their landmark instead of starting on it
+    from audio import sfx      # which built-ins swell to their landmark instead of starting on it
     X, sr = load(path, 48000); y = X.mean(1); tol = 1 / fps; enc = lossy(path)
     if enc: tol += AAC_MARGIN
     cs = [(t, "music:" + w, None) for t, w in transient_hits(bm)]
@@ -832,7 +833,7 @@ def cues(path, bm, ev, fps, lib=None, root=None):
 
 def template(e, lib, root, cache, sr):
     """an event's sound as placed (mono) → (first sample in the mix, samples, spectral flatness), or None if unknown"""
-    import mix
+    from audio import mix
     try: i, y = mix.place(e, lib, root, cache)
     except SystemExit: return None
     m = y.mean(1); return i, m[:int(0.3 * sr)], flatness(m, sr)
@@ -855,7 +856,8 @@ def repeats(ev, lib=None, root=None):
     file's name without a trailing _a / _2 take mark, so paper_step_a, _b and _c are one family): byte-identical, or alike
     over REPEAT_CORR. A rotation of takes (A B C A B C) is the remedy, not a repeat. Signals are meant to repeat and are left
     out; events that cannot be rendered are listed."""
-    import hashlib, sfx
+    import hashlib
+    from audio import sfx
     fam = lambda n: n if n in sfx.LIB else os.path.splitext(os.path.basename(n))[0].rsplit("_", 1)[0]
     items, cache, lost = {}, {}, []
     for e in sorted(sfx.numbered(ev), key=lambda e: float(e["t"])):
@@ -900,7 +902,7 @@ def density(ev, gap=DENSE_GAP, per=DENSE_PER, window=DENSE_WINDOW, classes=("her
     mix's sfx_class: "role", else the name; classes None: every event), sounds within DENSE_LAYER s of each other one hit
     (a layered hit). Found: a pair of hits under gap s apart; a window of window s holding more than per hits (each run of
     overlapping windows said once, at its fullest)."""
-    import mix
+    from audio import mix
     ts = sorted(float(e["t"]) for e in ev if isinstance(e.get("t"), (int, float)) and (classes is None or mix.sfx_class(e)[0] in classes))
     hits = []
     for t in ts:
@@ -929,14 +931,14 @@ def density(ev, gap=DENSE_GAP, per=DENSE_PER, window=DENSE_WINDOW, classes=("her
 # ═════════════════════════════ qa mix: the level hierarchy (the mix report) ═════════════════════════════
 def targets(name):
     """the checks of a profile, from bin/vh mix's table"""
-    import mix
+    from audio import mix
     P = mix.profile(name); vmr = P["music"]["vmr"] or (None, 8.0, 16.0); ck = P["check"]
     return {"vmr": (vmr[1], vmr[2]), "vmr_floor": ck["vmr_fail"], "snr": ck["snr"], "risk": ck["risk"], "gap_rise": ck["gap_rise"],
             "hero_under_voice": P["sfx"]["hero_under_voice"], "buried": ck["buried"], "sfx": P["sfx"]["classes"]}
 
 def width(x):
     """side/mid energy (dB) and L/R correlation: overall, < 250 Hz, 250 Hz–4 kHz, > 4 kHz"""
-    import mix
+    from audio import mix
     from scipy.signal import butter, sosfilt
     SR = mix.SR; x = mix.as_stereo(x)
     def one(y):
@@ -954,7 +956,7 @@ def decay_rt(x):
     """blind reverb estimate: free decays (≥ 12 dB, starting ≥ 25 dB over the floor) of the 0.5–4 kHz envelope; RT60
     from each slope between −5 and −20 dB; the fastest decile is the room's floor (a source can stop fast, a room
     cannot). A bus with a sustained bed has no free decays: None. → (rt60 s or None, number of decays)"""
-    import mix
+    from audio import mix
     from scipy.signal import butter, sosfilt
     SR = mix.SR; m = mix.as_stereo(x).mean(1)
     if np.abs(m).max() < 1e-6: return None, 0
@@ -973,7 +975,7 @@ def decay_rt(x):
     return (float(np.percentile(rts, 10)), len(rts)) if rts else (None, 0)
 
 def centroid(x):
-    import mix
+    from audio import mix
     m = mix.as_stereo(x).mean(1)
     if np.abs(m).max() < 1e-6: return None
     nfft, hop = 4096, 2400; pad = np.concatenate([np.zeros(nfft // 2), m, np.zeros(nfft)]); n = 1 + (len(m) - 1) // hop
@@ -984,14 +986,14 @@ def centroid(x):
 
 def events_file(path):
     """an events.json: a plain list, or the header form with its references resolved to seconds (tools/audio/time_refs.py)"""
-    import time_refs
+    from audio import time_refs
     try: return time_refs.load_events(path)[0]
     except time_refs.RefError as e: sys.exit(f"qa: {e}")
 
 def events_from_lib(events, bus, lib, root, n):
     """render each event alone, fit one gain to the SFX bus (median of 50 ms RMS ratios: fades and the final gain are in
     the bus) → [(event, levels)] with levels in the bus's scale"""
-    import mix, sfx
+    from audio import mix, sfx
     cache = {}; placed = [(e, *mix.place(e, lib, root, cache)) for e in sfx.numbered(events)]
     tot = np.zeros((n, 2))
     for e, i, y in placed:
@@ -1009,7 +1011,7 @@ def analyse(voice=None, music=None, sfx=None, mixed=None, events=(), timeline=No
             t1=None, event_levels_list=None, meta=None, beats=None, lib=None, root=None):
     """the mix report (ported from the mix lab's mix_report.py) → a dict with fails / warns; lib and root find the events'
     sounds (a recording's hit point: where its window starts)"""
-    import mix
+    from audio import mix
     SR, lufs, frames, integrated, kpow = mix.SR, mix.lufs, mix.frames, mix.integrated, mix.kpow
     P = targets(profile); buses = {k: v for k, v in (("voice", voice), ("music", music), ("sfx", sfx)) if v is not None and np.abs(v).max() > 1e-6}
     if not buses: sys.exit("qa mix: every stem is silent")
@@ -1094,7 +1096,7 @@ def analyse(voice=None, music=None, sfx=None, mixed=None, events=(), timeline=No
     R["events"] = []; LM, LV = lufs(mM), lufs(mV)
     if event_levels_list is None:
         event_levels_list = []
-        import sfx as sfxmod
+        from audio import sfx as sfxmod
         evs = sorted(sfxmod.numbered(events), key=lambda e: e["t"]); lmc = {}
         for q, e in enumerate(evs):
             nxt = evs[q + 1]["t"] if q + 1 < len(evs) else e["t"] + 0.5
@@ -1291,7 +1293,7 @@ def jsonable(R):
 
 def report(a, stems=None):
     """qa mix: read the stems (and meta.json) or explicit buses → (report text, R)"""
-    import mix
+    from audio import mix
     opt = lambda k, d=None: a[a.index(k) + 1] if k in a else d
     st = stems or opt("--stems"); meta = {}
     if st:
@@ -1335,7 +1337,7 @@ def dense_args(a):
         except ValueError: no(f"{k} {v}: not a {'whole number' if kind is int else 'number'}")
         if not 0 < x < float("inf"): no(f"{k} {v}: must be above 0")
         return x
-    import mix
+    from audio import mix
     cls = a[a.index("--sfx-class") + 1] if "--sfx-class" in a and a.index("--sfx-class") + 1 < len(a) else "hero"
     classes = None if cls == "all" else tuple(x.strip() for x in cls.split(",") if x.strip())
     if classes is not None and (not classes or set(classes) - set(mix.CLASSES)):
@@ -1379,7 +1381,7 @@ def main():
         activity.note(f"qa mix {st}: " + (f"✗ {len(R['fails'])} hard miss(es)" if R["fails"] else "no hard miss"), [opt("--out")] if "--out" in a else [])
         sys.exit(1 if R["fails"] else 0)
     if not pos: print(__doc__, file=sys.stderr); sys.exit(2)   # no mix named: a usage error
-    import sfx   # numbered: an event re-rendered alone (the cue check's own-sound match) gets the variant it got in the list
+    from audio import sfx   # numbered: an event re-rendered alone (the cue check's own-sound match) gets the variant it got in the list
     mix_path = pos[0]; bm = beat_map(pos[1]) if len(pos) > 1 and pos[1] != "-" else {}
     ev = sfx.numbered(events_file(pos[2])) if len(pos) > 2 else []
     stems = opt("--stems"); meta = read_json(os.path.join(stems, "meta.json"), "the stems' meta.json") if stems and os.path.exists(os.path.join(stems or "", "meta.json")) else {}

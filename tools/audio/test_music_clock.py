@@ -11,7 +11,9 @@ import sys
 import tempfile
 import unittest
 
-from music_clock import MusicClock
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from audio.music_clock import MusicClock
 
 ROOT = Path(__file__).resolve().parents[2]
 JS = ROOT / 'engines/canvas-film/template/src/05-music-clock.js'

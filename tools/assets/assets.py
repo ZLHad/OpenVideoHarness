@@ -60,11 +60,10 @@ record already, an unreadable ledger.
 import argparse, json, os, re, sys, time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent))
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 import jsonerr   # noqa: E402
-import budget, fetch, ledger, licenses, uses   # noqa: E402,E401
+from assets import budget, fetch, ledger, licenses, uses   # noqa: E402,E401
 
 SUB = ("list", "add", "check", "credits", "remove")
 PROG = "bin/vh assets"
@@ -98,7 +97,7 @@ def find(arg, need_project=True):
         if not need_project and p.is_file() and p.suffix in (".json", ".jsonl"):
             return p.resolve()
         raise NoProject(f"{arg} is not in a project (no BRIEF.md at or above it)")
-    from vhdraw import project_dir, Usage as NameUsage
+    from projects import project_dir, Usage as NameUsage
     try:
         proj = project_dir(arg)
     except (NameUsage, SystemExit) as e:

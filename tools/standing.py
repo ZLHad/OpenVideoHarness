@@ -25,10 +25,9 @@ run recorded. It starts, asks and writes nothing else.
 
 plan_line(): the film in one line from its BRIEF and its stops ("30 秒竖屏，有旁白，中间停两次给你看：立意和初版"), or None.
 """
-import json, os, re, sys, time
+import json, os, re, time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
 RECENT = 1800       # s: a sign of life this recent makes the offer to carry on ask once more
 NOT_SOURCE = {"out", "media", "renders", "node_modules", ".ovh", ".git", "__pycache__", "cache", ".cache"}
 NOT_AGENTS = {"REVIEW.md"}
@@ -789,8 +788,6 @@ def _seconds(out):
     m = re.search(r"(?<![\d.])(\d+)\s*[–-]\s*(\d+)\s*s\b", o)
     if m:
         return int(m.group(1)), int(m.group(2))
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
     try:
         import gatecheck as G
         s = G.film_seconds(o)

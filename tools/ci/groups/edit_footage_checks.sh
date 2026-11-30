@@ -65,11 +65,7 @@ edit_footage_checks() {
   b=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["entries"][0]["bg"])' "$t/raw/out/edit.resolved.json" 2>&1)
   sed 's/plain.mp4/wide.mp4/' "$t/raw/edit.json" > "$t/raw/e2" && mv "$t/raw/e2" "$t/raw/edit.json"; c=$(vh edit build "$t/raw" 2>&1); rc2=$?
   sed 's/wide.mp4/drop.mp4/' "$t/raw/edit.json" > "$t/raw/e2" && mv "$t/raw/e2" "$t/raw/edit.json"; d=$(vh edit build "$t/raw" 2>&1); rc3=$?
-  python3 -c 'import json, sys; f = sys.argv[1]; d = json.load(open(f)); E = d["tracks"][0]["entries"]; E[1]["in"] = {"sync": -1.0}
-d["sources"]["wind"] = {"sound": "assets/footage/cam/audio.wav", "role": "ambience"}
-d["tracks"].append({"id": "A1", "entries": [{"id": "K01", "src": "wind", "start": 1.0, "dur": 0.3}, {"id": "K02", "src": "wind", "start": 0.0, "dur": 0.5},
-                                           {"id": "K03", "src": "wind", "start": 1.5, "end": 1.7, "dur": 0.2}, {"id": "K04", "src": "wind", "start": 0.6, "dur": "1"}]})
-json.dump(d, open(f, "w"))' "$p/edit.json"
+  python3 "$ROOT/tools/ci/py/edit_footage_checks/sound_entries_edit.py" "$p/edit.json" </dev/null
   e=$(vh edit build "$p" 2>&1); rc4=$?
   if [ "$rc:$rc2:$rc3:$rc4" = 1:2:2:2 ] && [ "$b" = "#00aa00" ] && printf '%s' "$a" | grep -q 'plain.mp4 has no colour tags' && printf '%s' "$c" | grep -q 'wide.mp4 cannot be drawn as it is (pixels not square (4:3))' \
      && printf '%s' "$c" | grep -q 'setsar=1' && printf '%s' "$d" | grep -q 'frames off a constant 30 fps grid' && printf '%s' "$e" | grep -q 'falls before the start of' \
@@ -79,8 +75,7 @@ json.dump(d, open(f, "w"))' "$p/edit.json"
   python3 -c 'import json, sys; f = sys.argv[1]; d = json.load(open(f)); E = d["tracks"][0]["entries"]; E[1]["in"] = 0.5; d["tracks"] = d["tracks"][:1]; json.dump(d, open(f, "w"))' "$p/edit.json"
   printf '{"lang": "en", "segments": [{"id": "1", "start": 0.6, "end": 1.3, "text": "one small step", "words": [{"w": "one", "start": 0.6, "end": 0.8}, {"w": "small", "start": 0.85, "end": 1.05}, {"w": "step", "start": 1.1, "end": 1.3}]}]}\n' > "$p/assets/footage/cam/words.json"
   a=$(vh edit build "$p" 2>&1); rc=$?
-  if [ "$rc" = 0 ] && printf '%s' "$a" | grep -q 'S02_1 is spoken in en, with no zh for it' && python3 -c 'import json, sys; L = [s for s in json.load(open(sys.argv[1]))["segments"] if s["id"] == "S02_1"]
-sys.exit(0 if L and L[0]["text"] == "one small step" and L[0]["en"] == "one small step" and L[0]["zh"] == "one small step" else 1)' "$p/out/edit.timeline.zh.json"
+  if [ "$rc" = 0 ] && printf '%s' "$a" | grep -q 'S02_1 is spoken in en, with no zh for it' && python3 "$ROOT/tools/ci/py/edit_footage_checks/en_line_in_zh.py" "$p/out/edit.timeline.zh.json" </dev/null
   then ok "footage spoken in English in a Chinese film: its words spaced, its line under en, and shown as spoken in the zh captions (said, for want of a translation)"
   else bad "footage in another language (exit $rc): $(printf '%s' "$a" | tail -c 400)"; fi
   rm -rf "$t"

@@ -6,8 +6,12 @@ Chinese labels draw as boxes; the tools still run and say so once.
 """
 import json, os, re, subprocess, sys
 from pathlib import Path
+import projects
 
 ROOT = Path(__file__).resolve().parents[1]
+# a project named on the command line and a path as the user reads it: tools/projects.py has them; the names stay
+# here for the callers that take them from vhdraw
+Usage, project_dir, projects_base, shown = projects.Usage, projects.project_dir, projects.projects_base, projects.shown
 
 # (path, face index): macOS first, then the usual Linux packages (fonts-noto-cjk, wqy), then Latin-only fallbacks
 REGULAR = [("/System/Library/Fonts/Hiragino Sans GB.ttc", 0), ("/System/Library/Fonts/STHeiti Light.ttc", 1),
@@ -160,15 +164,6 @@ def save(img, path, dpi=None):
     img.save(path, "PNG", optimize=False, compress_level=6, **kw)
     return path
 
-def shown(path, base=None):
-    """A path as the user reads it: relative to base (e.g. the project), the current directory or the harness when it
-    is inside one of them, else absolute."""
-    p = Path(path).resolve()
-    for b in ([Path(base).resolve()] if base else []) + [Path.cwd(), ROOT]:
-        try: return str(p.relative_to(b))
-        except ValueError: pass
-    return str(p)
-
 # ---------- labels in the picture's language (zh when the content is Chinese) ----------
 LABELS = {
     "zh": {"shots": "镜头", "narration": "旁白", "captions": "字幕", "onscreen": "画面文字", "music": "配乐", "issues": "问题",
@@ -185,36 +180,6 @@ def lang_for(texts, forced=None):
     if forced in LABELS:
         return forced
     return "zh" if any(has_cjk(t) for t in texts) else "en"
-
-# ---------- projects ----------
-def projects_base():
-    """Where projects live: $OVH_PROJECTS, else <harness>/projects (bin/vh new --dir puts one elsewhere)."""
-    return Path(os.environ.get("OVH_PROJECTS") or ROOT / "projects").expanduser()
-
-class Usage(SystemExit):
-    """A mistake in what the command was given (a project, a file or a name that is not there, a value out of range):
-    exit 2 with the message, where SystemExit with a text exits 1 (kept for a failure). The tools' entry points print it."""
-    def __init__(self, msg):
-        super().__init__(2)
-        self.msg = str(msg)
-
-    def __str__(self):
-        return self.msg
-
-def project_dir(arg):
-    """A project given as a path, or as a name under $OVH_PROJECTS / <harness>/projects (the date prefix may be left out)."""
-    p = Path(arg).expanduser()
-    if p.is_dir():
-        return p.resolve()
-    base = projects_base()
-    if (base / arg).is_dir():
-        return (base / arg).resolve()
-    hits = sorted(d for d in base.glob(f"*-{arg}") if d.is_dir()) if base.is_dir() else []
-    if len(hits) == 1:
-        return hits[0].resolve()
-    if len(hits) > 1:
-        raise Usage(f"{arg}: several projects match: {', '.join(h.name for h in hits)}")
-    raise Usage(f"no such project: {arg} (a folder, or a name under {shown(base)})")
 
 # the pace rule of each video type: "a new payoff every N s" (upper bound), quoted from video-types/*.md
 PAYOFF = {

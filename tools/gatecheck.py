@@ -444,9 +444,7 @@ def costly(project, seconds=None):
     # its digits: a budget that cannot be read is not "nothing paid"
     line = PLACEHOLDER.sub("", brief_line(project, "Budget") or "").strip()
     try:
-        if str(ROOT / "tools" / "assets") not in sys.path:
-            sys.path.insert(0, str(ROOT / "tools" / "assets"))
-        import budget
+        from assets import budget
         b = budget.parse(line)
         paid = bool(b) and (b["unlimited"] or any(v > 0 for v in b["amounts"].values()) or bool(b["error"]))
         spent = any(v > 0 for v in budget.spent(project).values())

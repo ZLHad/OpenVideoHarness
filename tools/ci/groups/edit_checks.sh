@@ -82,9 +82,7 @@ edit_checks() {
   else bad "render of a one-entry edit list (exit $rc): $(printf '%s' "$a" | tail -c 600)"; fi
   # runs of 6, 1, 2 and 7 frames at --gop 5 (chunks of 1 and 2 frames in the middle, and a run of each): every packet one
   # frame long, and a constant-rate decode (bin/vh check's) gives each frame its own colour, 16 of them
-  mkdir -p "$t/short" && python3 -c 'import json, sys; L = [6, 1, 2, 7]; C = ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]
-json.dump({"v": 1, "fps": 30, "size": [160, 90], "sources": {f"c{i}": {"color": c} for i, c in enumerate(C)},
-           "tracks": [{"id": "V1", "entries": [{"id": f"S{i + 1:02d}", "src": f"c{i}", "dur": n / 30} for i, n in enumerate(L)]}]}, open(sys.argv[1], "w"))' "$t/short/edit.json"
+  mkdir -p "$t/short" && python3 "$ROOT/tools/ci/py/edit_checks/short_entries_edit.py" "$t/short/edit.json" </dev/null
   a=$(vh render "$t/short" --gop 5 --workers 1 2>&1); rc=$?
   if [ $rc = 0 ] && python3 "$ROOT/tools/ci/py/edit_checks/render_gop_runs.py" "$t/short/out/edit.mp4" </dev/null
   then ok "render: runs of 6, 1, 2 and 7 frames at --gop 5 join with every packet one frame long; a constant-rate decode gives the 16 frames, each its own colour"
@@ -109,9 +107,7 @@ json.dump({"v": 1, "fps": 30, "size": [160, 90], "sources": {f"c{i}": {"color": 
   else bad "edit list after a new take (cues $rc, patch S05 $rc2, patch S03 $rc3): $(cat "$p/why.txt" 2>/dev/null || echo "a step before the frame comparison failed") | $(printf '%s' "$a" | tail -c 300) | $(printf '%s' "$b" | tail -c 300) | $(printf '%s' "$c$d" | tail -c 500)"; fi
   # determinism by runs (on two: a page on its own clock, an image with a push); frames at a time and into an entry; the
   # shot tools find the entries with no shots.json (storyboard's tiles from the film)
-  cp -R "$p" "$t/d3" && rm -rf "$t/d3/out" && python3 -c 'import json, sys; f = sys.argv[1]; d = json.load(open(f)); E = d["tracks"][0]["entries"]
-d["tracks"][0]["entries"] = [{"id": "S01", "src": "title", "dur": 0.2}, {**{k: E[2][k] for k in ("src", "fit", "move")}, "id": "S02", "dur": 0.2}]
-d.pop("chapters", None); json.dump(d, open(f, "w"), ensure_ascii=False)' "$t/d3/edit.json"
+  cp -R "$p" "$t/d3" && rm -rf "$t/d3/out" && python3 "$ROOT/tools/ci/py/edit_checks/two_entries_edit.py" "$t/d3/edit.json" </dev/null
   a=$(vh determinism "$t/d3" --out "$t/det" 2>&1); rc=$?
   b=$(vh frames "$p" --entry S03 --at 0,0.2 --out "$t/fe" 2>&1); rc2=$?
   python3 -c 'import json, sys; f = sys.argv[1]; d = json.load(open(f)); d["video"] = "out/film.mp4"; json.dump(d, open(f, "w"), ensure_ascii=False)' "$p/edit.json"

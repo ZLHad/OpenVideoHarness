@@ -17,12 +17,11 @@ A collection is one of:
 A record's path is relative to its collection's base: the project folder for the project's ledger and the clips' (as
 their output.file always was), the library's folder for a library's.
 """
-import difflib, fcntl, hashlib, json, os, re, sys, tempfile, time
+import difflib, fcntl, hashlib, json, os, re, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import fetch, licenses   # noqa: E402,E401
+from assets import fetch, licenses   # noqa: E402,E401
 
 LEDGER = Path("assets") / "ledger.json"
 LOCK = Path("assets") / ".ledger.lock"
@@ -559,7 +558,7 @@ def add(project, file, *, id=None, kind=None, license=None, license_url=None, li
         write_ledger(project / LEDGER, d)
         pay = None
         if cost is not None:
-            import budget
+            from assets import budget
             try:
                 pay = budget.record_cost(project, rec["id"], cost, f"{rec['id']} ({rec['path']})", tool=by)
             except OSError as e:

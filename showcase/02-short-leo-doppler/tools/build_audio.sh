@@ -103,8 +103,8 @@ elif [ -n "$out" ]; then
   k=0
   while :; do
     "$VH" mux "$FILM/media/final.mp4" "$A/mix.wav" "$out" "${SUBS[@]}" >/dev/null
-    etp=$(uv run -q --no-project --with numpy --with scipy python -c "import sys; sys.path.insert(0, sys.argv[1]); import mix; print(f'{mix.true_peak(mix.load(sys.argv[2])):.2f}')" \
-          "$FILM/../../tools/audio" "$out")
+    etp=$(uv run -q --no-project --with numpy --with scipy python -c "import sys; sys.path.insert(0, sys.argv[1]); from audio import mix; print(f'{mix.true_peak(mix.load(sys.argv[2])):.2f}')" \
+          "$FILM/../../tools" "$out")
     python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) <= -1.5 else 1)" "$etp" && break
     [ $k -lt 3 ] || { echo "the AAC encode still peaks at $etp dBTP after 3 new mixes (tp=$TP)" >&2; exit 1; }
     k=$((k + 1)); TP=$(python3 -c "import json, sys; m = json.load(open(sys.argv[3]))['tp']

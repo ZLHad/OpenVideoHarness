@@ -1,6 +1,6 @@
 import json, sys
-sys.path.insert(0, "tools/assets")
-import budget, ledger
+sys.path.insert(0, "tools")
+from assets import budget, ledger
 p, bad = sys.argv[1], []
 R = {x["id"]: x for x in json.load(open(f"{p}/assets/ledger.json", encoding="utf-8"))["assets"]}
 r = R.get("sq") or {}

@@ -30,8 +30,9 @@ import contextlib, json, os, sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets"))
-import budget   # noqa: E402  (tools/assets/budget.py: the Budget line, the spend log, hold and settle)
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from assets import budget   # noqa: E402  (tools/assets/budget.py: the Budget line, the spend log, hold and settle)
 
 CHECKED = "2026-11-22"
 _MM = "https://platform.minimax.io/docs/guides/pricing"

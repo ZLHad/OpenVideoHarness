@@ -42,9 +42,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.insert(0, str(HERE / "assets"))
-sys.path.insert(0, str(HERE))
-import fetch, ledger, purity   # noqa: E402,E401
+from assets import fetch, ledger   # noqa: E402,E401
+import purity
 
 PROG = "bin/vh hf"
 REPO = "https://raw.githubusercontent.com/heygen-com/hyperframes"
@@ -233,7 +232,7 @@ def find_project(arg):
         if proj is None:
             raise Usage(f"{arg} is not in a project (no BRIEF.md at or above it)")
         return proj
-    from vhdraw import project_dir, Usage as NameUsage
+    from projects import project_dir, Usage as NameUsage
     try:
         proj = project_dir(arg)
     except (NameUsage, SystemExit) as e:

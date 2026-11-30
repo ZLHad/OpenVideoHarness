@@ -1,6 +1,6 @@
 import json, sys
-sys.path.insert(0, "tools/assets")
-import ledger
+sys.path.insert(0, "tools")
+from assets import ledger
 a, b, c, lib = json.loads(sys.argv[1]), json.loads(sys.argv[2]), json.loads(sys.argv[3]), sys.argv[4]
 bad = []
 got = [(x["ref"][:18], x["class"], x["license"]) for x in a["results"]]

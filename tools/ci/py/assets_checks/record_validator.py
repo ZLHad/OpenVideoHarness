@@ -1,7 +1,7 @@
 import json, sys
 from pathlib import Path
-sys.path.insert(0, "tools/assets")
-import ledger
+sys.path.insert(0, "tools")
+from assets import ledger
 F = Path("tools/assets/fixtures/records")
 load = lambda p: json.loads(p.read_text(encoding="utf-8"))   # noqa: E731
 bad = [f"{p.name}: {ledger.validate(load(p))}" for p in sorted((F / "valid").glob("*.json")) if ledger.validate(load(p))]

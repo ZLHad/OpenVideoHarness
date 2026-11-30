@@ -25,10 +25,16 @@ each group is defined in its own tools/ci/groups/<group>.sh and nowhere else, no
 there is a group's, and tools/ci/lib.sh and the group files hold only functions and comments (sourcing them only
 defines); bash finds every group's function in that one script, a line inside each one maps to that group alone, and
 the dispatch maps to every group. Each .py file of tools/ci/py/<group>/ is in the folder of a group of the table, and
-that group's file names it in code, no other file of tools/ci.sh's (so a change to it needs that group alone). And
+that group's file names it in code, no other file of tools/ci.sh's (so a change to it needs that group alone).
+tools/ci.sh and the group files hold no Python of their own beyond a one-line python3 -c: no heredoc that is a Python
+program (python3 - <<'PY', python3 <<'PY', one that writes a .py file, a delimiter PY…; data a heredoc feeds a Python
+file is fine) and no python3 -c over several lines; that Python goes in a file of tools/ci/py/<group>/
+(tools/ci/lib.sh is not read: its px_are stays). And
 each narrow line covers what its files reach (class Reach): from each
 file, what imports it or names it in code (a .py file's strings but its docstrings; a script's lines but its comments;
-tools/ci.sh's files are not among these), and on from those; then the bin/vh commands that name any of them (bash says
+tools/ci.sh's files are not among these; a module of tools/ is imported by its one name: tools/x.py as x, a package's
+tools/assets/ledger.py as assets.ledger, by from assets import ledger, import assets.ledger or from assets.ledger
+import …, and its __init__.py by any of them), and on from those; then the bin/vh commands that name any of them (bash says
 where bin/vh's functions start; a function goes to the case arms that call it, a line at the top outside an arm to
 every command) and the groups that run those commands (a group's own lines and its Python in tools/ci/py/<group>/),
 and the groups whose lines in tools/ci.sh's files name any of them (its dispatch left out: it only picks the groups).
@@ -391,30 +397,36 @@ SKIP = ("references/", "projects/")
 
 
 def code_text(path, text):
-    """(what a file's code says, the module names it imports): a .py file's strings but its docstrings, and the names
-    in its imports; a script's or a page's text without its comments."""
+    """(what a file's code says, the names in its imports, the modules it imports by their full names): a .py file's
+    strings but its docstrings, each part of each name its imports say, and each module they can mean (import a.b:
+    a and a.b; from a.b import c: a, a.b and a.b.c, which may be a module or a name in one); a script's or a page's
+    text without its comments."""
     if path.endswith(".py"):
         try:
             tree = ast.parse(text)
         except SyntaxError:
-            return text, set()
+            return text, set(), set()
         docs = {id(n.body[0].value) for n in ast.walk(tree)
                 if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body
                 and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant) and isinstance(n.body[0].value.value, str)}
         strings = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
-        names = set()
+        names, mods = set(), set()
+        prefixes = lambda m: {".".join(m.split(".")[:i]) for i in range(1, m.count(".") + 2)}
         for n in ast.walk(tree):
             if isinstance(n, ast.Import):
                 names |= {p for a in n.names for p in a.name.split(".")}
+                mods |= {x for a in n.names for x in prefixes(a.name)}
             elif isinstance(n, ast.ImportFrom):
                 names |= set((n.module or "").split(".")) | {a.name for a in n.names}
-        return "\n".join(strings), names - {""}
+                if n.module and not n.level:
+                    mods |= prefixes(n.module) | {f"{n.module}.{a.name}" for a in n.names}
+        return "\n".join(strings), names - {""}, mods
     if path.endswith(".html"):
-        return re.sub(r"<!--.*?-->", "", text, flags=re.S), set()
+        return re.sub(r"<!--.*?-->", "", text, flags=re.S), set(), set()
     if path.endswith((".js", ".mjs")):
         text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-        return "\n".join(x for x in text.split("\n") if not x.lstrip().startswith("//")), set()
-    return "\n".join(re.sub(r"(^|\s)#.*$", "", x) for x in text.split("\n")), set()   # bash
+        return "\n".join(x for x in text.split("\n") if not x.lstrip().startswith("//")), set(), set()
+    return "\n".join(re.sub(r"(^|\s)#.*$", "", x) for x in text.split("\n")), set(), set()   # bash
 
 
 NEEDLE = {}   # a regex's pattern → a plain string each of its matches holds, for a quick test before the regex
@@ -517,17 +529,18 @@ class Reach:
     """Which groups a change to a file reaches: through the files that import it or name it (and those that import or
     name them, on and on), bin/vh's commands that name one of them and the groups that run those commands, and the
     groups of tools/ci.sh that name one. A file is named by its name when no other file has that name, else by its
-    folder and name (or by its name from a file in the same folder)."""
+    folder and name (or by its name from a file in the same folder). A module of tools/ is imported by its full name
+    (module); another .py file by its name, when that is unique or the importer is beside it or names its folder."""
 
     def __init__(self, groups):
         self.groups = groups
         names = [f for f in git("ls-files", "-z").split("\0") if f and not f.startswith(SKIP) and "/node_modules/" not in f]
         self.files = names
-        self.code, self.imports = {}, {}
+        self.code, self.imports, self.mods = {}, {}, {}
         for f in names:
             if f.endswith(CODE) and not is_ci(f):
                 try:
-                    self.code[f], self.imports[f] = code_text(f, (ROOT / f).read_text(encoding="utf-8"))
+                    self.code[f], self.imports[f], self.mods[f] = code_text(f, (ROOT / f).read_text(encoding="utf-8"))
                 except (OSError, UnicodeDecodeError):
                     pass
         count = {}
@@ -539,6 +552,16 @@ class Reach:
             if f.endswith(".py"):
                 stems[Path(f).stem] = stems.get(Path(f).stem, 0) + 1
         self.unique_stem = {n for n, c in stems.items() if c == 1}
+        # a module of tools/ by the one name it is imported by (tools/ is first on the path): tools/x.py is x; in a
+        # package (a folder of tools/ with an __init__.py) tools/assets/ledger.py is assets.ledger, its __init__.py assets
+        pkgs = {f.split("/")[1] for f in names if f.count("/") == 2 and f.startswith("tools/") and f.endswith("/__init__.py")}
+        self.module = {}
+        for f in names:
+            parts = f[:-3].split("/") if f.endswith(".py") else []
+            if len(parts) == 2 and parts[0] == "tools":
+                self.module[f] = parts[1]
+            elif len(parts) == 3 and parts[0] == "tools" and parts[1] in pkgs:
+                self.module[f] = parts[1] if parts[2] == "__init__" else f"{parts[1]}.{parts[2]}"
         self.ci = Script(Virtual().text, groups)
         # tools/ci.sh's lines (with the files it sources), but their comments and its dispatch (from usage= on: it picks
         # which groups run, the groups' code is above it)
@@ -583,7 +606,10 @@ class Reach:
             if u == node:
                 continue
             same = Path(u).parent == p.parent and not node.startswith("token:")
-            imp = stem and stem in self.imports[u] and (stem in self.unique_stem or same or p.parent.name in self.imports[u])
+            if node in self.module:   # a module of tools/: by its full name (from assets import ledger, import assets.ledger …)
+                imp = self.module[node] in self.mods[u]
+            else:
+                imp = stem and stem in self.imports[u] and (stem in self.unique_stem or same or p.parent.name in self.imports[u])
             if imp or (needle in text and rx.search(text)) or (same and p.name in text and bare.search(text)):
                 out.append(u)
         self.memo_users[node] = out
@@ -710,6 +736,140 @@ def py_layout(virtual, groups, root=ROOT):
     return out, len(files)
 
 
+def bash_code(lines):
+    """A bash file's lines as code: [(the line with its quoted text, its comment and the bodies of the heredocs it opens
+    blanked (quotes kept); [(column, delimiter, "-" or "")] of those heredocs; {column of a quote it opens: the line
+    number that quote closes on, None if never})]. Knows '…', "…", $'…', $( ) and ` ` (also inside "…"), (( )) and
+    $(( )), comments, backslashes and here-strings: enough for tools/ci.sh's files."""
+    out, stack, n = [], [], 0   # stack: [kind, the quote's record, depth of ( ) inside a $( )]
+    while n < len(lines):
+        x = lines[n]
+        code, docs, opens, j = list(x), [], {}, 0
+        while j < len(x):
+            c = x[j]
+            top = stack[-1][0] if stack else "code"
+            if top in ("sq", "dsq"):   # '…' and $'…' (where \' does not close it)
+                if top == "dsq" and c == "\\":
+                    code[j:j + 2] = " " * len(code[j:j + 2]); j += 2; continue
+                if c == "'":
+                    stack.pop()[1]["close"] = n + 1
+                else:
+                    code[j] = " "
+                j += 1; continue
+            if top == "dq":
+                if c == "\\":
+                    code[j:j + 2] = " " * len(code[j:j + 2]); j += 2; continue
+                if c == '"':
+                    stack.pop()[1]["close"] = n + 1
+                elif x.startswith("$(", j) and not x.startswith("$((", j):
+                    stack.append(["cmd", {}, 0]); j += 2; continue
+                elif c == "`":
+                    stack.append(["bt", {}, 0])
+                else:
+                    code[j] = " "
+                j += 1; continue
+            # code: the top level, inside $( ) or ` `
+            if c == "\\":
+                j += 2; continue
+            if c == "#" and (j == 0 or x[j - 1] in " \t;&|()"):
+                code[j:] = " " * (len(x) - j); break
+            if c in "'\"" or x.startswith("$'", j):
+                k = j + (c == "$")
+                opens[k] = {}
+                stack.append(["dsq" if c == "$" else "sq" if c == "'" else "dq", opens[k], 0]); j = k + 1; continue
+            m = re.match(r"\$?\(\(.*?\)\)", x[j:])
+            if m:   # arithmetic: a << in it is a shift
+                code[j:j + len(m.group(0))] = " " * len(m.group(0)); j += len(m.group(0)); continue
+            if x.startswith("$(", j):
+                stack.append(["cmd", {}, 0]); j += 2; continue
+            if top == "cmd" and c in "()":
+                if c == "(":
+                    stack[-1][2] += 1
+                elif stack[-1][2]:
+                    stack[-1][2] -= 1
+                else:
+                    stack.pop()
+                j += 1; continue
+            if c == "`":
+                if top == "bt":
+                    stack.pop()
+                else:
+                    stack.append(["bt", {}, 0])
+                j += 1; continue
+            if x.startswith("<<<", j):
+                j += 3; continue
+            m = re.match(r"<<(-?)\s*\\?(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2", x[j:])
+            if m:
+                docs.append((j, m.group(3), m.group(1)))
+                j += len(m.group(0)); continue
+            j += 1
+        out.append(("".join(code), docs, opens))
+        n += 1
+        if not stack or stack[-1][0] in ("cmd", "bt"):   # (a newline inside quotes: the line goes on)
+            for _, delim, strip in docs:   # their bodies: not code
+                while n < len(lines) and (lines[n].lstrip("\t") if strip else lines[n]) != delim:
+                    out.append(("", [], {})); n += 1
+                out.append(("", [], {})); n += 1
+    return [(code, docs, {k: v.get("close") for k, v in opens.items()}) for code, docs, opens in out]
+
+
+PY_WORD = r"(?<![\w./-])python(?:3(?:\.\d+)?)?(?![\w.-])"   # python, python3, python3.11
+PY_OPTS = r"(?:\s+(?:-[WX]\s*[^\s-]\S*|-[A-Za-z]+))*"   # options before -c: -I, -u, -W ignore, -X dev …
+
+
+def stdin_program(cmd):
+    """Whether the python command in cmd (bash_code's text of one command, up to its heredoc) takes its program from
+    stdin: its first argument that is no option is -, or it has none (python3 - "$x", uv run … python -). Not when it
+    runs a file or -c: the heredoc is then the program's data."""
+    m = None
+    for m in re.finditer(PY_WORD, cmd):
+        pass
+    if m is None:
+        return False
+    words, i = cmd[m.end():].split(), 0
+    while i < len(words):
+        w = words[i]
+        if w == "-" or w.startswith("-)"):   # (… python3 -) <<'PY': the subshell's stdin
+            return True
+        if w in ("-c", "-m") or not w.startswith("-"):   # -c, -m or a file ("…" blanked): the heredoc is data
+            return False
+        i += 2 if w in ("-W", "-X") else 1
+    return True
+
+
+def inline_python(virtual):
+    """Python written into tools/ci.sh or a group file instead of a file of tools/ci/py/<group>/: a heredoc that is a
+    Python program (python3 - <<'PY', python3 <<'PY', a heredoc that writes a .py file, or a delimiter PY…) and a
+    python3 -c whose program runs over several lines (also when it starts on the next line, after a -c that ends its line). A one-line
+    python3 -c stays, and so does a heredoc fed as data to a Python file. tools/ci/lib.sh is not read: its px_are keeps
+    its Python where it is, since lib.sh needs no file beside it."""
+    out = []
+    for rel in virtual.files:
+        if rel == CI_LIB:
+            continue
+        lines = [virtual.lines[v - 1] for v in virtual.of[rel]]
+        parsed = bash_code(lines)
+        g = Path(rel).stem if rel.startswith(CI_GROUPS + "/") else "<group>"
+        put = f"put it in {CI_PY}/{g}/<name>.py and run that file"
+        for n, (code, docs, opens) in enumerate(parsed, 1):
+            for col, delim, _ in docs:
+                start = max((m.end() for m in re.finditer(r"&&|\|\||[;|({`]", code[:col])), default=0)   # its command
+                if stdin_program(code[start:col]) or re.search(r">>?\s*\S*\.py\b", lines[n - 1][start:]) or delim.startswith("PY"):
+                    out.append(f"{rel}:{n}: Python in a heredoc (<<{delim}): {put}")
+            for m in re.finditer(PY_WORD + PY_OPTS + r"\s+-c(?:\s+(?=\$?['\"])|\s*\\$)", code):
+                if code[m.end() - 1] == "\\":   # -c \ and the program on the next line
+                    nxt = parsed[n][0] if n < len(parsed) else ""
+                    k = len(nxt) - len(nxt.lstrip())
+                    k += nxt[k:k + 1] == "$"
+                    if n < len(parsed) and k in parsed[n][2] and parsed[n][2][k] != n + 1:
+                        out.append(f"{rel}:{n + 1}: a python3 -c over several lines: {put}")
+                    continue
+                k = m.end() + (code[m.end()] == "$")
+                if opens.get(k, n) != n:
+                    out.append(f"{rel}:{n}: a python3 -c over several lines: {put}")
+    return out
+
+
 def check():
     problems = []
     groups = table_groups(ROOT / SHARDS)
@@ -734,7 +894,7 @@ def check():
     script = Script(virtual.text, groups)
     problems += layout(virtual, script, groups)
     py_problems, n_py = py_layout(virtual, groups)
-    problems += py_problems
+    problems += py_problems + inline_python(virtual)
     for g in groups:
         if g not in script.fns:
             problems.append(f"{CI}: bash finds no function {g}")

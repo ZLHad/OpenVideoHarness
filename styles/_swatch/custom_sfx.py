@@ -9,8 +9,8 @@ every sound is computed whatever is asked for (only the writing is skipped), so 
 another's random draws. The WAVs are build output: styles/*/sfx/ is in .gitignore (the 14 that were committed before
 2026-11-16 stay tracked until their styles are rendered again)."""
 import os, sys, wave, numpy as np
-sys.path.insert(0, "tools/audio")
-import music as M
+sys.path.insert(0, "tools")
+from audio import music as M
 SR = 48000
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 LIST = "--list" in sys.argv[1:]

@@ -56,7 +56,6 @@ def font(size: int):
 IMAGES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
 
 def image_sheet(folder: str, out: str, cols: int, width: int):
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from vhdraw import font as cjk_font, wrap   # the CJK faces: a cover's caption is a title in any script
     d = Path(folder)
     files = sorted(p for p in d.iterdir() if p.suffix.lower() in IMAGES and not p.name.startswith("."))

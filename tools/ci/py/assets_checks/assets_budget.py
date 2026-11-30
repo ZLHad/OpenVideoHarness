@@ -1,6 +1,6 @@
 import subprocess, sys, textwrap, time
-sys.path.insert(0, "tools/assets")
-import budget, ledger
+sys.path.insert(0, "tools")
+from assets import budget, ledger
 b, local = sys.argv[1:]
 P = budget.parse
 bad = []
@@ -51,7 +51,7 @@ if pay is not None or not pay2 or pay2["amount"] != 0.05 or budget.spent(b) != {
 # two processes hold at once: $1 left, each wants 0.6: one is refused
 open(f"{b}/BRIEF.md", "w").write("# BRIEF\n\n## Spec\n- Budget: $1.79\n")
 racer = textwrap.dedent("""
-    import sys, time; sys.path.insert(0, "tools/assets"); import budget
+    import sys, time; sys.path.insert(0, "tools"); from assets import budget
     time.sleep(max(0, float(sys.argv[2]) - time.time()))
     try:
         with budget.hold(sys.argv[1], 0.6, "USD", "racing") as h:

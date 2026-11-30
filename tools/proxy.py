@@ -30,7 +30,6 @@ import concurrent.futures as cf, json, math, os, re, shutil, signal, subprocess,
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 import activity, jsonerr, versions as V   # noqa: E402,E401
 from timegrid import frame_at, frame_from   # noqa: E402  (seconds to frames, the one way)
 

@@ -27,7 +27,6 @@ import argparse, hashlib, json, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
 POOLS = ("styles", "sequences", "levers")
 SOURCES = {"designer": ("设计师作品", "a designer's work"), "screenshot": ("真实截图", "a real screenshot"),
            "library": ("风格库", "the style library"), "roulette": ("轮盘", "the roulette"), "other": ("其他", "other")}
@@ -38,7 +37,7 @@ class Usage(Exception):
 
 
 def project(arg):
-    from vhdraw import project_dir, Usage as NameUsage
+    from projects import project_dir, Usage as NameUsage
     p = Path(arg).expanduser()
     try:
         d = p.resolve() if p.is_dir() else project_dir(arg)

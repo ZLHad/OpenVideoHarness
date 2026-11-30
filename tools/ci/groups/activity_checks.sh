@@ -32,8 +32,7 @@ activity_checks() {
   # wrote with the raw byte still reads, with the byte as \xNN
   rm -f "$p/.ovh/activity.jsonl"
   vh timeline "$p" $'caf\xe9.wav' "片子" $'\xed\xa0\x80' $'a\xe7\x89' >/dev/null 2>&1
-  OVH_ACTIVITY_LOG="$p/.ovh/activity.jsonl" OVH_ACTIVITY_RUN=ci-1 OVH_ACTIVITY_CMD=qa python3 -c 'import os, sys; sys.path.insert(0, "tools"); import activity
-activity.note("made", [os.fsdecode(os.fsencode(sys.argv[1]) + b"/out/x\xff.wav")])' "$p"
+  OVH_ACTIVITY_LOG="$p/.ovh/activity.jsonl" OVH_ACTIVITY_RUN=ci-1 OVH_ACTIVITY_CMD=qa python3 "$ROOT/tools/ci/py/activity_checks/note_undecodable_path.py" "$p" </dev/null
   printf '{"v":1,"event":"note","run":"old-1","t":1,"cmd":"qa","summary":"raw \351 byte"}\n' >> "$p/.ovh/activity.jsonl"
   a=$(python3 "$ROOT/tools/ci/py/activity_checks/activity_non_utf8.py" "$p/.ovh/activity.jsonl" </dev/null 2>&1)
   b=$(vh activity "$p" 2>&1); rb=$?

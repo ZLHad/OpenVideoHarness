@@ -14,10 +14,9 @@ edit.json (it is resolved here, as bin/vh edit build resolves it) or the resolve
                           chain; timeline= is out/edit.timeline.<lang>.json (bin/vh edit build: the narration with the
                           footage's words) when the edit list places a voice and none is given
 """
-import json, os, subprocess, sys
+import json, os, subprocess
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
 SR = 48000
 
 
@@ -25,7 +24,6 @@ def load(path, write=False):
     """edit= as given: a project folder or its edit.json (resolved now; write: built, as bin/vh edit build does, so the
     merged timeline beside it is this edit list's), or a resolved document (out/edit.resolved.json)"""
     p = Path(path).resolve()
-    sys.path.insert(0, str(HERE.parent))
     import edit
     if p.is_dir() or p.name == "edit.json":
         project = p if p.is_dir() else p.parent

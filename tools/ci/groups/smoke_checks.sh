@@ -299,14 +299,9 @@ smoke_checks() {
   d=$(vh recipes list --grammar --ids | wc -l | tr -d ' '); e=$(vh recipes list --grammar 2>/dev/null | tail -n 1); vh recipes list --grammar= >/dev/null 2>"$t/e2"; rc4=$?
   sed -e 's/^id: .*/id: ci-card/' -e 's/^## 什么时候别用/## 别处/' recipes/shot/close-up.md > "$t/card.md"
   b=$(vh recipes check "$t/card.md" 2>&1); rc3=$?
-  python3 -c 'import re, sys; s = open(sys.argv[1], encoding="utf-8").read().replace("id: close-up", "id: ci-empty")
-sys.stdout.write(re.sub(r"(## 什么时候别用\n)(.*?)(?=\n## )", r"\1\n", s, flags=re.S))' recipes/shot/close-up.md > "$t/empty.md"
+  python3 "$ROOT/tools/ci/py/smoke_checks/empty_section_card.py" recipes/shot/close-up.md </dev/null > "$t/empty.md"
   f=$(vh recipes check "$t/empty.md" 2>&1); rc5=$?
-  c=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import recipes as R
-lib = R.load_library(); p, fm = lib["close-up"]; lib["ci-twin"] = (p.with_name("ci-twin.md"), dict(fm, id="ci-twin"))
-print(sum("code '"'"'CU'"'"' is" in x for x in R.library_checks(lib)))
-lib = R.load_library(); p, fm = lib["close-up"]; lib["close-up"] = (p, dict(fm, name="近写"))
-print(sum("the close-up row is" in x for x in R.library_checks(lib)))' 2>&1 | tr '\n' ' ')
+  c=$(python3 "$ROOT/tools/ci/py/smoke_checks/grammar_code_twice.py" </dev/null 2>&1 | tr '\n' ' ')
   if [ "$a" = "close-up extreme-close extreme-wide long medium medium-close wide " ] && [ "$rc:$rc2:$rc3:$rc4:$rc5" = 2:2:1:2:1 ] && [ "$c" = "1 1 " ] \
      && [ "$d" = "$(ls recipes/shot/*.md | wc -l | tr -d ' ')" ] && grep -q "^$d shot-grammar cards" <<<"$e" \
      && grep -q "zoom is no grammar" "$t/e1" && grep -q "names no grammar" "$t/e2" \
@@ -318,14 +313,7 @@ print(sum("the close-up row is" in x for x in R.library_checks(lib)))' 2>&1 | tr
   # and a sequence that lacks a section is pointed to a sequence, not to the recipes' template
   sed -e 's/^id: .*/id: ci-seq/' -e 's/^## 限额/## 别的/' recipes/sequences/launch-15s.md > "$t/seq.md"
   b=$(vh recipes check "$t/seq.md" 2>&1); rc=$?
-  c=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import recipes as R
-lib = R.load_library(); p, fm = lib["hold-confirm"]; lib["hold-confirm"] = (p, dict(fm, one_liner=fm["one_liner"] + "，再停一拍"))
-print(sum("the hold-confirm row differs from its card in its one-liner" in x for x in R.library_checks(lib)))
-text = (R.LIB / "README.md").read_text(encoding="utf-8"); row = next(l for l in text.splitlines() if l.startswith("| [hold-confirm]"))
-lib = R.load_library(); rows = lambda new: R.library_checks(lib, text.replace(row, new))
-print(sum("the hold-confirm row differs from its card in its spacing (one-liner)" in x for x in rows(row.replace(" | ", " |  ", 1))))
-print(sum("the hold-confirm row differs from its card in its one-liner" in x for x in rows(row.replace("按住", "按下", 1) + "  ")))
-print(sum("hold-confirm" in x for x in rows(row)))' 2>&1 | tr '\n' ' ')
+  c=$(python3 "$ROOT/tools/ci/py/smoke_checks/readme_row_spacing.py" </dev/null 2>&1 | tr '\n' ' ')
   if [ "$rc" = 1 ] && grep -q "## 限额 (every sequence has" <<<"$b" && ! grep -q "_TEMPLATE" <<<"$b" && [ "$c" = "1 1 1 0 " ]
   then ok "recipes check: a README row is the whole row its card makes (a one-liner that differs too), however it is spaced (spacing alone is said as such); a sequence without a section is pointed to the sequences"
   else bad "recipes check on a README row and a sequence (exit $rc, rows $c): $(printf '%s' "$b" | tail -c 300)"; fi
@@ -345,8 +333,7 @@ print(sum("hold-confirm" in x for x in rows(row)))' 2>&1 | tr '\n' ' ')
     *) bad "the help of captions and tools/fetch_media.sh (exit $rc:$rc2:$rc3:$rc4:$rc5): $(printf '%s | %s' "$a" "$c" | head -c 400)" ;; esac
   # doctor's size of the reference repos is worked out, not written in: from the ones fetched when there are some, else
   # what install.sh tells the one installing
-  a=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import doctor as d
-print(d.references_note(0, 37, 0, d.install_says())); print(d.references_note(31, 37, 214e6, None))' 2>&1)
+  a=$(python3 "$ROOT/tools/ci/py/smoke_checks/install_says_refs.py" </dev/null 2>&1)
   b=$(grep -o 'reference repos (about [0-9.]* [MG]B' install.sh | grep -o '[0-9.]* [MG]B')
   case "$a" in "0/37 repos fetched; an agent fetches the one a doc points to when it first needs it"*"all 37 now: bash references/fetch.sh (about $b)"*"31/37 repos fetched;"*"(about 255 MB, at the size of the 31 here)"*)
       ok "doctor: the reference repos' size from the ones fetched (31 of 37 at 214 MB: about 255 MB), else as install.sh says it ($b)" ;;
@@ -709,8 +696,7 @@ exit 2"
   # folder that is no project: exit 2
   brief '320x180, 30 fps, exactly 1.0s (30 frames)' 1080p
   : > "$t/sp/out/ref.upload.mp4"; printf '{"output": "ref.upload.mp4", "master": "ref.mp4"}\n' > "$t/sp/out/ref.upload.mp4.deliver.json"; : > "$t/sp/out/animatic.mp4"
-  python3 -c 'import os, sys, time
-for f, d in zip(sys.argv[1:], (10, 20, 20)): os.utime(f, (time.time() + d,) * 2)' "$t/sp/out/ref.mp4" "$t/sp/out/ref.upload.mp4" "$t/sp/out/animatic.mp4"
+  python3 "$ROOT/tools/ci/py/smoke_checks/bump_mtimes.py" "$t/sp/out/ref.mp4" "$t/sp/out/ref.upload.mp4" "$t/sp/out/animatic.mp4" </dev/null
   a=$(vh check "$t/sp" 2>&1); rc=$?; b=$(vh check "$t/sp" --json 2>/dev/null); rb=$?; c=$(OVH_PROJECTS="$t" vh check sp 2>&1); rcc=$?
   rm -f "$t/sp/out/ref.upload.mp4" "$t/sp/out/ref.upload.mp4.deliver.json" "$t/sp/out/animatic.mp4"
   mkdir -p "$t/nf" "$t/nb"; printf '# BRIEF\n' > "$t/nf/BRIEF.md"
@@ -732,8 +718,7 @@ for f, d in zip(sys.argv[1:], (10, 20, 20)): os.utime(f, (time.time() + d,) * 2)
   brief '320x180, 30 fps, exactly 3.0s' 1080p; a=$(vh check "$t/sp/out/vfr.mp4" 2>&1); rc=$?
   mkdir -p "$t/vfr" && cp "$t/sp/out/vfr.mp4" "$t/vfr/"; b=$(python3 tools/speccheck.py "$t/vfr/vfr.mp4" 2>&1)
   c=$(for f in vfr.mkv vfr-pipe.mkv cfr-sound.mp4; do python3 tools/speccheck.py "$t/sp/out/$f" --brief "$t/sp/BRIEF.md" 2>&1; echo "exit $?"; done)
-  d=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import speccheck as s
-print(s.duration_tag({"DURATION-eng": "00:00:03.000000000"}), s.duration_tag({"ENCODER": "x", "DURATION": "N/A"}))' 2>&1)
+  d=$(python3 "$ROOT/tools/ci/py/smoke_checks/duration_tag.py" </dev/null 2>&1)
   case "$rc:$a|$b|$c|$d" in 0:*"spec: 320x180, 30 fps, 45 frames, 3.00 s"*"WARN frames and length disagree: 45 frames over 3.00 s"*"|"*"45 frames, 3.00 s; no BRIEF"*"WARN frames and length disagree"*"|"*"45 frames, 3.00 s against"*"WARN frames and length disagree: 45 frames over 3.00 s (15 a second; the nominal rate is 30)"*"exit 0"*"45 frames, 3.00 s against"*"WARN frames and length disagree: 45 frames over 3.00 s"*"exit 0"*"90 frames, 3.00 s against"*"s past the last frame (audio longer than the picture)"*"exit 0|3.0 0.0")
       case "$c" in *"90 frames"*"disagree"*) bad "check on constant rate with a longer sound: called a variable rate: $(printf '%s' "$c" | tail -c 400)" ;;
         *) ok "check on a variable-rate file: its frames and length as they are (45 frames, 3.00 s against exactly 3 s), with a BRIEF and without, as MP4, as Matroska (its DURATION tag, or its packets' times through a pipe); DURATION-eng read; constant rate with a longer sound is none" ;; esac ;;
@@ -876,9 +861,7 @@ print(s.duration_tag({"DURATION-eng": "00:00:03.000000000"}), s.duration_tag({"E
     a=$(vh check "$t/cf/odd.mp4" 2>/dev/null); rc=$?; rm -f "$t/cf/out/check/odd.check.json"
     b=$(TMPDIR="$t/no-such-folder" vh check "$t/cf/odd.mp4" 2>"$t/cf/notmp.err"); rc2=$?
     c=$(TMPDIR="$t/no-such-folder" vh check "$t/cf/odd.mp4" --json 2>/dev/null); rc3=$?
-    d=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import checkrec as C
-f = C.detect_findings("\n".join("lavfi.freezedetect.freeze_%s: %s" % x for x in [("start", 1), ("duration", 4), ("end", 5), ("start", 10), ("duration", 3.5), ("end", 13.5)]))
-print([x["evidence"]["duration"] for x in f])')
+    d=$(python3 "$ROOT/tools/ci/py/smoke_checks/freeze_durations.py" </dev/null)
     if [ $rc = 1 ] && [ $rc2 = 1 ] && [ "$(printf '%s\n' "$a" | sed '/^→ ways out/,$d')" = "$b" ] && [ "$(grep -c 'no scratch folder' "$t/cf/notmp.err")" = 1 ] && [ ! -e "$t/cf/out/check/odd.check.json" ] \
       && [ $rc3 = 1 ] && case "$c" in *'"verdict": "fail", "error": "no scratch folder'*) true ;; *) false ;; esac && [ "$d" = "[4.0, 3.5]" ]
     then ok "check with no scratch folder: the same lines and exit status, one warning, no record; each frozen span keeps its own duration"

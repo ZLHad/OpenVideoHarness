@@ -49,14 +49,14 @@ A timeline that fails bin/vh timeline (tools/audio/timeline_lint.py: lines out o
 """
 import argparse, json, math, re, subprocess, sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 from readcheck import SUB_CPS_CJK, SUB_CPS_LATIN, SUB_FLOOR, composition_duration, is_cjk   # readcheck's subtitle rule, shared
 
 CUE_GAP = 0.1   # seconds left between an extended caption and the next one
 TOUCH = 0.25    # captions closer than this touch: no one-frame blink between them
 LEAD, HOLD = 0.1, 0.8   # --cards: a card shows this much before its first word; the last of a line stays this far into the pause
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import capbreak, capstate
+from audio import capbreak, capstate
 
 def ts(t: float) -> str:
     ms = int(round(t * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
@@ -256,7 +256,7 @@ def main():
     audio = Path(a.project).resolve() / "audio"
     tl_path = audio / f"timeline.{a.lang}.json" if a.lang else audio / "timeline.json"
     if (Path(a.project) / "edit.json").is_file():   # an edit list: built first, as render does; with footage that speaks, its merged timeline
-        sys.path.insert(0, str(Path(__file__).resolve().parent.parent)); import edit
+        import edit
         try:
             doc, said = edit.build(Path(a.project).resolve())
         except edit.EditError as e:
@@ -273,7 +273,7 @@ def main():
     if not tl_path.is_file():   # bin/vh tts writes it
         print(f"captions: no timeline at {tl_path} (bin/vh tts makes it{'' if a.lang else '; --lang picks timeline.<lang>.json'})", file=sys.stderr); sys.exit(2)
     tl = json.loads(tl_path.read_text(encoding="utf-8"))
-    sys.path.insert(0, str(Path(__file__).resolve().parent)); import timeline_lint
+    from audio import timeline_lint
     if (lint := timeline_lint.lint(tl, a.lang or tl.get("lang"))) and not a.skip_lint:   # captions take their times from the words
         sys.exit(f"captions: {tl_path.name} has {len(lint)} problem(s), so the captions would be timed wrong:\n" + timeline_lint.report(lint)
                  + "\nfix the timeline (bin/vh tts again, or by hand), or pass --skip-lint to time the captions anyway")

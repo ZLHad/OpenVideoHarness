@@ -29,10 +29,10 @@ the film draws them (bin/vh frames on the project).
 import argparse, json, math, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 from PIL import Image, ImageDraw
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vhdraw as V
 import readcheck as RC
 import shot_source as SS
+from projects import project_dir
 
 VIDEO_CANDIDATES = ["out/animatic.mp4", "out/draft.mp4", "out/final.mp4", "media/final.mp4"]
 KIND = {"page": ("页面", "page"), "image": ("图", "image"), "color": ("纯色", "colour"), "slate": ("灰卡", "slate")}   # an edit list's sources
@@ -373,7 +373,7 @@ def main():
     a = ap.parse_args()
     if not 3 <= a.per <= 6: ap.error("--per must be 3–6")
     if not 0 <= a.at_frac <= 1: ap.error("--at must be 0–1")
-    project = V.project_dir(a.project)
+    project = project_dir(a.project)
     shots, meta, sp, live = SS.load(project, a.shots, a.browser)
     shot_source = SS.label(sp, live, project)
     edit = SS.is_edit(sp)   # an edit list: its entries are the shots, and with no video its frames are drawn as the film draws them

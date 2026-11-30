@@ -16,8 +16,6 @@ Exit: 0 · 1 ffmpeg failed, or it has no sound · 2 usage, no such file or proje
 import array, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 import activity, jsonerr, proxy as P, versions as V   # noqa: E402,E401
 
 RATE = 48000

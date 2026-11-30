@@ -1,9 +1,9 @@
 import contextlib, io, json, os, sys, threading
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-sys.path.insert(0, "tools/assets")
-import image
-from fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
+sys.path.insert(0, "tools")
+from assets import image
+from assets.fetch import LocalServer   # (http.server's own bind, which asks socket.getfqdn, stalled 35 s on GitHub's macOS runners)
 t, fx, mode = Path(sys.argv[1]), Path("tools/assets/fixtures/image/responses"), {"m": "ok"}
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):

@@ -28,7 +28,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.insert(0, str(HERE))
 import activity, identity, jsonerr   # noqa: E402,E401
 
 DEPTH = 4         # folders below a root
@@ -37,6 +36,49 @@ NOT_IN = {"out", "node_modules", "__pycache__", "venv", "site-packages"}
 NOT_IN_A_PROJECT = {"renders", "media", "assets", "audio", "frames", "dist", "build", "target", "src", "style-refs", "cast", "research", "tools"}   # what a project holds, and no project in it
 STATE_ORDER = ("waiting_person", "waiting_agent", "in_progress")
 MARK = {"paused": "‖", "delivered": "✓", "waiting_person": "●", "waiting_agent": "◆", "in_progress": "…", "no_record": "○", "not_started": "·", "error": "✗"}
+
+
+# ---------- a project named on the command line (the tools' entry points take it from here) ----------
+def projects_base():
+    """Where projects live: $OVH_PROJECTS, else <harness>/projects (bin/vh new --dir puts one elsewhere)."""
+    return Path(os.environ.get("OVH_PROJECTS") or ROOT / "projects").expanduser()
+
+
+class Usage(SystemExit):
+    """A mistake in what the command was given (a project, a file or a name that is not there, a value out of range):
+    exit 2 with the message, where SystemExit with a text exits 1 (kept for a failure). The tools' entry points print it."""
+    def __init__(self, msg):
+        super().__init__(2)
+        self.msg = str(msg)
+
+    def __str__(self):
+        return self.msg
+
+
+def shown(path, base=None):
+    """A path as the user reads it: relative to base (e.g. the project), the current directory or the harness when it
+    is inside one of them, else absolute."""
+    p = Path(path).resolve()
+    for b in ([Path(base).resolve()] if base else []) + [Path.cwd(), ROOT]:
+        try: return str(p.relative_to(b))
+        except ValueError: pass
+    return str(p)
+
+
+def project_dir(arg):
+    """A project given as a path, or as a name under $OVH_PROJECTS / <harness>/projects (the date prefix may be left out)."""
+    p = Path(arg).expanduser()
+    if p.is_dir():
+        return p.resolve()
+    base = projects_base()
+    if (base / arg).is_dir():
+        return (base / arg).resolve()
+    hits = sorted(d for d in base.glob(f"*-{arg}") if d.is_dir()) if base.is_dir() else []
+    if len(hits) == 1:
+        return hits[0].resolve()
+    if len(hits) > 1:
+        raise Usage(f"{arg}: several projects match: {', '.join(h.name for h in hits)}")
+    raise Usage(f"no such project: {arg} (a folder, or a name under {shown(base)})")
 
 
 def roots_of(given):

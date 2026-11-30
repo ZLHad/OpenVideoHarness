@@ -64,11 +64,7 @@ if nc -z -w 2 127.0.0.1 "$(cat "$here/port" 2>/dev/null)" >/dev/null 2>&1; then 
 printf '{"version": 1, "blender": "0 (probe)", "meshes": 1, "triangles": 20, "zfighting": [], "back_to_back": [], "inside_out": [], "winding": [], "not_checked": ["write beside it: %s", "connect to this machine: %s"]}\n' "$w" "$c" > "$out"
 SH
     chmod +x "$t/probe"
-    python3 -c 'import socket, sys
-s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(1); s.settimeout(30)
-open(sys.argv[1], "w").write(str(s.getsockname()[1]))
-try: s.accept()
-except OSError: pass' "$t/port" & lp=$!
+    python3 "$ROOT/tools/ci/py/model3d_checks/port_listener.py" "$t/port" </dev/null & lp=$!
     for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$t/port" ] && break; sleep 0.2; done
     a=$(BLENDER="$t/probe" vh model3d check "$t/box.glb" --blender 2>&1); rc=$?
     kill "$lp" 2>/dev/null; wait "$lp" 2>/dev/null

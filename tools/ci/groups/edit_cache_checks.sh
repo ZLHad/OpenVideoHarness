@@ -10,9 +10,7 @@ edit_cache_checks() {
   command -v ffmpeg >/dev/null || { skip "an edit list's chunk cache" "no ffmpeg"; return; }
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); q="$t/k"
   mkdir -p "$q/img" "$q/assets/footage/cam" && printf '# BRIEF\n' > "$q/BRIEF.md"
-  png() { python3 -c 'import struct, sys, zlib; c = bytes.fromhex(sys.argv[2]); raw = b"".join(b"\x00" + c * 160 for _ in range(90))
-k = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
-open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + k(b"IHDR", struct.pack(">IIBBBBB", 160, 90, 8, 2, 0, 0, 0)) + k(b"IDAT", zlib.compress(raw)) + k(b"IEND", b""))' "$1" "$2"; }
+  png() { python3 "$ROOT/tools/ci/py/edit_cache_checks/png_160x90.py" "$1" "$2" </dev/null; }
   png "$q/img/a.png" c83c3c; png "$q/img/b.png" 3cb43c; png "$q/img/c.png" 3c50c8; png "$t/logo.png" ffffff
   ffmpeg -v error -y -f lavfi -i testsrc2=s=160x90:r=30:d=1 -vf "format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" \
     -c:v libx264 -crf 18 -g 30 -keyint_min 30 -sc_threshold 0 -flags +cgop -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 \

@@ -94,7 +94,9 @@ import json, os, subprocess, sys, wave, zlib
 from pathlib import Path
 import numpy as np
 from scipy.signal import butter, lfilter, sosfilt
-import hit as H   # tools/audio/hit.py: where a sound hits (the middle of its loudest 50 ms), the same for the library's records
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from audio import hit as H   # tools/audio/hit.py: where a sound hits (the middle of its loudest 50 ms), the same for the library's records
 
 SR = 48000
 CLASSES = ("hero", "detail", "ambience", "signal")
@@ -645,7 +647,7 @@ def event_sound(e, occ=None, lib_dir=None, root=None, cache=None):
 
 def ambience(e):
     """Is the event an ambience sound, as bin/vh mix classes it (its "role", else its name: rain, wind, room, hum, drone …)?"""
-    import mix   # the class hints live with the mix profiles (tools/audio/mix.py), as for the sidecar
+    from audio import mix   # the class hints live with the mix profiles (tools/audio/mix.py), as for the sidecar
     return mix.sfx_class(e)[0] == "ambience"
 
 def put(e, occ=None, lib_dir=None, root=None, cache=None):
@@ -724,7 +726,7 @@ def audition(args):
 def draw(x, rows, path, what):
     """a spectrogram (log frequency 60 Hz – 18 kHz, dB) with each sound's label over it → path"""
     from PIL import Image, ImageDraw
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import vhdraw as V
+    import vhdraw as V
     n, h = 2048, 480; fr = np.lib.stride_tricks.sliding_window_view(np.pad(x, (n // 2, n // 2)), n)[::h] * np.hanning(n)
     S = 10 * np.log10(np.abs(np.fft.rfft(fr, axis=1)) ** 2 + 1e-12); f = np.fft.rfftfreq(n, 1 / SR)
     H, top, W = 260, 64, S.shape[0]; lf = np.linspace(np.log2(60), np.log2(18000), H)[::-1]
@@ -768,7 +770,7 @@ def main():
             raise
         return
     if cmd == "place":
-        import time_refs   # a header form's references, resolved to seconds against the files it names
+        from audio import time_refs   # a header form's references, resolved to seconds against the files it names
         pos = [a for i, a in enumerate(sys.argv[2:], 2) if not a.startswith("--") and sys.argv[i - 1] != "--lib"]
         if len(pos) < 2: usage(f"{PLACE}: {'which event list and output?' if not pos else 'which output WAV?'}")
         if "--lib" in sys.argv and (sys.argv.index("--lib") + 1 >= len(sys.argv) or sys.argv[sys.argv.index("--lib") + 1].startswith("--")):
@@ -810,7 +812,7 @@ def side_path(out): return str(Path(out).with_suffix("")) + ".events.json"
 def sidecar(out, placed, sources=()):
     """<out>.events.json: each event's class, variant and shape, and its own level as placed (see the module docstring);
     for a header form, what each t was written as ("ref") and the files the references were read from (sha256)"""
-    import mix   # the meter and the class hints live with the mix profiles (tools/audio/mix.py)
+    from audio import mix   # the meter and the class hints live with the mix profiles (tools/audio/mix.py)
     rows = []
     for k, (e, i, x, info) in enumerate(placed):
         c, why = mix.sfx_class(e)

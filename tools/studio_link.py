@@ -40,7 +40,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.insert(0, str(HERE))
 import jsonerr   # noqa: E402
 
 VERSION = "v0.10.0"                                        # the last release that carried Studio in this repository

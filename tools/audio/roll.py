@@ -9,11 +9,10 @@ listen for you.
 Loudness is the RMS of the part's own stem in 50 ms windows, scaled to the file (small-signal: the master's soft clip
 is left out), so the lines read in dBFS. Deterministic: the same score gives the same PNG bytes.
 """
-import math, os, re, sys
+import math, re
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import vhdraw as V
 
 SR, HOP = 48000, 2400   # 50 ms windows

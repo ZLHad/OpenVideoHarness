@@ -45,7 +45,6 @@ minimum, not the pin, or older than max_age_days) · incomplete (found, a part i
 """
 import contextlib, datetime, glob, hashlib, http.client, json, os, platform, re, shutil, subprocess, sys, tempfile, time
 import urllib.error, urllib.parse, urllib.request
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import keys   # noqa: E402  (tools/keys.py: a key from the environment, else saved in Studio's settings)
 from pathlib import Path
 
@@ -160,8 +159,7 @@ def first_film(mods, checks, plat, found_by=None, env=os.environ, libs=None):
     Node, FFmpeg, Python 3, uv, a browser to render with (or a platform where the first render downloads its own) and the
     system libraries it needs (Linux), an agent, and in a Chinese locale a Chinese font. "unchecked": nothing missing, but
     the browser's libraries could not be checked. libs: browser_libs's answer, given by the tests."""
-    sys.path.insert(0, str(ROOT / "tools" / "audio"))
-    import firstuse
+    from audio import firstuse
     m, c = {x["name"]: x for x in mods}, {x["name"]: x for x in checks}
     lack, unsure = [], []
     for name, what in (("node", "Node 22 or newer"), ("ffmpeg", "FFmpeg"), ("python3", "Python 3"),
@@ -742,7 +740,6 @@ def studio_check():
     """Studio, installed apart from this clone (tools/studio_link.py): found or not (optional), and an OVH Studio icon that
     still opens a folder with no Studio (this clone after an update), with the one command that moves it."""
     try:
-        sys.path.insert(0, str(ROOT / "tools"))
         import studio_link
         st = studio_link.status()
     except Exception as e:
@@ -1037,7 +1034,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import jsonerr
     try:
         sys.exit(jsonerr.guard(lambda: main(sys.argv[1:])))

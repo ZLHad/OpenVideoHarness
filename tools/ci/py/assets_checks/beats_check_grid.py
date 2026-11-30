@@ -1,6 +1,6 @@
 import sys
-sys.path.insert(0, "tools/audio")
-import beats as B
+sys.path.insert(0, "tools")
+from audio import beats as B
 grid = [0.5 * k for k in range(33)]
 on, off = [0.5 * k + 0.004 for k in range(32)], [0.5 * k + 0.25 for k in range(32)]
 bad = []

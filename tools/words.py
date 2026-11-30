@@ -44,7 +44,6 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jsonerr   # noqa: E402  (tools/jsonerr.py: a failure's --json record)
 
 

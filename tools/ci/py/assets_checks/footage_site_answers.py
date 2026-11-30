@@ -1,6 +1,6 @@
 import json, subprocess, sys
-sys.path.insert(0, "tools/assets")
-import fetch, footage as F
+sys.path.insert(0, "tools")
+from assets import fetch, footage as F
 fr, bad = sys.argv[1], []
 R = fetch.Replay(fr)
 want = {("nasa", "Artemis II launch", 5): {"nasa:KSC-04012026-C4829": "pd", "nasa:KSC ART II Cause Way Launch low angle": "pd"},

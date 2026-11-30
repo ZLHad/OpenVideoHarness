@@ -12,7 +12,9 @@ import subprocess
 import sys
 import tempfile
 
-from mixstate import InvalidMix, as_created, verified
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+from audio.mixstate import InvalidMix, as_created, verified
 
 
 def duration(path, kind):

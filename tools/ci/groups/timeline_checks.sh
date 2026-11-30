@@ -27,7 +27,7 @@ timeline_checks() {
     then ok "captions --cards: cut between words (jieba), never across a sentence end, a card starting at the break table's phrase"
     else bad "captions --cards (exit $rc): $(printf '%s' "$a" | tail -c 500) $(cat "$t/cw/audio/captions.zh.srt" 2>/dev/null | tr '\n' '|' | tail -c 400)"; fi
     # numbers, times and links stay whole at a narrow width (jieba cuts them at their , and :)
-    if a=$(PYTHONWARNINGS=ignore uv run -q --no-project --with jieba python "$ROOT/tools/ci/py/timeline_checks/wrap_keeps_numbers.py" "$ROOT/tools/audio" 2>&1 </dev/null); then ok "captions: 2,500,000, 12:30 and a link stay whole at a narrow width, in cards and wrapped lines"
+    if a=$(PYTHONWARNINGS=ignore uv run -q --no-project --with jieba python "$ROOT/tools/ci/py/timeline_checks/wrap_keeps_numbers.py" "$ROOT" 2>&1 </dev/null); then ok "captions: 2,500,000, 12:30 and a link stay whole at a narrow width, in cards and wrapped lines"
     else bad "captions split a number, a time or a link: $a"; fi
   else skip "captions at word boundaries" "no uv to bring jieba"; fi
   # cards in English stay within --en-max characters and end at . ! ?; half-width ? ! end a Chinese sentence; a card that

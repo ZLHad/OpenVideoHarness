@@ -1,7 +1,7 @@
 import subprocess, sys
 from pathlib import Path
-sys.path.insert(0, "tools/assets")
-import footage
+sys.path.insert(0, "tools")
+from assets import footage
 d, bad = Path(sys.argv[1]), []
 p = footage.probe(d / "orig.mkv")
 try:

@@ -5,6 +5,9 @@ Run it from a normal shell: Chrome's own process sandbox cannot start inside ano
 one), and then the browser dies with "sandbox initialization failed"/GPU crashes instead of a test failure.
 """
 import collections, hashlib, http.server, importlib.util, json, os, pathlib, shutil, struct, subprocess, sys, tempfile, threading
+from pathlib import Path
+if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 
 HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("web_capture", HERE / "web.py")

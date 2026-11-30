@@ -1,9 +1,9 @@
 import contextlib, io, json, os, sys, threading
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-sys.path.insert(0, "tools/audio")
-import lyria
-from fetch import LocalServer   # (lyria's import of tools/assets/fetch.py; http.server's own bind stalled 35 s on GitHub's macOS runners)
+sys.path.insert(0, "tools")
+from audio import lyria
+from assets.fetch import LocalServer   # (lyria's import of tools/assets/fetch.py; http.server's own bind stalled 35 s on GitHub's macOS runners)
 t, fx, mode = Path(sys.argv[1]), Path("tools/audio/fixtures/lyria/responses"), {"m": "ok"}
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
