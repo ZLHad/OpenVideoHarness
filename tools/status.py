@@ -719,6 +719,16 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
 
     two_stop = "2" not in state and not quick   # no storyboard stop: the storyboard is written all the same, and shown on gate ③'s page
 
+    def template_left():
+        """The film's files that are still the engine's template (tools/templatecheck.py: the example unchanged, or its
+        placeholder marker left in), as a phrase; "" when none is. The BRIEF's blanks are said by fill()."""
+        import templatecheck   # what bin/vh check fails the film on
+        try:
+            hit = [f for f in templatecheck.scan(project)["findings"] if f["what"] != "brief"]
+        except Exception:   # a status that cannot tell says nothing of it: bin/vh check still fails the film
+            return ""
+        return ", ".join(dict.fromkeys(f["file"] for f in hit))
+
     def page():
         """The gate JSON's state: what to say about it, and the commands that send it."""
         f = project / "out" / "review" / f"gate-{key}.json"
@@ -771,8 +781,11 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
     # delivery: quick's whole path, and the end of the others'
     if fstate == "none":
         unset = f"the engine is not installed yet: {later} (it needs the network) before the scenes" if later else None
-        return out("agent", busy + "; ".join(x for x in (fill(["BRIEF.md"]), f"a short storyboard table, then {first_scenes()}" if quick else "render the final", unset) if x),
-                   [effort if quick else None, engine_setup(project, proj) or later, render_cmd(project, proj, not quick)],
+        left_t = template_left()
+        final = f"{left_t} is still the engine's template: {first_scenes()}, before the final" if left_t else "render the final"
+        return out("agent", busy + "; ".join(x for x in (fill(["BRIEF.md"]), f"a short storyboard table, then {first_scenes()}" if quick else final, unset) if x),
+                   [effort if quick else None, engine_setup(project, proj) or later, frame_cmd(project, proj) if left_t and not quick else None,
+                    render_cmd(project, proj, not quick and not left_t)],
                    ([*engine_docs(project, proj), R_TYPE, R_PHONE] if own_page else [R_QUICK, f"{doc}#工作流" if doc else None, f"{doc}#禁止" if doc else None, R_TYPE, *engine_docs(project, proj), R_PHONE]) if quick
                    else [*engine_docs(project, proj), None if own_page else R_FRAMES, *writing])
     if fstate in ("unchecked", "stale"):
@@ -781,6 +794,10 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
     if fstate == "failed":
         return out("agent", busy + f"fix what bin/vh check failed on {film}" + (": " + "; ".join(fails) if fails else ""), check, [R_SILENT])
     if not is_final(film):
+        left_t = template_left()
+        if left_t:   # a draft made from the template (checked before this rule, or by hand): the film comes before the final
+            return out("agent", busy + f"{left_t} is still the engine's template: {first_scenes()}; then check it again (bin/vh check fails the template)",
+                       [frame_cmd(project, proj), render_cmd(project, proj, False), f"bin/vh check {p}"], [*engine_docs(project, proj), None if own_page else R_FRAMES])
         manim = engine_here(project, proj) == "manim"   # its film lands in media/videos/<scene>/1080p30/, by the scene's name
         return out("agent", busy + (f"this is Manim's draft: render it at high quality ({manim_quality(proj, True).split(' --')[0]})" if manim else "render the final at delivery quality")
                    + ", put the sound on when it has any (bin/vh mix, qa, mux), and check it",

@@ -157,6 +157,26 @@
     "say": "an image changed since the film was drawn: build the edit list again, then render the entries that use it",
     "run": "bin/vh edit build"
    }
+  ],
+  "check.opening": [
+   {
+    "say": "nothing happens in the first seconds: an opening shot that starts on a change",
+    "run": "bin/vh recipes list --intent hook"
+   },
+   {
+    "say": "what the first seconds have to do, by platform",
+    "doc": "playbook/10-hooks-and-packaging.md#2-钩子梯子"
+   }
+  ],
+  "check.template": [
+   {
+    "say": "the film is still the engine's example: what to write in its place, and where",
+    "doc": "engines/README.md"
+   },
+   {
+    "say": "or the BRIEF's Output or Resolution line still has a {…}: the size, rate and deliveries to write",
+    "doc": "playbook/01-pipeline.md#规格一开始就定下有默认值"
+   }
   ]
  }
 }

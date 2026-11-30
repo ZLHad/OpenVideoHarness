@@ -2,6 +2,8 @@
 
 usage: python3 tools/hfinit.py fonts <index.html>    rewrite the scaffold's stacks to local fonts (exit 1: nothing to rewrite)
        python3 tools/hfinit.py check <file.html…>    what would make HyperFrames fetch a font at render time (exit 1: some)
+       python3 tools/hfinit.py mark <index.html>     put the templates' placeholder marker on the scaffold's composition
+                                                     (tools/templatecheck.py; exit 1: no <body> to put it in, or already there)
 
 HyperFrames 0.8.202 (core/dist/fonts/deterministicFonts.js) embeds the fonts a composition names when it renders: a family
 with an @font-face is used as declared; a font-family whose first family is generic (sans-serif, system-ui …), directly or
@@ -38,6 +40,18 @@ def fonts(html):
     return s.replace("<style>\n", "<style>\n" + FACES, 1)
 
 
+MARK = ("    <!-- OVH:PLACEHOLDER: the composition below is HyperFrames' scaffold (\"Title\"); bin/vh check fails the film while this "
+        "line is here: delete it once the composition is the film -->\n")
+
+
+def mark(html):
+    """The scaffold with the templates' placeholder marker (tools/templatecheck.py) at the top of its body; None when it has no
+    <body> or carries the marker already."""
+    if "OVH:PLACEHOLDER" in html or "<body>\n" not in html:
+        return None
+    return html.replace("<body>\n", "<body>\n" + MARK, 1)
+
+
 def families(value):
     return [f.strip().strip("\"'").strip() for f in value.split(",") if f.strip()]
 
@@ -62,11 +76,11 @@ def problems(html):
 
 
 def main(argv):
-    if len(argv) < 2 or argv[0] not in ("fonts", "check") or (argv[0] == "fonts" and len(argv) != 2):
+    if len(argv) < 2 or argv[0] not in ("fonts", "check", "mark") or (argv[0] in ("fonts", "mark") and len(argv) != 2):
         print(__doc__.strip().split("\n\n")[0] + "\n\n" + __doc__.strip().split("\n\n")[1], file=sys.stderr)
         return 2
-    if argv[0] == "fonts":
-        s = fonts(open(argv[1], encoding="utf-8").read())
+    if argv[0] in ("fonts", "mark"):
+        s = (fonts if argv[0] == "fonts" else mark)(open(argv[1], encoding="utf-8").read())
         if s is None:
             return 1
         open(argv[1], "w", encoding="utf-8").write(s)

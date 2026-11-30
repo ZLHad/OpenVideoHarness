@@ -252,7 +252,7 @@
    "purpose": "画片子的页面：每一帧是 t 的纯函数",
    "made_by": "agent",
    "writers": ["new", "hf-init"],
-   "readers": ["frames", "render", "patch", "determinism", "cues", "readcheck", "textcheck", "fonts", "storyboard", "rhythm", "thumbs"],
+   "readers": ["frames", "render", "patch", "determinism", "cues", "readcheck", "textcheck", "fonts", "storyboard", "rhythm", "thumbs", "check"],
    "required": null,
    "version_key": null,
    "schema": null,

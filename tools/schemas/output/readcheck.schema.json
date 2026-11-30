@@ -1,0 +1,222 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/readcheck.schema.json",
+ "title": "bin/vh readcheck <texts.json | project | page> --json",
+ "description": "Each text's reading time against the floor and the film's pace (tools/readcheck.py), in the shape of bin/vh check --json. A failure to check: error.schema.json.",
+ "type": "object",
+ "required": [
+  "version",
+  "tool",
+  "source",
+  "exit",
+  "verdict",
+  "rule",
+  "pace",
+  "pace_from",
+  "retuned",
+  "counts",
+  "checked",
+  "texts",
+  "findings",
+  "notes"
+ ],
+ "properties": {
+  "version": {
+   "enum": [
+    1
+   ]
+  },
+  "tool": {
+   "type": "string"
+  },
+  "exit": {
+   "type": "integer"
+  },
+  "verdict": {
+   "enum": [
+    "pass",
+    "fail"
+   ]
+  },
+  "counts": {
+   "type": "object",
+   "required": [
+    "fail",
+    "warn",
+    "info"
+   ],
+   "properties": {
+    "fail": {
+     "type": "integer"
+    },
+    "warn": {
+     "type": "integer"
+    },
+    "info": {
+     "type": "integer"
+    }
+   }
+  },
+  "findings": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/finding"
+   }
+  },
+  "source": {
+   "type": "string"
+  },
+  "rule": {
+   "enum": [
+    "onscreen",
+    "label",
+    "subtitle"
+   ]
+  },
+  "pace": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "pace_from": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "retuned": {
+   "type": "boolean"
+  },
+  "checked": {
+   "type": "integer"
+  },
+  "texts": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "label",
+     "text",
+     "t",
+     "t1",
+     "mode",
+     "pace",
+     "state",
+     "shown",
+     "need",
+     "target",
+     "rate",
+     "limit"
+    ],
+    "properties": {
+     "label": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "t": {
+      "type": "number"
+     },
+     "t1": {
+      "type": "number"
+     },
+     "mode": {
+      "enum": [
+       "onscreen",
+       "label",
+       "subtitle"
+      ]
+     },
+     "pace": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "state": {
+      "enum": [
+       "ok",
+       "warn",
+       "fail"
+      ]
+     },
+     "shown": {
+      "type": "number"
+     },
+     "need": {
+      "type": "number"
+     },
+     "target": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "rate": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "limit": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "notes": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  }
+ },
+ "$defs": {
+  "finding": {
+   "type": "object",
+   "required": [
+    "kind",
+    "severity",
+    "message",
+    "t",
+    "t1",
+    "evidence"
+   ],
+   "properties": {
+    "kind": {
+     "type": "string"
+    },
+    "severity": {
+     "enum": [
+      "fail",
+      "warn",
+      "info"
+     ]
+    },
+    "message": {
+     "type": "string"
+    },
+    "t": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "t1": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "evidence": {
+     "type": "object"
+    }
+   }
+  }
+ }
+}

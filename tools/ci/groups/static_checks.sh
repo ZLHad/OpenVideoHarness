@@ -95,7 +95,7 @@ for f in sys.stdin.read().splitlines():
       if [ -f "$f" ]; then s=$(wc -c < "$f"); [ "$s" -gt 8000000 ] && echo "$f: $((s / 1000000)) MB, over 8 MB"; fi
     done)
   if [ -n "$out" ]; then echo "$out"; bad "videos or large files in git"; else ok "no videos or files over 8 MB in git"; fi
-  # every read of a service's key goes through tools/keys.py (tools/ci/py/keyreads.py; it ran with Studio's settings page
+  # every read of a service's key goes through tools/keys.py (tools/ci/py/static_checks/keyreads.py; it ran with Studio's settings page
   # until Studio left this repository)
-  if out=$(python3 tools/ci/py/keyreads.py 2>&1); then ok "keys: $out"; else bad "keys: $out"; fi
+  if out=$(python3 "$ROOT/tools/ci/py/static_checks/keyreads.py" 2>&1); then ok "keys: $out"; else bad "keys: $out"; fi
 }

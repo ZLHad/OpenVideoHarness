@@ -94,6 +94,12 @@ console.log(out.join(" "))' 2>&1)
   printf '%s' '[{"id":"f","text":"CLAUDE.md router","start":0,"end":1.2},{"id":"g","text":"短","start":2,"end":2.9}]' > "$tl/flash.json"
   a=$(vh readcheck "$tl/flash.json"); rc=$?
   case "$rc:$a" in 1:*"FAIL f"*"floor  1.55s"*"FAIL g"*"floor  1.50s"*"2 FAIL"*) ok "readcheck: under the floor FAILs, and nothing passes under 1.5 s" ;; *) bad "readcheck floor (rc $rc): $a" ;; esac
+  # --json: the record on stdout, the lines on stderr; a WARN is readcheck.pace, a FAIL readcheck.floor
+  vh readcheck "$tl/label.json" --json >"$tl/w.json" 2>/dev/null; vh readcheck "$tl/flash.json" --json >"$tl/f.json" 2>"$tl/f.err"; rc=$?
+  a=$(python3 "$ROOT/tools/ci/py/decision_checks/readcheck_json.py" "$tl/w.json" "$tl/f.json" </dev/null 2>&1)
+  if [ "$rc" = 1 ] && [ "$a" = "0 pass 0/1 readcheck.pace 3 | 1 fail 2/0 readcheck.floor 2" ] && grep -q "2 FAIL" "$tl/f.err"
+  then ok "readcheck --json: the record on stdout (a WARN under the pace, FAILs under the floor, each text's numbers), the lines on stderr"
+  else bad "readcheck --json (exit $rc): $a | $(tail -c 300 "$tl/f.err")"; fi
   printf '%s\n' '# BRIEF' '- Pace: relaxed  <!-- relaxed | normal | brisk -->' > "$tl/BRIEF.md"
   a=$(vh readcheck "$tl/label.json"); b=$(vh readcheck "$tl/label.json" --pace brisk); rc=$?
   case "$a" in *"WARN b"*"relaxed  2.00s"*"pace relaxed, Pace in"*)

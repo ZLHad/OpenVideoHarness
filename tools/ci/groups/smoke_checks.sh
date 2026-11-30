@@ -761,6 +761,29 @@ print(s.duration_tag({"DURATION-eng": "00:00:03.000000000"}), s.duration_tag({"E
     a=$(vh check "$t/still.mp4" 2>&1); rc=$?
     case "$rc:$a" in 0:*"motion: "*"1 hard cut(s)"*"static: 1 stretch(es) of 3 s or more"*"2.00–6.00 s (frozen)"*"cuts: 1 hard cut(s) from dark to bright"*"2.00 s"*) ok "check --motion: a still stretch and a cut from dark to bright are warnings, the exit status untouched" ;;
       *) bad "check on a still stretch and a bright cut (rc $rc): $a" ;; esac
+    # three still stretches, black, dark and grey, between moving ones: each is said by one detector. The black one is black,
+    # not also frozen; the dark one (a still star field: 3 % of the pixels white, which blackdetect at full size does not call
+    # black but the scan at 192x108 would) is frozen and still, and counts towards the still share like the grey one
+    ffmpeg -nostdin -v error -f lavfi -i "color=c=black:s=1920x1080:r=30:d=3.2" -f lavfi -i "testsrc2=s=1920x1080:r=30:d=1" \
+      -f lavfi -i "color=c=black:s=1920x1080:r=30:d=0.0334,geq=lum='if(lt(random(1),0.03),255,0)':cb=128:cr=128,loop=loop=95:size=1,setpts=N/30/TB" \
+      -f lavfi -i "testsrc2=s=1920x1080:r=30:d=1" -f lavfi -i "color=c=0x808080:s=1920x1080:r=30:d=3.2" \
+      -filter_complex "[0]format=yuv420p[a];[1]format=yuv420p[b];[2]format=yuv420p[c];[3]format=yuv420p[d];[4]format=yuv420p[e];[a][b][c][d][e]concat=n=5:v=1:a=0" \
+      -c:v libx264 -preset ultrafast -crf 18 "$t/dark.mp4"
+    da=$(vh check "$t/dark.mp4" 2>&1); vh check "$t/dark.mp4" --json >"$t/dark.json" 2>/dev/null; db=$(python3 "$ROOT/tools/ci/py/smoke_checks/dark_still.py" "$t/dark.json" </dev/null)
+    if case "$db" in "0.0 | 4.3,8.4 | 4.2,8.4 | 5"[0-9]) true ;; *) false ;; esac && ! printf '%s' "$da" | grep -q "a frozen picture 0.00"
+    then ok "check: a still black stretch is black only, a dark one that is not black is frozen and still, so the freeze lines and the still share agree"
+    else bad "check on black, dark and grey still stretches (black | freeze | static | still %: $db): $(printf '%s' "$da" | grep -E 'black|frozen|still|static')"; fi
+    # the opening: 4 s of a still picture before anything moves is a warning (a line and check.opening), the exit status
+    # untouched; a film moving from its first frame says its events and is not warned
+    ffmpeg -nostdin -v error -f lavfi -i "color=c=0x305070:s=320x180:r=30:d=4" -f lavfi -i "testsrc2=s=320x180:r=30:d=2" \
+      -filter_complex "[0]format=yuv420p[a];[1]format=yuv420p[b];[a][b]concat=n=2:v=1:a=0" "$t/calm.mp4"
+    ffmpeg -nostdin -v error -f lavfi -i "testsrc2=s=320x180:r=30:d=6" -pix_fmt yuv420p "$t/busy.mp4"
+    oa=$(vh check "$t/calm.mp4" 2>&1); vh check "$t/calm.mp4" --json >"$t/calm.json" 2>/dev/null; ob=$(python3 "$ROOT/tools/ci/py/smoke_checks/opening_line.py" "$t/calm.json" </dev/null)
+    oc=$(vh check "$t/busy.mp4" 2>&1); vh check "$t/busy.mp4" --json >"$t/busy.json" 2>/dev/null; od=$(python3 "$ROOT/tools/ci/py/smoke_checks/opening_line.py" "$t/busy.json" </dev/null)
+    if [ "$ob|$od" = "0 0 True 1|0 1 False 0" ] && case "$oa" in *"opening: 0 picture events in the first 3 s, under 1"*"opening (1): "*"recipes list --intent hook"*) true ;; *) false ;; esac \
+      && case "$oc" in *"opening: 1 picture event in the first 3 s"*) true ;; *) false ;; esac
+    then ok "check: an opening where nothing happens for 3 s is a warning with a way out (a hook recipe); one moving from its first frame says its events and is not warned"
+    else bad "check on a calm and a busy opening ($ob | $od): $(printf '%s' "$oa" | grep opening) | $(printf '%s' "$oc" | grep opening)"; fi
     # the ways out (tools/remedies.json) after the lines, for the kinds found: a still stretch → breath recipes, a bright cut → rising seams
     case "$a" in *"ways out (tools/remedies.json"*"static (1): "*"bin/vh recipes list --role breath"*"cut (1): "*"bin/vh recipes list --family seam --jump rise"*) ok "check names a way out for what it found (a breath recipe for a still stretch, a rising seam for a bright cut), from tools/remedies.json" ;;
       *) bad "check's ways out: $(printf '%s' "$a" | tail -c 600)" ;; esac
@@ -1010,6 +1033,19 @@ print([x["evidence"]["duration"] for x in f])')
       uv run -q --no-project --with numpy --with scipy python "$ROOT/tools/audio/music.py" "$t/qs/np.json" "$t/qs/np.wav" >/dev/null 2>&1
       a=$(python3 -c 'import json, sys; b = json.load(open(sys.argv[1])); print(b.get("unmapped"), len(b.get("notes", [])))' "$t/qs/np.beats.json" 2>&1)
       case "$a" in "['piano#0'] 1") ok "music: the note map says which parts it leaves out (unmapped; a texture plays no notes)" ;; *) bad "music: unmapped in the beat map: $a" ;; esac
+      # SFX density: hero hits under 0.5 s apart or over 4 in 3 s are a warning with their times (a layered hit within 0.1 s
+      # is one; clicks are details, not counted); the same list under looser numbers, and a sparse one, say nothing
+      printf '%s' '[{"t": 1.0, "sfx": "impact"}, {"t": 1.3, "sfx": "boom"}, {"t": 1.35, "sfx": "impact"}, {"t": 2.0, "sfx": "impact"},' \
+        '{"t": 2.6, "sfx": "boom"}, {"t": 3.2, "sfx": "impact"}, {"t": 4.0, "sfx": "click"}, {"t": 4.1, "sfx": "click"}, {"t": 4.2, "sfx": "click"}]' > "$t/qs/crowd.json"
+      ffmpeg -nostdin -v error -y -f lavfi -i "sine=f=220:r=48000:d=6" -ac 2 "$t/qs/tone.wav"
+      printf '%s' '[{"t": 1.0, "sfx": "impact"}, {"t": 2.5, "sfx": "boom"}, {"t": 4.0, "sfx": "click"}, {"t": 4.1, "sfx": "click"}, {"t": 4.2, "sfx": "click"}]' > "$t/qs/sparse.json"
+      a=$(qs "$t/qs/tone.wav" --events "$t/qs/crowd.json" 2>&1); rc=$?
+      b=$(qs "$t/qs/tone.wav" --events "$t/qs/crowd.json" --sfx-gap 0.2 --sfx-per 6 2>&1); rb=$?
+      c=$(qs "$t/qs/tone.wav" --events "$t/qs/sparse.json" 2>&1); rc2=$?
+      if [ "$rc:$rb:$rc2" = 0:0:0 ] && case "$a" in *"SFX density — WARNING, not a failure: the hero sounds crowd each other (2 finding(s)"*"1 pair(s) under 0.5 s apart: 1.00/1.30 s"*"5 in 3 s from 1.00 s (to 3.20 s), over 4"*"(2 crowded SFX above)"*) true ;; *) false ;; esac \
+        && case "$b|$c" in *"SFX density: the hero sounds stand 0.2 s apart or more, 6 at most in 3 s (5 hit(s))"*"|"*"SFX density: the hero sounds stand 0.5 s apart or more, 4 at most in 3 s (2 hit(s))"*) true ;; *) false ;; esac
+      then ok "qa: hero sounds crowding each other (under --sfx-gap apart, over --sfx-per in --sfx-window) are a warning with their times, not a failure; looser numbers or a sparse list say nothing"
+      else bad "qa SFX density ($rc/$rb/$rc2): $(printf '%s' "$a" | grep -A2 density) | $(printf '%s' "$b$c" | grep density)"; fi
       # what qa and beats are given by mistake (a missing beat map, as --beats too, a missing mix, a list where the beat
       # map goes, a file that is not audio, a missing track, no track): one line that names it and exit 2, no traceback; the
       # event list where the beat map goes, beside --beats, gets the command with - in its place

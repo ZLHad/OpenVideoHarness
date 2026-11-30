@@ -32,7 +32,7 @@ bin/vh frames projects/<date>-<slug> --at 1,5,9    # 模板自带一支 23 秒�
 | `audio/timeline.zh.json` | 示例旁白的时间轴（合成的，不是配音）。真片子跑 `bin/vh tts` 覆盖它 |
 | `assets/` | 图片等素材，在 `FILM.images` 里登记 |
 
-示例片的 `src/50-shots.js` 和 `audio/timeline.zh.json` 是成对的，开工时两样一起换掉：写 `audio/script.txt`（每行 `@id 一句旁白`），跑 `bin/vh tts`，再照着新的 id 写镜头。
+示例片的 `src/50-shots.js` 和 `audio/timeline.zh.json` 是成对的，开工时两样一起换掉（`src/50-shots.js` 开头那行 `OVH:PLACEHOLDER` 也删掉：它还在，或者这个文件还是原样的示例，`bin/vh check` 判失败）：写 `audio/script.txt`（每行 `@id 一句旁白`），跑 `bin/vh tts`，再照着新的 id 写镜头。
 
 设定都在 `src/00-core.js` 开头的 `FILM` 里，每项一行注释（语言、旁白前后留多久、字号下限、字幕、颗粒、片头片尾的淡入淡出、界面颜色、图片）；这支片子要改的，在 `src/50-shots.js` 里用 `Object.assign(FILM, {…})` 改。
 

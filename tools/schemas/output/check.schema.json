@@ -49,7 +49,22 @@
    "properties": {
     "moving": {"type": "number"},
     "still_share": {"type": "number"},
-    "cuts": {"type": "number"}
+    "cuts": {"type": "number"},
+    "opening": {
+     "type": "object",
+     "description": "The first seconds (tools/isoframes.py --motion): absent in a record made before it was kept.",
+     "required": ["seconds", "events", "cuts", "starts", "first", "still_share", "least", "warn"],
+     "properties": {
+      "seconds": {"type": "number"},
+      "events": {"type": "integer"},
+      "cuts": {"type": "integer"},
+      "starts": {"type": "integer"},
+      "first": {"type": ["number", "null"]},
+      "still_share": {"type": "number"},
+      "least": {"type": "integer"},
+      "warn": {"type": "boolean"}
+     }
+    }
    }
   },
   "findings": {"type": "array", "items": {"type": "object", "required": ["kind", "severity", "message"]}},

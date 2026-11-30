@@ -22,7 +22,9 @@ import schemalite   # noqa: E402
 
 SCHEMAS = HERE / "schemas" / "output"
 ALL = ("status", "activity", "versions", "check", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
-       "history-save", "history-diff", "history-restore", "gate", "new", "proxy", "thumbs", "words", "settings", "version", "studio")
+       "history-save", "history-diff", "history-restore", "gate", "new", "proxy", "thumbs", "words", "settings", "version", "studio",
+       "readcheck", "textcheck", "determinism")
+PAGE_TOOLS = ("textcheck", "determinism")   # these draw in a headless Chrome: run when the page tools find one (on CI, always)
 
 
 class VH:
@@ -103,11 +105,19 @@ def fixture(t, sh):
         write(f"{b}/{f}", "# x\n")
     for f in ("out/versions/versions.json", "assets/ledger.json", "edit.json", "out/review/gate-1.json"):
         write(f"{b}/{f}", "not json")
+    # readcheck's: a text read in its time, one under the pace's target, one under the floor
+    write(f"{t}/texts.json", json.dumps([{"text": "一句够长的话，读得完", "start": 0, "end": 4}, {"text": "中等长度的一句话", "start": 4, "end": 6.2},
+                                         {"text": "这里只亮了一下", "start": 7, "end": 7.5}], ensure_ascii=False))
     write(f"{b}/out/x.mp4", "no film here")
     return vh, p, z, e, has_film
 
 
-def outputs(vh, p, z, e, has_film):
+def chrome(vh):
+    """Do the page tools find a headless Chrome? (asked of a page that is not there: none starts, as tools/ci/lib.sh's film_chrome)"""
+    return "needs a headless Chrome" not in vh("frames", str(ROOT / "tools" / "film" / "fixture" / "no-such-page.html"), "--at", "0").stderr
+
+
+def outputs(vh, p, z, e, has_film, t, browser):
     """{name: [(the command as a line, what it printed)]}: each --json output of the fixture. Exit status 0, but a failed check's."""
     runs = [("status", ["status", p]), ("status", ["status", z]), ("activity", ["activity", p]), ("activity", ["activity", z]), ("versions", ["versions", p]),
             ("commands", ["commands"]), ("commands", ["commands", "--stage", "8"]),
@@ -115,7 +125,10 @@ def outputs(vh, p, z, e, has_film):
             ("artifacts-list", ["artifacts", "list", z]), ("projects", ["projects"]), ("cancel", ["cancel", p]), ("timeline", ["timeline", p, "--resolved"]), ("timeline", ["timeline", z, "--resolved"]), ("timeline", ["timeline", e, "--resolved"]), ("history", ["history", "list", p]),
             ("history-save", ["history", "save", p]), ("history-diff", ["history", "diff", p]), ("history-restore", ["history", "restore", p, "NOTES.md", "--at", "s1"]), ("gate", ["gate", z, "1", "--page"]), ("new", ["new", "math", "ci-contract-too"]),
             ("words", ["words", z]), ("words", ["words", f"{z}/SCRIPT.md", "--all"]), ("settings", ["settings"]),
-            ("version", ["version"]), ("studio", ["studio", "--where"])]
+            ("version", ["version"]), ("studio", ["studio", "--where"]), ("readcheck", ["readcheck", f"{t}/texts.json"])]
+    if browser:
+        runs.append(("textcheck", ["textcheck", str(ROOT / "tools" / "textcheck" / "fixture"), "--out", f"{t}/textcheck"]))
+        runs.append(("determinism", ["determinism", str(ROOT / "tools" / "film" / "fixture" / "index.html"), "--samples", "1", "--out", f"{t}/determinism"]))
     if has_film:
         runs.insert(0, ("check", ["check", f"{p}/out/final.mp4"]))   # first: status and the others have its record
         runs.append(("peaks", ["peaks", f"{p}/out/final.mp4", "--bins", "8"]))
@@ -128,7 +141,7 @@ def outputs(vh, p, z, e, has_film):
                 f.write(f"a line for {name}\n")
         r = vh(*args, "--json")
         said = " ".join(args).replace(str(Path(p).parent), "…")
-        if r.returncode not in ((0, 1) if name == "check" else (0,)):
+        if r.returncode not in ((0, 1) if name in ("check", "readcheck", "textcheck", "determinism") else (0,)):
             bad.append(f"{said} --json: exit {r.returncode}: {r.stderr[-300:]}")
             continue
         try:
@@ -138,10 +151,13 @@ def outputs(vh, p, z, e, has_film):
     return out, bad
 
 
-def failures(t, p):
+def failures(t, p, browser):
     """(the arguments without --json, the exit status, the code, the words are the same without --json)."""
     plain, broken = f"{t}/plain", f"{t}/bad"
-    return [
+    drawn = [(f"textcheck {t}/nope", 2, "not_found", True), (f"textcheck {t}/texts.json --bogus", 2, "usage", True),
+             (f"determinism {t}/nope", 2, "not_found", True), (f"determinism {t}/texts.json --bogus", 2, "usage", True)] if browser else []
+    return drawn + [
+        ("readcheck", 2, "usage", False), (f"readcheck {t}/nope.json", 2, "not_found", True), (f"readcheck {broken}/BRIEF.md", 2, "invalid", True),
         ("version --bogus", 2, "usage", True), ("studio nope", 2, "no_project", True),
         ("status", 2, "usage", False), ("status nope", 2, "no_project", True), (f"status {plain}", 2, "no_project", True),
         ("activity", 2, "usage", False), ("activity nope", 2, "no_project", True), (f"activity {plain}", 2, "no_project", True),
@@ -198,7 +214,10 @@ def main(argv):
     t = str(Path(tempfile.mkdtemp(prefix="vh-contract.")).resolve())
     try:
         vh, p, z, e, has_film = fixture(t, sh)
-        out, bad = outputs(vh, p, z, e, has_film)
+        browser = chrome(vh)
+        out, bad = outputs(vh, p, z, e, has_film, t, browser)
+        if not browser and os.environ.get("CI") == "true":   # as tools/ci/lib.sh's no_chrome: a skip on a machine of one's own, a failure on CI
+            bad.append("no Chrome, Chromium or chrome-headless-shell on this CI runner: textcheck and determinism --json were not run")
         schemas = {}
         for name in ALL:
             f = SCHEMAS / f"{name}.schema.json"
@@ -211,6 +230,8 @@ def main(argv):
             if odd:
                 bad.append(f"{f.name}: keywords tools/schemalite.py does not read: {sorted(odd)}")
         extra = sorted({f.name[:-len(".schema.json")] for f in SCHEMAS.glob("*.schema.json")} - set(ALL))
+        if not browser:   # (not run here: nothing to hold their schemas to)
+            schemas = {k: v for k, v in schemas.items() if k not in PAGE_TOOLS}
         bad += [f"{x}.schema.json: no command here holds an output to it" for x in extra]
         n = 0
         for name, docs in out.items():
@@ -241,7 +262,7 @@ def main(argv):
         # every failure, with and without --json
         sch = schemas.get("error", True)
         bad, n = [], 0
-        for args, want, code, same in failures(t, p):
+        for args, want, code, same in failures(t, p, browser):
             n += 1
             a = args.split()
             r = vh(*a, "--json")

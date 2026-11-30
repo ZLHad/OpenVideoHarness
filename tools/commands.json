@@ -2032,11 +2032,12 @@
       ],
       "usage": [
         {
-          "synopsis": "determinism <project|page.html> [--at t,t…] [--samples 6] [--min-psnr 45] [--frame-timeout 120]",
+          "synopsis": "determinism <project|page.html> [--at t,t…] [--samples 6] [--min-psnr 45] [--frame-timeout 120] [--json]",
           "text": [
             "is each frame a function of t? draws the same t in one browser in two orders and in a second browser, compares them, and again with the real clock;",
             "an edit list (edit.json) is sampled run by run: two frames inside each, and either side of each cut;",
-            "no --motion-blur: its sub-frames are the page at other times of the same function of t (--at 1.0167,… looks at them)"
+            "no --motion-blur: its sub-frames are the page at other times of the same function of t (--at 1.0167,… looks at them);",
+            "--json: the verdict as a record on stdout in bin/vh check's shape (tools/schemas/output/determinism.schema.json: each moment's PSNR three ways), the lines on stderr"
           ]
         }
       ]
@@ -2108,12 +2109,13 @@
       ],
       "usage": [
         {
-          "synopsis": "readcheck <texts.json|project|index.html> [--pace relaxed|normal|brisk] [--mode onscreen|label|subtitle] [--lang zh|en]",
+          "synopsis": "readcheck <texts.json|project|index.html> [--pace relaxed|normal|brisk] [--mode onscreen|label|subtitle] [--lang zh|en] [--json]",
           "text": [
             "reading time, no fixed seconds: FAIL under one brisk read (CJK/7 + other/20 + 0.8 s, at least 1.5 s; exit 1), WARN under the target of the BRIEF's",
             "Pace (exit 0); subtitles within reading speed. data-read=\"subtitle\"|\"label\" and data-pace=\"…\" mark clips",
             "readcheck --budget <s>: how many characters fit in a span · readcheck <page.html|project> --export [--out f] [--force]: export timed text without checking; canvas-film --out f saves and checks",
-            "a canvas-film project (film.html): reads and captions from window.film.texts; normal checks use a temporary snapshot"
+            "a canvas-film project (film.html): reads and captions from window.film.texts; normal checks use a temporary snapshot",
+            "--json: the check as a record on stdout in bin/vh check's shape (tools/schemas/output/readcheck.schema.json: each text's numbers, findings readcheck.floor | pace | subtitle), the lines on stderr"
           ]
         }
       ]
@@ -2132,13 +2134,14 @@
       ],
       "usage": [
         {
-          "synopsis": "textcheck <project|page.html> [--texts f.json] [--min-visible 0.7] [--min-contrast 3] [--samples 3] [--scan-step 1] [--caption-step 0.5] [--caption-close 0.12] [--ui-step 1] [--ui-share 0.002] [--out dir] [--soft-gl] [--frame-timeout 120] [--timeout 900]",
+          "synopsis": "textcheck <project|page.html> [--texts f.json] [--min-visible 0.7] [--min-contrast 3] [--samples 3] [--scan-step 1] [--caption-step 0.5] [--caption-close 0.12] [--ui-step 1] [--ui-share 0.002] [--out dir] [--soft-gl] [--frame-timeout 120] [--timeout 900] [--json]",
           "text": [
             "text drawn into a canvas, which npx hyperframes check cannot see: a read covered by the picture (under 70% of it",
             "shows), under 3:1, outside or cut by the frame, or under a DOM caption (exit 1); canvas text outside the registry",
             "and captions over a bright picture warn, and so does a scene drawing under the interface (a page with window.film.ui(t)",
             "and frame(t, { layer: \"scene\" })). The composition opts in with window.film = { frame(t), duration, texts? }",
-            "(engines/CONTRACT.md; the older window.__vh = { draw(t), texts? } still works)"
+            "(engines/CONTRACT.md; the older window.__vh = { draw(t), texts? } still works)",
+            "--json: the verdict as a record on stdout in bin/vh check's shape (tools/schemas/output/textcheck.schema.json), the lines on stderr; every number stays in textcheck.json"
           ]
         }
       ]
@@ -2389,12 +2392,13 @@
     },
     {
       "name": "check",
-      "summary": "Check a rendered video: the probe, the BRIEF's spec, gate ① on record (and gate ②, for a film whose plan has it: any whole film, not an animatic or a part), black, freeze and silence, isolated frames, motion, subtitles, colour tags, loudness and the publishing copy; --against a 1080p cut.",
+      "summary": "Check a rendered video: the probe, the BRIEF's spec, gate ① on record (and gate ②, for a film whose plan has it: any whole film, not an animatic or a part), the film no longer its engine's template, black, freeze and silence, isolated frames, motion, subtitles, colour tags, loudness and the publishing copy; --against a 1080p cut.",
       "when": "on every draft, and once before release (CLAUDE.md's floors)",
       "stages": ["8", "7", "9"],
       "reads": [
         "<video>",
         "<project>/BRIEF.md, REVIEW.md, DECISIONS.md, confirmed.json, PACKAGING.md",
+        "<project>'s film page (film.html, index.html or studio.html; with edit.json, the pages it names) and the scripts it loads",
         "the .srt beside the video"
       ],
       "writes": [
@@ -2405,7 +2409,8 @@
           "synopsis": "check <video|project> [--allow t,t…] [--against <ref.mp4>] [--json]",
           "text": [
             "a project (a folder, or its name): its newest film, and it says which (a copy bin/vh deliver made or an animatic only when there is nothing else); none yet: exit 2, render first",
-            "ffprobe + the BRIEF's spec (size, rate, length; exit 1 on a mismatch) + gate ①",
+            "ffprobe + the BRIEF's spec (size, rate, length; exit 1 on a mismatch) + the film still its engine's template (the example unchanged,",
+            "the templates' OVH:PLACEHOLDER marker left in, or the BRIEF's Output size or rate or its Resolution still {…}: exit 1; not a sample under out/review/) + gate ①",
             "on record in a standard or studio project (REVIEW.md, DECISIONS.md; exit 1 without it) + the",
             "publishing copy in PACKAGING.md against the platforms' length limits (a warning) +",
             "subtitles (its tracks and the .srt beside it) shorter than it takes to read them (a warning) +",
@@ -2459,7 +2464,7 @@
     },
     {
       "name": "qa",
-      "summary": "QA of the final mix: silence, dropouts, pumping, clicks and the cue check; qa mix: a profile mix's level report.",
+      "summary": "QA of the final mix: silence, dropouts, pumping, clicks and the cue check, sound effects repeated or crowded; qa mix: a profile mix's level report.",
       "when": "after mix, before mux",
       "stages": ["8", "7"],
       "reads": [
@@ -2476,7 +2481,9 @@
           "synopsis": "qa <mix> [beats.json] [events.json] [--stems DIR]",
           "text": [
             "final-mix QA: silence, dropouts, pumping, clicks + cue check (+ qa mix) (exit 1 on fail);",
-            "a dropout, dip or click burst the score asks for: confirm it in the project's confirmed.json (the confirm? line)"
+            "a dropout, dip or click burst the score asks for: confirm it in the project's confirmed.json (the confirm? line);",
+            "with events, two warnings: the same sound back to back, and loud sounds crowding each other (the hero class: under",
+            "--sfx-gap 0.5 s apart, over --sfx-per 4 in --sfx-window 3 s; --sfx-class hero,detail or all counts more), with their times"
           ]
         },
         {

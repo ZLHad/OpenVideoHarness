@@ -982,7 +982,7 @@ cmd_textcheck() { # canvas text covered or too faint (tools/textcheck/textcheck.
   local b=${CHROME_PATH:-} d
   if [ -z "$b" ] || [ ! -x "$b" ]; then
     d=$(arg_dir "$@")
-    b=$(hf_shell_any "$d") || b=$(chrome_path) || { echo "$c_no bin/vh textcheck needs a headless Chrome: $(chrome_hint "$d"), install Chrome or Chromium, or set CHROME_PATH" >&2; exit 2; }
+    b=$(hf_shell_any "$d") || b=$(chrome_path) || vh_fail missing_tool 2 "$c_no bin/vh textcheck needs a headless Chrome: $(chrome_hint "$d"), install Chrome or Chromium, or set CHROME_PATH"
     hf_chrome "$d" >/dev/null || echo "$c_wa not the chrome-headless-shell hyperframes render uses for this project, so text can lay out a little differently in the film ($(chrome_hint "$d") fetches it)" >&2
   fi
   exec node "$ROOT/tools/textcheck/textcheck.mjs" --browser "$b" "$@"
@@ -1031,7 +1031,7 @@ cmd_film_tool() { # $1: frames | render | determinism | cues | fonts | patch (to
            ACT_SUMMARY="refused: no record of gate ① (REVIEW.md)"; exit 1; fi ;;
     esac
   fi
-  b=$(film_browser "$tool" "$(arg_dir "$@")") || exit 2
+  b=$(film_browser "$tool" "$(arg_dir "$@")" 2>/dev/null) || vh_fail missing_tool 2 "$(film_browser "$tool" "$(arg_dir "$@")" 2>&1 >/dev/null)"   # (said once, the same words, in the error's shape with --json)
   exec node "$ROOT/tools/film/$tool.mjs" --browser "$b" "$@"
 }
 on_ctrl_c() { # on_ctrl_c <command…>: run it; a Ctrl-C while it runs ends bin/vh (ctrl_c_exit) whatever the command exits with
@@ -1159,6 +1159,7 @@ cmd_hf_init() { # HyperFrames 0.8.x `init` installs skills GLOBALLY (~/.claude/s
   # @font-face, so every render, snapshot and check requests it from Google Fonts and hangs where that is blocked: declare
   # system fonts through local() instead, as styles/_swatch/fonts.css does (in the scaffold, before the copy)
   python3 "$ROOT/tools/hfinit.py" fonts "$tmp/hf/index.html" && font=local   # tools/hfinit.py check states the rule
+  python3 "$ROOT/tools/hfinit.py" mark "$tmp/hf/index.html" || true   # the templates' placeholder marker: bin/vh check fails the film until it goes (tools/templatecheck.py)
   if [ -n "$h" ]; then   # 4:5 and 3:4 have no preset: the portrait scaffold, its height set in the three places it is written
     python3 - "$tmp/hf/index.html" "$h" <<'PY' || echo "$c_wa could not set the composition to 1080x$h: set the viewport, the CSS height and data-height in index.html by hand"
 import sys
@@ -1301,6 +1302,18 @@ cmd_check() {
       *) echo "$c_wa gate record check failed: $gr"; ck_note skipped.txt $'gate\tthe gate record check failed' ;;
     esac
   fi
+  # the film still its engine's template (tools/templatecheck.py): the example page or scaffold unchanged, the templates'
+  # OVH:PLACEHOLDER marker left in a file of the film, or a BRIEF line check measures against still {…}. A placeholder is
+  # never delivered; a sketch or sample under out/review/ is not the film and is not held to it
+  if [ -n "$gp" ]; then
+    local tp tprc=0
+    tp=$(python3 "$ROOT/tools/templatecheck.py" "$gp" --film "$v" ${J:+--json "$J/template.json"} 2>&1) || tprc=$?
+    case "$tprc" in
+      0) ;;
+      1) fail=1; printf '%s\n' "$tp" | sed "s/^/$c_no template: /" ;;
+      *) echo "$c_wa template check failed: $tp"; ck_note skipped.txt $'template\tthe template check failed' ;;
+    esac
+  fi
   # an edit list's film (engines/EDIT.md): a slate left in it (an entry with no source yet) is a placeholder, never delivered;
   # an image it was drawn from that changed since is said. The record puts each finding in the entry it falls in
   local ed erc=0
@@ -1321,7 +1334,7 @@ cmd_check() {
   # isolated frames: one frame unlike both neighbours while they agree (another scene flashed in, garbled text): a capture
   # glitch too short for freezedetect, and a snapshot of that time is clean (playbook/02-verification.md, 静默失败)
   local iso rc=0 py=() ia=("$v" --motion)   # --motion: cuts that flash, still stretches, the film's motion (warnings, from the same decode)
-  [ -z "$J" ] || ia+=(--json "$J/iso.json")
+  [ -z "$J" ] || ia+=(--json "$J/iso.json" --black "$J/detect.txt")   # blackdetect's spans say which still runs are black: one detector a stretch
   [ -z "$allow" ] || ia+=(--allow "$allow")
   [ -z "$gp" ] || ia+=(--confirmed "$gp/confirmed.json")   # designed flashes confirmed for good (tools/confirm.py)
   if command -v uv >/dev/null 2>&1; then py=(uv run -q --no-project --with numpy python)
@@ -1330,7 +1343,8 @@ cmd_check() {
   elif [ ${#py[@]} = 0 ]; then echo "$c_wa isolated-frame scan skipped: it needs numpy (install uv)"; ck_note skipped.txt $'iso\tit needs numpy (install uv)'
   else
     iso=$(on_ctrl_c "${py[@]}" "$ROOT/tools/isoframes.py" "${ia[@]}") || rc=$?
-    iso=$(printf '%s\n' "$iso" | sed -e "s/^  static:/$c_wa static:/" -e "s/^  cuts:/$c_wa cuts:/" -e "s/^  ending:/$c_wa ending:/" -e "s/^  periodic:/$c_wa periodic:/" -e "s/^  note:/$c_wa note:/")
+    iso=$(printf '%s\n' "$iso" | sed -e "s/^  static:/$c_wa static:/" -e "s/^  cuts:/$c_wa cuts:/" -e "s/^  ending:/$c_wa ending:/" -e "s/^  periodic:/$c_wa periodic:/" -e "s/^  note:/$c_wa note:/" \
+      -e "/^  opening: .*, under [0-9]/s/^  opening:/$c_wa opening:/")   # the opening: a line always, a warning when too little happens in it
     case "$rc:$iso" in   # uv also exits 1 when it cannot install numpy, so the words decide, not the status alone
       130:*) ctrl_c_exit ;;   # Ctrl-C: on_ctrl_c ended the scan's subshell
       0:*) echo "$c_ok $iso" ;;
@@ -1411,7 +1425,7 @@ cmd_check() {
     fi
   fi
   local status=0
-  [ "$rc" != 1 ] && [ "$fail" = 0 ] || status=1   # exit 1 on isolated frames, a spec mismatch, no gate ① on record, a slate left or a scale FAIL; the other findings are for review
+  [ "$rc" != 1 ] && [ "$fail" = 0 ] || status=1   # exit 1 on isolated frames, a spec mismatch, no gate ① on record, the template left, a slate left or a scale FAIL; the other findings are for review
   # the record: out/check/<name>.check.json in the video's project (bin/vh status reads the last); with --json, on stdout too
   local ra=("$v" --dir "$J" --exit "$status")
   [ -z "$allow" ] || ra+=(--allow "$allow"); [ -z "$against" ] || ra+=(--against "$against")

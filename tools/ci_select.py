@@ -253,7 +253,9 @@ class Script:
             return {f}
         if f in self.memo:
             return self.memo[f]
-        call = re.compile(rf"(^|[^A-Za-z0-9_]){re.escape(f)}([^A-Za-z0-9_]|$)", re.M)
+        # a call: the name as a word, not after a dot (Python in a group's line calling R.library_checks(lib) is a module's
+        # function, not this bash one)
+        call = re.compile(rf"(^|[^A-Za-z0-9_.]){re.escape(f)}([^A-Za-z0-9_]|$)", re.M)
         if call.search(self.top):
             return {ALL}   # the top or the dispatch calls it: every run does
         out = set()
@@ -687,9 +689,12 @@ def layout(virtual, script, groups):
 
 def py_layout(virtual, groups, root=ROOT):
     """What the Python of tools/ci/py/<group>/ breaks of its layout: each .py file in the folder of a group of the
-    table, named in code (not a comment) by that group's file and by no other file of tools/ci.sh's, so that a change to
-    it needs that group alone (what tools/ci.sh --changed runs). [problems], the number of files."""
+    table (none at the top of tools/ci/py/), named in code (not a comment) by that group's file and by no other file of
+    tools/ci.sh's, so that a change to it needs that group alone (what tools/ci.sh --changed runs). [problems], the
+    number of files."""
     out, files = [], sorted(p.relative_to(root).as_posix() for p in (Path(root) / CI_PY).glob("*/**/*.py") if p.is_file())
+    loose = sorted(p.relative_to(root).as_posix() for p in (Path(root) / CI_PY).glob("*.py") if p.is_file())
+    out += [f"{f}: in no group's folder (the group whose file runs it: {CI_PY}/<group>/{Path(f).name})" for f in loose]
     code = [re.sub(r"(^|\s)#.*$", "", x) for x in virtual.lines]
     for f in files:
         g = py_group(f)

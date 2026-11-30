@@ -1,5 +1,6 @@
 // src/50-shots.js · THIS FILM: its settings, chapters and shots. The rest of src/ is the engine (engines/canvas-film/).
 // What is here now is an example that goes with the example narration in audio/timeline.zh.json: replace both.
+// OVH:PLACEHOLDER: bin/vh check fails the film while this line is here; delete it once the example is replaced
 //
 // A shot: { id, at, tin, cam, light, nocap, see, o, draw(t, s) }
 //   at     when it starts: a cue ("@a2", "@a2:第一张", "@a2>", each with an optional +0.3 / -0.2) or seconds; it runs

@@ -3,7 +3,7 @@
 //
 // usage: node tools/textcheck/textcheck.mjs <project | composition.html> --browser <chrome> [--texts f.json]
 //          [--min-visible 0.7] [--min-contrast 3] [--samples 3] [--scan-step 1] [--caption-step 0.5] [--caption-close 0.12]
-//          [--ui-step 1] [--ui-share 0.002] [--out dir] [--soft-gl] [--frame-timeout 120] [--timeout 900]
+//          [--ui-step 1] [--ui-share 0.002] [--out dir] [--soft-gl] [--frame-timeout 120] [--timeout 900] [--json]
 //        (bin/vh textcheck finds the browser: CHROME_PATH, the chrome-headless-shell `hyperframes render` uses for the
 //         project, the newest one in ~/.cache/puppeteer, then Chrome or Chromium)
 //
@@ -60,10 +60,20 @@
 // <project>/out/check/textcheck. Exit: 0 no read failed (warnings allowed) · 1 a registered read is covered, under the
 // contrast, outside or cut by the frame, or under a caption, or the frame function threw · 2 could not check (no
 // window.film.frame nor window.__vh.draw, the page did not load, no browser, or no canvas text measured at all): not a pass.
+//
+// --json: the verdict as a record on stdout, every line above on stderr (tools/schemas/output/textcheck.schema.json, the
+// shape of bin/vh check --json): {"version": 1, "tool", "page", "size", "duration", "registry", "exit", "verdict", "counts":
+// {"fail", "warn", "info"}, "reads": {"registered", "ok", "fail"}, "findings": [{"kind", "severity", "message", "t", "t1",
+// "evidence"}], "numbers", "crops"}. Kinds: textcheck.read (a registered read covered, under the contrast, outside or cut by
+// the frame, or under a caption) and textcheck.error (the frame function threw) fail; textcheck.extra, textcheck.caption,
+// textcheck.ui, textcheck.missing, textcheck.unmeasured, textcheck.not_drawn, textcheck.window, textcheck.unstable warn;
+// textcheck.faded and textcheck.dom are said. Nothing measured (exit 2), and any other exit 2: tools/jsonerr.py's shape.
+import "../film/jsonout.mjs";   // first: with --json, the lines a person reads go to stderr from here on
 import fs from "node:fs";
 import path from "node:path";
 import { BrowserGone, launchTab, serve } from "./browser.mjs";
 import "../film/activity.mjs";   // bin/vh exec's into this: the run's end line in the project's activity log
+import { failure, mark, record } from "../film/jsonout.mjs";
 
 process.stdout.on("error", (e) => { if (e.code !== "EPIPE") throw e; });   // a reader that stops early (| head) does not leave Chrome behind
 // Node exits 1 on an unhandled rejection, which here means "a read failed"; a stray one is a failure to check (2)
@@ -88,6 +98,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (k === "--texts") textsFile = val();
   else if (k === "--out") outDir = val();
   else if (k === "--soft-gl") softGl = true;
+  else if (k === "--json") { /* tools/film/jsonout.mjs */ }
   else if (k.startsWith("-")) die(`unknown option ${k} (-h for the options)`);
   else if (target) die(`one project or composition, got ${target} and ${a}`);
   else target = a;
@@ -104,7 +115,8 @@ const envWait = Number(process.env.OVH_PAGE_TIMEOUT), waitS = envWait > 0 ? envW
 let html = path.resolve(target);
 // a project folder: its film.html (the canvas-film engine's page), else its index.html, as bin/vh frames looks
 if (fs.existsSync(html) && fs.statSync(html).isDirectory()) html = ["film.html", "index.html"].map((n) => path.join(html, n)).find((f) => fs.existsSync(f)) || path.join(html, "index.html");
-if (!fs.existsSync(html)) die(`no composition at ${html}`);
+if (!fs.existsSync(html)) { mark("not_found"); die(`no composition at ${html}`); }
+mark("failed");   // the arguments are good: an exit 2 from here on is a page or a browser that could not be checked
 const dir = path.dirname(html), project = dir;
 outDir = path.resolve(outDir || path.join(project, "out", "check", "textcheck"));
 const src = fs.readFileSync(html, "utf8"), rootTag = (src.match(/<[^>]*\bdata-composition-id\b[^>]*>/) || [""])[0];
@@ -142,7 +154,7 @@ const flags = softGl ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"
 if (process.platform === "linux") flags.push("--no-sandbox", "--disable-dev-shm-usage");
 
 let browser = null, server = null;
-const watchdog = setTimeout(async () => { console.error(`textcheck: stopped after ${opt.timeout} s (--timeout); a frame function that never returns?`); try { await browser?.close(); } catch { /* gone */ } process.exit(2); }, opt.timeout * 1000);
+const watchdog = setTimeout(async () => { mark("timeout"); console.error(`textcheck: stopped after ${opt.timeout} s (--timeout); a frame function that never returns?`); try { await browser?.close(); } catch { /* gone */ } process.exit(2); }, opt.timeout * 1000);
 watchdog.unref();
 try {
   server = await serve(dir);
@@ -360,12 +372,35 @@ try {
   // nothing measured is not a pass: no registered read was found and measured as canvas text, and no other line was seen
   const nothing = !extra.length && !reads.some((r) => r.status === "ok" || r.status === "fail");
   if (nothing) console.log(`${R} nothing measured: no canvas text found${reg.length ? " for any registered read" : ""}. Is the text drawn some other way (DOM, WebGL, images, an offscreen canvas)?`);
+  if (nothing) failure("not_found", `textcheck: nothing measured: no canvas text found${reg.length ? " for any registered read" : ""} in ${path.basename(html)}: not a pass`);
   fs.writeFileSync(path.join(outDir, "textcheck.json"), JSON.stringify({ composition: html, size: [W, H], duration: dur, registry: regFrom || null, options: opt, reads, extra, captions: caps, ui, errors }, null, 1));
   const rel = (p) => { const r = path.relative(process.cwd(), p); return r && !r.startsWith("..") ? r : p; };
   console.log(`  ${crops.size ? `crops: ${rel(outDir)}/*.png · ` : ""}every number: ${rel(path.join(outDir, "textcheck.json"))}`);
   if (nothing) process.exitCode = 2;
   else process.exitCode = failed.length || errs.length ? 1 : 0;
+  if (!nothing) {   // --json: the record (tools/schemas/output/textcheck.schema.json), each finding a kind
+    const F = [], find = (kind, severity, message, t, t1, evidence) => F.push({ kind, severity, message, t: t ?? null, t1: t1 ?? null, evidence: evidence || {} });
+    const win = (r) => ({ text: r.text, start: r.start, end: r.end });
+    for (const r of failed) find("textcheck.read", "fail", `${short(r.text)}: ${words(r.worst)}`, r.worst.t, null, { ...win(r), flags: r.worst.flags, box: r.worst.box || null, crop: r.worst.crop || null });
+    for (const e of errs) find("textcheck.error", "fail", `the frame function threw or logged an error: ${e.msg.split("\n")[0]}`, e.t);
+    for (const r of unmeasured) find("textcheck.unmeasured", "warn", `${short(r.text)}: drawn, but too small to measure at every sample`, r.start, r.end, win(r));
+    for (const r of notDrawn) find("textcheck.not_drawn", "warn", `${short(r.text)}: not drawn as canvas text at any sample`, r.start, r.end, win(r));
+    for (const r of part) find("textcheck.missing", "warn", `${short(r.text)}: not drawn at ${r.missingAt.map((t) => t.toFixed(2)).join(", ")} s, inside its window`, r.start, r.end, { ...win(r), missing_at: r.missingAt });
+    for (const r of badWin) find("textcheck.window", "warn", `${short(r.text)}: end ≤ start, not checked`, r.start, r.end, win(r));
+    for (const r of reads.filter((x) => x.faded)) find("textcheck.faded", "info", `${short(r.text)}: never fully opaque at its samples (judged anyway)`, r.start, r.end, win(r));
+    for (const r of dom) find("textcheck.dom", "info", `${short(r.text)}: DOM text, not canvas (npx hyperframes check measures it)`, r.start, r.end, win(r));
+    for (const e of extraBad) find("textcheck.extra", "warn", `${short(e.text)}: outside the registry, ${words(e.sample) || "out of the frame"}`, e.sample.t, null, { text: e.text, flags: e.sample.flags, box: e.sample.box || null, crop: e.sample.crop || null });
+    for (const c of capBad) find("textcheck.caption", "warn", `${short(c.text)}: a caption over a bright picture, ${pct(c.worst.close)} of the pixels under it within 3:1`, c.worst.t, null, { text: c.text, close: c.worst.close, box: c.worst.box || null, crop: c.worst.crop || null });
+    if (ui.ignored) find("textcheck.ui", "warn", `frame(t, { layer: "scene" }) drew the ${ui.ignored.name} too: the interface over the scene was not checked`, ui.ignored.t, null, { name: ui.ignored.name, ignored: true });
+    for (const sp of (!ui.ignored && info.ui && opt.uiStep > 0 && ui.spans) || []) find("textcheck.ui", "warn", `${sp.name}: ${(100 * sp.worst.share).toFixed(1)}% of its box over ${sp.busy ? "a busy picture" : "the scene's detail"}`, sp.from, sp.to > sp.from ? sp.to : null,
+      { name: sp.name, busy: !!sp.busy, share: sp.worst.share, at: sp.worst.at, crop: sp.worst.crop || null });
+    for (const r of unstable) find("textcheck.unstable", "warn", `${short(r.text)}: the frame drawn twice is not the same there (hard rule 1); its numbers are unreliable`, r.start, r.end, win(r));
+    const counts = { fail: F.filter((f) => f.severity === "fail").length, warn: F.filter((f) => f.severity === "warn").length, info: F.filter((f) => f.severity === "info").length };
+    record({ version: 1, tool: "bin/vh textcheck", page: html, size: [W, H], duration: dur, registry: regFrom || null, exit: process.exitCode, verdict: process.exitCode ? "fail" : "pass",
+      counts, reads: { registered: reg.length, ok: ok.length, fail: failed.length }, findings: F, numbers: path.join(outDir, "textcheck.json"), crops: crops.size ? outDir : null });
+  }
 } catch (e) {
+  failure("failed", "textcheck: " + ((e && e.message) || e));
   console.error("textcheck: " + ((e && e.message) || e) + (e instanceof Stop || e instanceof BrowserGone ? "" : "\n" + (e && e.stack || "")));
   process.exitCode = 2;
 } finally {

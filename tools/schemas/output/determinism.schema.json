@@ -1,0 +1,179 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/determinism.schema.json",
+ "title": "bin/vh determinism <project | page.html> --json",
+ "description": "Whether each frame is a function of t: the same moments drawn in two orders, in a second browser and without the host's clock (tools/film/determinism.mjs), in the shape of bin/vh check --json. A comparison is a PSNR in dB, or identical, not drawn, could not compare. A page that could not be drawn: error.schema.json.",
+ "type": "object",
+ "required": [
+  "version",
+  "tool",
+  "page",
+  "kind",
+  "size",
+  "dpr",
+  "min_psnr",
+  "exit",
+  "verdict",
+  "counts",
+  "frames",
+  "worst",
+  "ms_per_frame",
+  "findings",
+  "out"
+ ],
+ "properties": {
+  "version": {
+   "enum": [
+    1
+   ]
+  },
+  "tool": {
+   "type": "string"
+  },
+  "exit": {
+   "type": "integer"
+  },
+  "verdict": {
+   "enum": [
+    "pass",
+    "fail"
+   ]
+  },
+  "counts": {
+   "type": "object",
+   "required": [
+    "fail",
+    "warn",
+    "info"
+   ],
+   "properties": {
+    "fail": {
+     "type": "integer"
+    },
+    "warn": {
+     "type": "integer"
+    },
+    "info": {
+     "type": "integer"
+    }
+   }
+  },
+  "findings": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/finding"
+   }
+  },
+  "page": {
+   "type": "string"
+  },
+  "kind": {
+   "type": "string"
+  },
+  "size": {
+   "type": "array",
+   "items": {
+    "type": "number"
+   }
+  },
+  "dpr": {
+   "type": "number"
+  },
+  "min_psnr": {
+   "type": "number"
+  },
+  "frames": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "t",
+     "reversed",
+     "other_browser",
+     "no_clock"
+    ],
+    "properties": {
+     "t": {
+      "type": "number"
+     },
+     "reversed": {
+      "type": [
+       "number",
+       "string"
+      ]
+     },
+     "other_browser": {
+      "type": [
+       "number",
+       "string"
+      ]
+     },
+     "no_clock": {
+      "type": [
+       "number",
+       "string"
+      ]
+     }
+    }
+   }
+  },
+  "worst": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "ms_per_frame": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "out": {
+   "type": "string"
+  }
+ },
+ "$defs": {
+  "finding": {
+   "type": "object",
+   "required": [
+    "kind",
+    "severity",
+    "message",
+    "t",
+    "t1",
+    "evidence"
+   ],
+   "properties": {
+    "kind": {
+     "type": "string"
+    },
+    "severity": {
+     "enum": [
+      "fail",
+      "warn",
+      "info"
+     ]
+    },
+    "message": {
+     "type": "string"
+    },
+    "t": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "t1": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "evidence": {
+     "type": "object"
+    }
+   }
+  }
+ }
+}

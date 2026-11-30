@@ -196,6 +196,26 @@ library_checks() {   # the sound library (tools/audio/library.py: bin/vh sfx sea
      && python3 "$ROOT/tools/ci/py/assets_checks/sfx_bgm_pick.py" "$p" "$l" </dev/null
   then ok "sfx and bgm pick: an Openverse item into the library first, then the project at 48 kHz (a second take named _a), on record with the site's credit line verbatim (none for CC0); a library pick keeps its source; strict refuses NC before a download; bgm cut on the grid's last downbeat before --len with its beats up to the cut, or at --len with --no-beats; credits and check pass"
   else bad "sfx and bgm pick (exits $rc:$rc2:$rc3:$rc4:$rc5:$rc6): $(printf '%s | %s' "$a" "$b" | tail -c 500) $(cat "$t/e1" "$t/e2" "$t/e3" "$t/e4" "$t/e5" "$t/e6" | tail -c 500)"; fi
+  # the hit point: an effect with 300 ms of silence before it is on record with where it hits (added, then picked); placed at
+  # t = 1 s its peak lands within a frame of 1 s, not 300 ms late; "hit": 0 starts it on its t
+  mkdir -p "$t/late"; ffmpeg -v error -y -f lavfi -i "anullsrc=r=44100:cl=mono:d=0.3" -f lavfi -i "sine=f=880:r=44100:d=0.4,afade=t=out:st=0.02:d=0.38" \
+    -filter_complex "[0][1]concat=n=2:v=0:a=1" "$t/late/late_hit.wav"
+  lv sound add "$t/late" --source own --class own --kind sfx >/dev/null 2>&1; rc=$?
+  lv sfx pick "$p" lib:own-late_hit --as late >/dev/null 2>&1; rc2=$?
+  printf '[{"t": 1.0, "sfx": "%s"}, {"t": 2.0, "sfx": "%s", "hit": 0}]\n' "$p/audio/sfx/late.wav" "$p/audio/sfx/late.wav" > "$p/ev.json"
+  vh sfx place "$p/ev.json" "$p/out.wav" 3 >/dev/null 2>"$t/e7"; rc3=$?
+  if [ "$rc:$rc2:$rc3" = 0:0:0 ] && a=$(python3 "$ROOT/tools/ci/py/assets_checks/sfx_hit_point.py" "$p" "$l" </dev/null 2>&1)
+  then ok "sound add and sfx pick keep an effect's hit point (the middle of its loudest 50 ms); sfx place lands it on t (300 ms of silence before it: its peak within a frame of t), and \"hit\": 0 starts it on t"
+  else bad "an effect's hit point (exits $rc:$rc2:$rc3): ${a:-} $(tail -c 300 "$t/e7")"; fi
+  # an ambience recording (a name with rain in it) starts on its t: a bed whose loudest moment is 1 s in, placed at t = 0, keeps
+  # its first second; the same file as a hero ("role": "hero") lands that moment on t
+  ffmpeg -v error -y -f lavfi -i "anoisesrc=d=1:c=pink:r=44100:a=0.02:seed=3" -f lavfi -i "sine=f=1000:r=44100:d=0.2,afade=t=out:st=0:d=0.2" \
+    -f lavfi -i "anoisesrc=d=0.8:c=pink:r=44100:a=0.02:seed=4" -filter_complex "[1]volume=0.5[b];[0][b][2]concat=n=3:v=0:a=1" "$t/late/rain_bed.wav"
+  printf '[{"t": 0, "sfx": "%s"}]\n' "$t/late/rain_bed.wav" > "$t/bed.json"; printf '[{"t": 1.5, "sfx": "%s", "role": "hero"}]\n' "$t/late/rain_bed.wav" > "$t/hero.json"
+  vh sfx place "$t/bed.json" "$t/bed.wav" 3 >/dev/null 2>"$t/e8"; rc=$?; vh sfx place "$t/hero.json" "$t/hero.wav" 3 >/dev/null 2>>"$t/e8"; rc2=$?
+  if [ "$rc:$rc2" = 0:0 ] && a=$(python3 "$ROOT/tools/ci/py/assets_checks/sfx_ambience_start.py" "$t/bed.wav" "$t/hero.wav" </dev/null 2>&1)
+  then ok "sfx place: an ambience recording (rain) starts on its t, its loudest moment 1 s in kept where it is; the same file as a hero lands that moment on t"
+  else bad "an ambience recording's start (exits $rc:$rc2): ${a:-} $(tail -c 300 "$t/e8")"; fi
   a=$(vh sfx lib "$t/builtin" 2>&1); rc=$?; b=$(vh sfx search -h 2>&1); rc2=$?
   mkdir -p "$t/rec"; printf '{"results": [{"id": "x"}]}' > "$t/rec/ov.json"
   printf '{"v": 1, "responses": [{"url": "https://api.openverse.org/v1/audio/?q=whoosh&source=freesound&license=cc0&page_size=1", "status": 200, "body": "ov.json"}]}' > "$t/rec/responses.json"
