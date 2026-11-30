@@ -253,7 +253,9 @@ class Script:
             return {f}
         if f in self.memo:
             return self.memo[f]
-        call = re.compile(rf"(^|[^A-Za-z0-9_]){re.escape(f)}([^A-Za-z0-9_]|$)", re.M)
+        # a call: the name as a word, not after a dot (Python in a group's line calling R.library_checks(lib) is a module's
+        # function, not this bash one)
+        call = re.compile(rf"(^|[^A-Za-z0-9_.]){re.escape(f)}([^A-Za-z0-9_]|$)", re.M)
         if call.search(self.top):
             return {ALL}   # the top or the dispatch calls it: every run does
         out = set()

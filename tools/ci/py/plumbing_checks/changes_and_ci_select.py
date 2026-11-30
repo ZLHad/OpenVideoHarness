@@ -120,6 +120,7 @@ put(s, "tools/ci/groups/c_checks.sh", lines("""
 |  shared
 |  echo c
 |  python3 "$ROOT/tools/ci/py/c_checks/c_check.py"
+|  python3 -c 'import R; print(R.only_b(1))'
 |}
 """))
 put(s, "tools/ci/py/c_checks/c_check.py", "print('c')\n")   # its Python
@@ -142,7 +143,7 @@ cases = [
     ("a path whose line says ALL", lambda: put(s, "src/all.py", "y2\n"), ["a_checks", "b_checks", "c_checks"]),
     ("a line inside b_checks", lambda: edit("tools/ci/groups/b_checks.sh", "  echo b\n", "  echo bb\n"), ["a_checks", "b_checks"]),
     ("the comment just above c_checks", lambda: edit("tools/ci/groups/c_checks.sh", "# what c checks", "# what c checks, said better"), ["a_checks", "c_checks"]),
-    ("a helper only b_checks calls", lambda: edit("tools/ci/groups/b_checks.sh", "only_b() { echo b; }", "only_b() { echo bee; }"), ["a_checks", "b_checks"]),
+    ("a helper only b_checks calls (c_checks' Python calls R.only_b, a module's function of that name)", lambda: edit("tools/ci/groups/b_checks.sh", "only_b() { echo b; }", "only_b() { echo bee; }"), ["a_checks", "b_checks"]),
     ("a helper a_checks and c_checks call", lambda: edit("tools/ci/lib.sh", "shared() { echo shared; }", "shared() { echo all; }"), ["a_checks", "c_checks"]),
     ("code at the top", lambda: edit("tools/ci.sh", "TOP=1", "TOP=2"), ["a_checks", "b_checks", "c_checks"]),
     ("the dispatch", lambda: edit("tools/ci.sh", "all) a_checks;", "all|every) a_checks;"), ["a_checks", "b_checks", "c_checks"]),
@@ -158,7 +159,7 @@ cases = [
     ("Python in a folder of tools/ci/py/ that is no group", lambda: put(s, "tools/ci/py/nogroup/x.py", "x\n"), ["a_checks", "b_checks", "c_checks"]),
 ]
 p = [f"{what}: {got} (want {want})" for what, change, want in cases if (got := sel(change)) != want]
-report(p, f"ci_select.py: {len(cases)} kinds of change map to the groups they need (a path by its line in the table, none or ALL every group; tools/ci.sh by the function a change is in, a helper by its callers, a comment by the function below it, a blank line between functions none, the top and a function taken out every group; a group the table adds; a group's Python by its folder, one that is no group every group)")
+report(p, f"ci_select.py: {len(cases)} kinds of change map to the groups they need (a path by its line in the table, none or ALL every group; tools/ci.sh by the function a change is in, a helper by its callers (not a Python attribute of its name), a comment by the function below it, a blank line between functions none, the top and a function taken out every group; a group the table adds; a group's Python by its folder, one that is no group every group)")
 git("checkout", "-q", "-f", base, cwd=s); git("clean", "-q", "-fd", cwd=s); put(s, "src/other.py", "z3\n"); put(s, "src/x.py", "x3\n")
 rc, out, err = run(s, "ci_select.py", base, "--why"); rc2, out2, err2 = run(s, "ci_select.py", "no-such-ref")
 p = [] if rc == 0 and "src/other.py" in err and "every group: no line of tools/ci-paths.txt matches it" in err and "src/x.py" in err and "c_checks" in err and "so: every group" in err else [f"--why: {err}"]
