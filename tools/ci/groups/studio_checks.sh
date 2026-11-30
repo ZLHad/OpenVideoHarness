@@ -9,11 +9,7 @@ studio_checks() {   # bin/vh studio, now that Studio is installed apart from thi
   mkdir -p "$h" "$t/films/2026-01-01-one" "$t/mine/bin"; printf '# BRIEF\n' > "$t/films/2026-01-01-one/BRIEF.md"
   e=(env -u OVH_STUDIO HOME="$h" XDG_DATA_HOME="$h/.local/share" OVH_PROJECTS="$t/films" OVH_STUDIO_PREVIEW_DIR="$t/preview")
   a=$("${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio --where --json 2>/dev/null); "${e[@]}" "$VH_BASH" "$ROOT/bin/vh" studio one --json > "$t/o1" 2>/dev/null; rc=$?
-  if [ $rc = 1 ] && python3 - "$a" "$t/o1" <<'PY'
-import json, sys
-a, b = json.loads(sys.argv[1]), json.load(open(sys.argv[2]))
-sys.exit(0 if a["state"] == "missing" and a["studio"] is None and "bin/vh studio --install" in a["note"] and b["error"]["code"] == "missing_tool" else 1)
-PY
+  if [ $rc = 1 ] && python3 "$ROOT/tools/ci/py/studio_checks/studio_missing.py" "$a" "$t/o1" </dev/null
   then ok "studio with no Studio here: --where says missing and how to get it; opening a film is exit 1, missing_tool"; else bad "studio with no Studio (exit $rc): $a"; fi
   # an icon v0.10.0 made, that opens this clone (which no longer has Studio)
   if [ "$(uname -s)" = Darwin ]; then mkdir -p "$h/Applications/OVH Studio.app/Contents/Resources"
@@ -60,24 +56,10 @@ PY
   else bad "studio --install refusal (exit $rc, $rc3): $a | $b"; fi
   # bin/vh version: the release in CITATION.cff, the format and the command table's versions
   a=$(vh version --json); rc=$?
-  if [ $rc = 0 ] && python3 - "$a" "$ROOT" <<'PY'
-import json, re, sys
-d, root = json.loads(sys.argv[1]), sys.argv[2]
-cff = re.search(r'^version:\s*"?([^"\s]+)', open(f"{root}/CITATION.cff", encoding="utf-8").read(), re.M).group(1)
-sys.exit(0 if d["core"] == cff and d["format"] == json.load(open(f"{root}/tools/artifacts.json"))["version"]
-         and d["commands"] == json.load(open(f"{root}/tools/commands.json"))["version"] else 1)
-PY
+  if [ $rc = 0 ] && python3 "$ROOT/tools/ci/py/studio_checks/version_json.py" "$a" "$ROOT" </dev/null
   then ok "version --json: the release from CITATION.cff, the project format and the command table's versions"; else bad "version --json: $a"; fi
   # the names Studio still imports from here (docs/project-format.md, 过渡期): every module on the list imports, every name is there
-  (cd "$ROOT" && python3 - > "$t/imports" 2>&1) <<'PY'
-import importlib, re, sys
-sys.path.insert(0, "tools")
-s = open("docs/project-format.md", encoding="utf-8").read()
-rows = re.findall(r"^\| `([a-z_.]+)` \| (.+?) \| [^|]+ \|$", s[s.index("## 过渡期"):], re.M)
-gone = [f"{m}.{n}" for m, names in rows for n in re.findall(r"`([A-Za-z_][A-Za-z0-9_]*)`", names) if not hasattr(importlib.import_module(m), n)]
-print(f"{len(rows)} modules, {sum(len(re.findall('`', x)) // 2 for _, x in rows)} names" if len(rows) >= 10 and not gone else f"rows {len(rows)}; gone: {gone}")
-sys.exit(0 if len(rows) >= 10 and not gone else 1)
-PY
+  (cd "$ROOT" && python3 "$ROOT/tools/ci/py/studio_checks/listed_imports.py" > "$t/imports" 2>&1) </dev/null
   rc=$?; a=$(cat "$t/imports")
   grep -q '^export async function launchTab' "$ROOT/tools/textcheck/browser.mjs" || { rc=1; a="$a; tools/textcheck/browser.mjs exports no launchTab"; }
   if [ $rc = 0 ]; then ok "the names Studio imports from here (docs/project-format.md, 过渡期): $a, each there, and browser.mjs's launchTab"; else bad "Studio's import list (docs/project-format.md, 过渡期): $a"; fi

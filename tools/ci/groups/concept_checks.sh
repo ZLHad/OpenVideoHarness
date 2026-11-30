@@ -8,16 +8,8 @@ concept_checks() {   # bin/vh concept: the roulette (seeded by the project's nam
   a=$(vh concept roulette "$p" --from styles,sequences,levers --n 3 --json 2>/dev/null); rc=$?
   b=$(vh concept roulette "$p" --from styles,sequences,levers --n 3 --json 2>/dev/null); rc2=$?
   c=$(vh concept roulette "$p" --from styles --reroll 1 --json 2>/dev/null); rc3=$?
-  if [ "$rc:$rc2:$rc3" = 0:0:0 ] && [ "$a" = "$b" ] && python3 - "$a" "$c" "$(vh concept roulette "$p" --from styles --json 2>/dev/null)" \
-      "$(vh concept roulette "$p" --from styles --not "$(printf '%s' "$c" | python3 -c 'import json,sys; print(json.load(sys.stdin)["picks"][0]["id"])')" --reroll 1 --json 2>/dev/null)" <<'PY'
-import json, sys
-a, c, first, without = (json.loads(x) for x in sys.argv[1:5])
-ok = a["seed"] == "roul" and [p["pool"] for p in a["picks"]] == ["styles", "sequences", "levers"] and all(p["name"] and p["path"] for p in a["picks"])
-ok = ok and "styles/risograph" in a["left_out"] and all(p["id"] != "risograph" for p in a["picks"])
-ok = ok and c["reroll"] == 1 and c["picks"][0]["id"] != first["picks"][0]["id"]
-ok = ok and without["picks"][0]["id"] not in (c["picks"][0]["id"], "risograph")
-sys.exit(0 if ok else 1)
-PY
+  if [ "$rc:$rc2:$rc3" = 0:0:0 ] && [ "$a" = "$b" ] && python3 "$ROOT/tools/ci/py/concept_checks/roulette_draws.py" "$a" "$c" "$(vh concept roulette "$p" --from styles --json 2>/dev/null)" \
+      "$(vh concept roulette "$p" --from styles --not "$(printf '%s' "$c" | python3 -c 'import json,sys; print(json.load(sys.stdin)["picks"][0]["id"])')" --reroll 1 --json 2>/dev/null)" </dev/null
   then ok "concept roulette: the same draw for the same project (its name the seed), one from each pool, a style the project attached and --not left out, --reroll the next one"
   else bad "concept roulette (exits $rc:$rc2:$rc3): $(printf '%s' "$a$c" | tail -c 400)"; fi
   if command -v uv >/dev/null 2>&1; then

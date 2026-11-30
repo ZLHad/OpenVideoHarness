@@ -16,19 +16,7 @@ film_engine_checks() {
 </div></body></html>
 HTML
     a=$(vh frames "$t/hf" --at 0.5,1.5 --out "$t/hf/out" 2>&1); rc=$?
-    if [ $rc = 0 ] && printf '%s' "$a" | grep -q "HyperFrames runtime" && python3 - "$t/hf/out" <<'PY'
-import sys, zlib, struct
-def first_pixel(f):   # the PNG's first pixel, enough to tell the two clips apart
-    d = open(f, "rb").read(); i = 8; idat = b""
-    while i < len(d):
-        n, kind = struct.unpack(">I4s", d[i:i + 8]); body = d[i + 8:i + 8 + n]; i += 12 + n
-        if kind == b"IHDR": bpp = {2: 3, 6: 4}[body[9]]
-        if kind == b"IDAT": idat += body
-    row = zlib.decompress(idat)
-    return tuple(row[1:1 + bpp][:3])
-a, b = first_pixel(sys.argv[1] + "/index-t0000.500.png"), first_pixel(sys.argv[1] + "/index-t0001.500.png")
-sys.exit(0 if a[0] > 150 and a[1] < 100 and b[1] > 150 and b[0] < 100 else 1)
-PY
+    if [ $rc = 0 ] && printf '%s' "$a" | grep -q "HyperFrames runtime" && python3 "$ROOT/tools/ci/py/film_engine_checks/hf_runtime_frames.py" "$t/hf/out" </dev/null
     then ok "frames: a HyperFrames composition without window.film is drawn by its own runtime (clips shown by their data-start)"
     else bad "frames with the HyperFrames runtime (exit $rc): $(printf '%s' "$a" | tail -c 600)"; fi
   else skip "frames on a HyperFrames composition" "no HyperFrames runtime installed (styles/_swatch: npm ci)"; fi
@@ -67,16 +55,7 @@ sys.exit(0 if len(L) == len(set(L)) == 8 and {"Film Serif 900", "Film Serif 900 
   [ $rc = 0 ] && ok "canvas-film: textcheck passes the template's reads and captions" || bad "textcheck on the canvas-film template (exit $rc): $(printf '%s' "$a" | tail -c 800)"
   mkdir "$t/cfq" && cp -R "$c/." "$t/cfq/"
   a=$(vh cues "$t/cfq" --save 2>&1); rc=$?
-  python3 - "$t/cfq/audio/timeline.zh.json" <<'PY'
-import json, sys
-p = sys.argv[1]; tl = json.load(open(p, encoding="utf-8"))
-for s in tl["segments"]:
-    if s["id"] in ("b1", "b2"):   # a new take: the last two lines 0.4 s later
-        s["start"] = round(s["start"] + 0.4, 3); s["end"] = round(s["end"] + 0.4, 3)
-        for w in s.get("words", []): w["start"] = round(w["start"] + 0.4, 3); w["end"] = round(w["end"] + 0.4, 3)
-tl["duration"] = round(tl["duration"] + 0.4, 3)
-json.dump(tl, open(p, "w", encoding="utf-8"), ensure_ascii=False)
-PY
+  python3 "$ROOT/tools/ci/py/film_engine_checks/cues_template.py" "$t/cfq/audio/timeline.zh.json" </dev/null
   b=$(vh cues "$t/cfq" 2>&1); rc2=$?
   if [ $rc = 0 ] && [ $rc2 = 0 ] && grep -q '"timeline_sha256": "[0-9a-f]\{64\}"' "$t/cfq/out/cues.json" && printf '%s' "$a" | grep -q 'S02.o.one *@a2:第一张' \
     && printf '%s' "$b" | grep -q 'another take of the narration): 7 moved, 0 new, 0 gone' && printf '%s' "$b" | grep -q 'S03.at .*(+0.400)'
@@ -88,15 +67,7 @@ PY
   # its time with the narration, and the picture it takes stays the same (only the grain, a function of t, differs)
   mkdir "$t/cov" && cp -R "$c/." "$t/cov/"
   a=$(vh frames "$t/cov" --covers --out "$t/cov/c1" 2>&1); rc=$?
-  python3 - "$t/cov/audio/timeline.zh.json" <<'PY'
-import json, sys
-p = sys.argv[1]; tl = json.load(open(p, encoding="utf-8"))
-for s in tl["segments"]:
-    s["start"] = round(s["start"] + 0.4, 3); s["end"] = round(s["end"] + 0.4, 3)
-    for w in s.get("words", []): w["start"] = round(w["start"] + 0.4, 3); w["end"] = round(w["end"] + 0.4, 3)
-tl["duration"] = round(tl["duration"] + 0.4, 3)
-json.dump(tl, open(p, "w", encoding="utf-8"), ensure_ascii=False)
-PY
+  python3 "$ROOT/tools/ci/py/film_engine_checks/timeline_shift.py" "$t/cov/audio/timeline.zh.json" </dev/null
   b=$(vh frames "$t/cov" --covers --out "$t/cov/c2" 2>&1)
   t1=$(printf '%s' "$a" | sed -n 's/.*(cover A at \([0-9.]*\) s.*/\1/p'); t2=$(printf '%s' "$b" | sed -n 's/.*(cover A at \([0-9.]*\) s.*/\1/p')
   same=1; if command -v ffmpeg >/dev/null; then
@@ -113,28 +84,14 @@ PY
   # (at the cover's own t too), and the mark is in the cover, titled or clean
   a=$(vh frames "$c" --covers --out "$t/cnt" 2>&1); b=$(vh frames "$c" --covers --no-title --out "$t/cnt" 2>&1); rc=$?
   if ! command -v ffmpeg >/dev/null; then skip "covers --no-title compared with the titled cover" "no ffmpeg"
-  elif [ -s "$t/cnt/A.png" ] && [ -s "$t/cnt/A-clean.png" ] && printf '%s' "$b" | grep -q '(cover A at [0-9.]* s, no title)' && python3 - "$t/cnt/A.png" "$t/cnt/A-clean.png" <<'PY'
-import re, struct, subprocess, sys
-def psnr(y, h):   # the two covers on rows y..y+h (two pages, so the same picture to within rasterising, not always byte for byte)
-    f = f"[0:v]crop=iw:{h}:0:{y}[a];[1:v]crop=iw:{h}:0:{y}[b];[a][b]psnr"
-    r = subprocess.run(["ffmpeg", "-nostdin", "-i", sys.argv[1], "-i", sys.argv[2], "-filter_complex", f, "-f", "null", "-"], capture_output=True, text=True)
-    m = re.search(r"average:(inf|[0-9.]+)", r.stderr)
-    return None if r.returncode or not m else float(m.group(1))   # a failed or unread comparison is no comparison
-hs = [struct.unpack(">I", open(p, "rb").read()[20:24])[0] for p in sys.argv[1:3]]
-top, band = psnr(0, 700), psnr(880, 120)
-sys.exit(0 if hs == [1080, 1080] and top is not None and band is not None and top >= 40 and band < 30 else 1)
-PY
+  elif [ -s "$t/cnt/A.png" ] && [ -s "$t/cnt/A-clean.png" ] && printf '%s' "$b" | grep -q '(cover A at [0-9.]* s, no title)' && python3 "$ROOT/tools/ci/py/film_engine_checks/covers_no_title.py" "$t/cnt/A.png" "$t/cnt/A-clean.png" </dev/null
   then ok "covers --no-title: the cover without its title, the same picture above the title's band, <id>-clean.png"
   else bad "covers --no-title (exit $rc): $(printf '%s' "$a$b" | tail -c 600)"; fi
   a=$(vh frames "$c" --covers --ratios 9:16,3:4,4:3 --out "$t/crat" 2>&1); rc=$?
   [ $rc = 1 ] && printf '%s' "$a" | grep -q 'fonts this machine does not have' && ! printf '%s\n' "$a" | grep -q '^  cover A' && rc=0
   b=$(vh frames "$c" --covers --ratios 9-16 2>&1); rc2=$?
   if [ $rc = 0 ] && [ $rc2 = 2 ] && printf '%s' "$b" | grep -q 'write them as 9:16' && printf '%s' "$a" | grep -q '9:16 1080x1920: a crop of the 1920x1080 picture' \
-    && python3 - "$t/crat" <<'PY'
-import struct, sys
-size = lambda f: struct.unpack(">II", open(f"{sys.argv[1]}/{f}", "rb").read()[16:24])
-sys.exit(0 if (size("A-9x16.png"), size("A-3x4.png"), size("A-4x3.png")) == ((1080, 1920), (1080, 1440), (1440, 1080)) else 1)
-PY
+    && python3 "$ROOT/tools/ci/py/film_engine_checks/covers_ratios.py" "$t/crat" </dev/null
   then ok "covers --ratios: each ratio a crop of the cover at its own size (9:16 1080x1920, 3:4, 4:3), said to be a crop; a malformed ratio exits 2"
   else bad "covers --ratios (exit $rc / $rc2): $(printf '%s' "$a$b" | tail -c 600)"; fi
   mkdir "$t/cold" && cp -R "$c/." "$t/cold/" && sed 's/cover(id, o) { return cover(id, o || {}); }/cover(id) { cover(id); }/' "$c/src/90-main.js" > "$t/cold/src/90-main.js"
@@ -149,18 +106,7 @@ JS
   vh frames "$t/cid" --covers --out "$t/cid/c" >/dev/null 2>&1; vh frames "$t/cid" --covers --no-title --out "$t/cid/c" >/dev/null 2>&1
   n0=$(find "$t/cid/f0" -name '*.png' 2>/dev/null | wc -l | tr -d ' '); same=1
   for f in "$t/cid/f0"/*.png; do cmp -s "$f" "$t/cid/f1/${f##*/}" || same=0; done
-  if [ "$n0" = 2 ] && [ $same = 1 ] && python3 - "$t/cid/c/A.png" "$t/cid/c/A-clean.png" "$t/cid/f1" <<'PY'
-import glob, struct, sys, zlib
-def first_pixel(p):   # the top-left pixel: row 0's first pixel is stored as it is under every PNG filter
-    d = open(p, "rb").read(); i, z = 8, b""
-    while i < len(d):
-        n, k = struct.unpack(">I4s", d[i:i + 8])
-        if k == b"IDAT": z += d[i + 8:i + 8 + n]
-        i += 12 + n
-    return tuple(zlib.decompress(z)[1:4])
-m = lambda p: first_pixel(p) == (255, 0, 255)
-sys.exit(0 if m(sys.argv[1]) and m(sys.argv[2]) and not any(m(f) for f in glob.glob(sys.argv[3] + "/*.png")) else 1)
-PY
+  if [ "$n0" = 2 ] && [ $same = 1 ] && python3 "$ROOT/tools/ci/py/film_engine_checks/cover_id_in_shots.py" "$t/cid/c/A.png" "$t/cid/c/A-clean.png" "$t/cid/f1" </dev/null
   then ok "s.cover: a shot sees the cover's id only while a cover is drawn; the film's frames stay the template's, byte for byte (at the cover's t too)"
   else bad "s.cover on the canvas-film template (frames $n0, same $same, cover at ${ct:-?} s)"; fi
   # the default title for a ratio is laid out at the size txt() draws (never under FILM.minText): with an 80 px floor, a
@@ -233,84 +179,14 @@ for (const S of SHOTS.slice(0, 2)) { const d = S.draw; S.draw = (t, s) => { d(t,
 JS
   a=$(vh readcheck "$t/cfh" --out "$t/cfh-texts.json" 2>&1); rc=$?
   b=$(vh textcheck "$t/cfh" --out "$t/cfh-tc" 2>&1); rc2=$?
-  if [ $rc = 0 ] && [ $rc2 = 0 ] && python3 - "$t/cfh-texts.json" "$t/cfh-tc/textcheck.json" <<'PY'
-import json, sys
-texts = json.load(open(sys.argv[1], encoding="utf-8"))
-span = lambda s: [(x["start"], x["end"]) for x in texts if x["text"] == s]
-r = next(r for r in json.load(open(sys.argv[2], encoding="utf-8"))["reads"] if r["text"] == "跨镜头的字卡")
-ts = [q["t"] for q in r["samples"] if q["found"]]
-sys.exit(0 if span("跨镜头的字卡") == [(4.4, 8.6)] and span("说到哪张，哪张落下") == [(7.138, 12.283)]
-         and len(ts) == len(r["samples"]) and min(ts) < 6.638 < max(ts) else 1)
-PY
+  if [ $rc = 0 ] && [ $rc2 = 0 ] && python3 "$ROOT/tools/ci/py/film_engine_checks/overlay_read_span.py" "$t/cfh-texts.json" "$t/cfh-tc/textcheck.json" </dev/null
   then ok "canvas-film: an overlay read spans the cut it is drawn across (readcheck), ordinary reads keep to their shot, and textcheck samples it on both sides"
   else bad "canvas-film overlay read (exit $rc / $rc2): $(printf '%s' "$a$b" | tail -c 800)"; fi
   # A too-short read still exports successfully; checking it fails. Outputs are independent, including concurrent runs,
   # and an existing manual snapshot is never replaced without --force. The output folder must not change the BRIEF's pace,
   # nor the check the export hint names (a file outside the project: --pace and a quoted path). A page with no texts is
   # nothing to check (2, not the 1 of a text under the floor); no browser names the remedies, not bin/vh readcheck itself.
-  a=$(python3 - "$VH_BASH" "$ROOT" "$t" <<'PYREAD'
-import json, pathlib, shlex, subprocess, sys
-bash, root, tmp = sys.argv[1:]
-p = pathlib.Path(tmp) / "readcheck args"; p.mkdir()
-(p / "film.html").write_text('<!doctype html><head><meta name="viewport" content="width=320,height=180"></head><script>'
-    'window.film={duration:4,frame(){},texts:[{id:"label",text:"CLAUDE.md router",start:0,end:1.6},'
-    '{id:"short",text:"Too short",start:2,end:2.3}]};</script>', encoding="utf-8")
-(p / "BRIEF.md").write_text("# BRIEF\n- Pace: relaxed\n", encoding="utf-8")
-(p / "out").mkdir(); default = p / "out" / "texts.json"
-manual = '[{"text":"hand edited","start":0,"end":3}]'; default.write_text(manual, encoding="utf-8")
-cmd = [bash, str(pathlib.Path(root) / "bin" / "vh"), "readcheck"]
-def run(args, code):
-    r = subprocess.run(cmd + list(map(str, args)), capture_output=True, text=True)
-    assert r.returncode == code, (args, r.returncode, r.stdout, r.stderr)
-    return r.stdout + r.stderr
-def exported(file):
-    assert [i["id"] for i in json.loads(file.read_text(encoding="utf-8"))] == ["label", "short"], file
-out = run([p], 1)
-assert "WARN label" in out and "FAIL short" in out and "Pace in" in out, out
-assert default.read_text(encoding="utf-8") == manual
-run([p, "--export"], 2)
-assert default.read_text(encoding="utf-8") == manual
-out = run(["--export", p, "--force"], 0); exported(default)
-assert "exported; check it with" in out and "FAIL short" not in out and "--pace" not in out, out
-outside = pathlib.Path(tmp) / "outside export.json"
-out = run([p, "--export", "--out", outside], 0); exported(outside)
-hint = out.split("check it with ")[1].strip()
-assert hint == "bin/vh readcheck " + shlex.quote(str(outside)) + " --pace relaxed", out
-out = run(shlex.split(hint)[2:], 1)
-assert "pace relaxed, --pace" in out and "WARN label" in out, out
-r = subprocess.run([sys.executable, str(pathlib.Path(root) / "tools" / "readcheck.py"), "--browser", "", str(p)], capture_output=True, text=True)
-assert r.returncode == 2 and "CHROME_PATH" in r.stderr and "run it as bin/vh" not in r.stderr, (r.returncode, r.stderr)
-bare = pathlib.Path(tmp) / "readcheck no texts"; bare.mkdir()
-(bare / "film.html").write_text('<!doctype html><head><meta name="viewport" content="width=320,height=180"></head><script>'
-    'window.film={duration:2,frame(){}};</script>', encoding="utf-8")
-out = run([bare], 2)
-assert "gives no window.film.texts" in out and "NOT CHECKED" in out, out
-saved = default.read_bytes()
-custom = pathlib.Path(tmp) / "outside project.json"
-out = run(["--out", custom, p], 1); exported(custom)
-assert "Pace in" in out and "WARN label" in out, out
-out = run([p, "--out", custom], 2)
-assert "exists" in out and "--force" in out, out
-run([p / "film.html", "--out", custom, "--force", "--pace", "brisk"], 1)
-folder = pathlib.Path(tmp) / "export folder"; folder.mkdir()
-run(["--out=" + str(folder), "--export", p], 0); exported(folder / "texts.json")
-invalid = p / "invalid.json"
-run([p, "--export", "--out", invalid, "--pace", "fast"], 2)
-assert not invalid.exists()
-# Two distinct outputs stay distinct; two writers to the same output have one success and one refusal (exclusive create).
-for names, codes in ((["one.json", "two.json"], [0, 0]), (["shared.json", "shared.json"], [0, 2])):
-    procs = [(p / name, subprocess.Popen(cmd + [str(p), "--export", "--out", str(p / name)],
-             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)) for name in names]
-    got = []
-    for f, proc in procs:
-        stdout, stderr = proc.communicate(); got.append(proc.returncode)
-        assert proc.returncode in codes, (stdout, stderr)
-        exported(f)
-    assert sorted(got) == codes, got
-assert default.read_bytes() == saved
-print("canvas-film readcheck: export/check, custom outputs, original Pace (in the export hint too), --force, concurrent writers, a page with no texts, no browser")
-PYREAD
-  ); rc=$?
+  a=$(python3 "$ROOT/tools/ci/py/film_engine_checks/readcheck_export.py" "$VH_BASH" "$ROOT" "$t" </dev/null); rc=$?
   if [ $rc = 0 ]; then ok "$a"; else bad "readcheck export/output regression: $a"; fi
   a=$(node "$ROOT/tools/test_film_gpu_loss.mjs" 2>&1); rc=$?
   case $rc in
@@ -337,20 +213,7 @@ PYREAD
   mkdir -p "$t/hangp" "$t/tmpc" && cp "$t/hang.html" "$t/hangp/film.html"
   for c in readcheck rhythm; do
     if [ $c = rhythm ] && ! command -v uv >/dev/null; then skip "rhythm stopped with Ctrl-C" "needs uv"; continue; fi
-    a=$(python3 - "$t/tmpc" "$VH_BASH" "$ROOT/bin/vh" $c "$t/hangp" <<'PY'
-import glob, os, signal, subprocess, sys, time
-tmp, cmd = sys.argv[1], sys.argv[2:]
-p = subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=dict(os.environ, TMPDIR=tmp))
-for _ in range(120):
-    if glob.glob(f"{tmp}/vh-textcheck-*") or p.poll() is not None: break
-    time.sleep(0.25)
-seen = len(glob.glob(f"{tmp}/vh-textcheck-*")); time.sleep(1)
-try: os.killpg(p.pid, signal.SIGINT)
-except OSError: pass   # it ended before the Ctrl-C: the exit code below says how
-err = p.communicate(timeout=30)[1]; time.sleep(0.5)
-print(seen, p.returncode, len(glob.glob(f"{tmp}/vh-textcheck-*")), "Traceback" in err, repr(err.strip()[-200:]))
-PY
-)
+    a=$(python3 "$ROOT/tools/ci/py/film_engine_checks/ctrl_c_no_chrome.py" "$t/tmpc" "$VH_BASH" "$ROOT/bin/vh" $c "$t/hangp" </dev/null)
     alive=$(pgrep -f "$t/tmpc" | wc -l | tr -d ' ')
     want=130; [ $c = readcheck ] || want=-2   # rhythm runs through uv (on_ctrl_c): bin/vh ends by SIGINT itself
     case "$alive $a" in "0 1 $want 0 False "*) ok "$c stopped with Ctrl-C (to the process group) ends with $want and no traceback, leaving no browser profile and no Chrome" ;;

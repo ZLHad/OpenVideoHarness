@@ -23,17 +23,7 @@ window.film = { duration: 1, ready() { return new Promise((ok) => { if (im.compl
   frame(t) { x.fillStyle = "#123"; x.fillRect(0, 0, 160, 90); if (im.naturalWidth) x.drawImage(im, 40, 20, 40, 40); } };</script></body></html>\n' > "$q/logo.html"
   printf '{"v": 1, "fps": 30, "size": [160, 90], "sources": {"a": {"image": "img/a.png"}, "b": {"image": "img/b.png"}, "c": {"image": "img/c.png"}, "logo": {"page": "logo.html", "clock": "local"}, "cam": {"clip": "assets/footage/cam"}}, "tracks": [{"id": "V1", "entries": [{"id": "S01", "src": "a", "dur": 0.2}, {"id": "S02", "src": "b", "dur": 0.2}, {"id": "S03", "src": "c", "dur": 0.2}, {"id": "S04", "src": "logo", "dur": 0.4}, {"id": "S05", "src": "cam", "dur": 0.2}]}]}\n' > "$q/edit.json"
   flags() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d.get("cached_chunks"), " ".join(r["entry"] + ":" + "".join("c" if c.get("cached") else "d" for c in r["chunks"]) for r in d["runs"]))' "$1"; }
-  same() { python3 - "$1" "$2" <<'PY'
-import re, subprocess, sys
-md5 = lambda f: [l.split(",")[-1].strip() for l in subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "framemd5", "-"], capture_output=True, text=True).stdout.splitlines() if l and not l.startswith("#")]   # noqa: E731
-a, b = md5(sys.argv[1]), md5(sys.argv[2])
-ok = a == b and len(a) > 0
-if not ok and len(a) == len(b) > 0:   # a browser that rasterises a page differently twice: the same picture is 45 dB or more
-    r = subprocess.run(["ffmpeg", "-v", "info", "-i", sys.argv[1], "-i", sys.argv[2], "-lavfi", "psnr", "-f", "null", "-"], capture_output=True, text=True).stderr
-    m = re.findall(r"min:(inf|[\d.]+)", r)
-    ok = bool(m) and (m[-1] == "inf" or float(m[-1]) >= 45)
-sys.exit(0 if ok else 1)
-PY
+  same() { python3 "$ROOT/tools/ci/py/edit_cache_checks/same_frames.py" "$1" "$2" </dev/null
   }
   # 1: the logo is missing (said, exit 1): its page keeps none of its chunks · 2: with it there, the page is drawn again,
   # the rest taken · 3: nothing changed, every chunk taken, the same bytes
@@ -79,17 +69,7 @@ console.log(changes(page), "|", changes(clip))' 2>&1)
   vh render "$q" --gop 6 --workers 1 --out "$q/out/3.mp4" >/dev/null 2>&1; rc3=$?
   a=$(flags "$q/out/1.mp4.render.json"); c=$(flags "$q/out/2.mp4.render.json"); d=$(flags "$q/out/3.mp4.render.json")
   if [ "$rc:$rc2:$rc3" = 0:0:0 ] && [ "$a" = "0 S01:d S02:d" ] && [ "$c" = "2 S01:c S02:c" ] && [ "$d" = "1 S01:c S02:d" ] && cmp -s "$q/out/1.mp4" "$q/out/2.mp4" \
-     && python3 - "$q/out" <<'PY'
-import json, subprocess, sys
-d = sys.argv[1]; W, H = 160, 90
-raw = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{d}/1.mp4", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], capture_output=True).stdout
-n = W * H * 3 // 2
-Y = [raw[i * n:i * n + W * H] for i in range(len(raw) // n)]
-ok = len(Y) == 12 and min(Y[5]) >= 124 and max(Y[5]) <= 128 and max(Y[6][10 * W:11 * W]) <= 18 and any(38 < v < 213 for v in Y[7][45 * W:46 * W])
-mb = json.load(open(f"{d}/1.mp4.render.json")).get("motion_blur") or {}
-ok = ok and (mb.get("samples"), mb.get("shutter"), len(mb.get("version") or "")) == (4, 0.5, 64) and "motion_blur" not in json.load(open(f"{d}/3.mp4.render.json"))
-sys.exit(0 if ok else 1)
-PY
+     && python3 "$ROOT/tools/ci/py/edit_cache_checks/edit_motion_blur.py" "$q/out" </dev/null
   then ok "an edit list with --motion-blur: its page is blurred, not its colour; no sub-frame reaches before the page's entry; a render again takes every chunk, the same bytes; without it, the colour's chunk is taken and the page's drawn again"
   else bad "an edit list with --motion-blur (exit $rc:$rc2:$rc3): [$a] [$c] [$d] | $(printf '%s' "$b" | tail -c 300)"; fi
   rm -rf "$t"

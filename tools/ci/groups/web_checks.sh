@@ -45,30 +45,7 @@ STUB
         # shellcheck disable=SC2086   # each line is the arguments, split on purpose
         OVH_OBSCURA="$o" oweb $x 2>&1; echo "exit $?"; done)
   e=$(OVH_OBSCURA="$o" oweb list "$p" --json 2>/dev/null); rc4=$?
-  if [ "$rc:$rc2:$rc3:$rc4" = 0:0:0:0 ] && python3 - "$p" "$a" "$b" "$c" "$d" "$e" <<'PY'
-import hashlib, json, os, sys
-p, a, b, c, d, e = sys.argv[1:]; bad = []
-rs = [json.loads(x) for x in open(f"{p}/research/web.jsonl")]
-ids = [r["id"] for r in rs]
-if len(rs) != 4 or len(set(ids)) != 4 or [r["kind"] for r in rs] != ["page", "page", "page", "shot"]: bad.append(f"the index: {ids}")
-r = rs[0]
-page = f"{p}/research/web/{r['id']}/page.md"
-if r["why"] != "the 2 GB limit" or r["obscura"] != "0.2.5" or not r["retrieved"].endswith("Z") or r["files"]["page.md"]["sha256"] != hashlib.sha256(open(page, "rb").read()).hexdigest():
-    bad.append(f"the record: {r}")
-if json.load(open(f"{p}/research/web/{r['id']}/meta.json")) != r: bad.append("meta.json is not the index's line")
-if r["id"] != "first" or f"cite: https://faq.example/help (retrieved {r['retrieved'][:10]}, research/web/{r['id']}/page.md, sha256 {r['files']['page.md']['sha256'][:12]})" not in a: bad.append(f"the cite line: {a}")
-if "only 0 visible characters" not in b or "--dump html" not in b or rs[1]["warnings"] == []: bad.append(f"a thin text dump: {b[-300:]}")
-if "1 hit(s)" not in b or "Você pode enviar arquivos de até 2 GB" not in b or rs[2]["title"] != "Ajuda & FAQ": bad.append(f"grep in the JSON: {b[-400:]} {rs[2]['title']}")
-if sorted(rs[3]["files"]) != ["page.html", "shot.png"] or "bin/vh ref add proj research/web/" not in c: bad.append(f"shot: {rs[3]['files']} {c[-300:]}")
-if "2 hit(s) in 4 page(s)" not in c: bad.append(f"grep all: {c[-300:]}")
-if "obscura exit 1: Error: Failed to navigate" not in d or os.listdir(f"{p}/research/web") and any("fail" in x for x in os.listdir(f"{p}/research/web")): bad.append(f"a failed page: {d[:300]}")
-for want in ("an http(s) URL is needed", "is taken in", "no capture nope", "the following arguments are required", "invalid choice: 'nope'"):
-    if want not in d: bad.append(f"usage: no {want!r} in {d[-500:]}")
-ex = [x for x in d.splitlines() if x.startswith("exit ")]
-if ex != ["exit 1"] + ["exit 2"] * 5: bad.append(f"exits: {ex}")
-if [x["id"] for x in json.loads(e)["captures"]] != ids: bad.append("list --json")
-sys.exit("\n".join(bad) if bad else 0)
-PY
+  if [ "$rc:$rc2:$rc3:$rc4" = 0:0:0:0 ] && python3 "$ROOT/tools/ci/py/web_checks/web_standin_page.py" "$p" "$a" "$b" "$c" "$d" "$e" </dev/null
   then ok "web with a stand-in obscura: a page kept in research/web/<id>/ with meta.json, the index line and a cite: line (URL, date, file, sha256); a thin text dump points to --dump html and --grep, which finds the fact in a script's JSON; a shot with its HTML and ref add's line; grep over every page; a failed page leaves nothing (1); usage errors are 2"
   else bad "web fetch, shot, grep, list (exits $rc:$rc2:$rc3:$rc4): $(printf '%s' "$a$b$c$d" | tail -c 700)"; fi
   # what success means: another host is a warning, a selector that never came is said, the title and the final URL are on
@@ -81,36 +58,12 @@ PY
         OVH_OBSCURA="$o" oweb $x 2>&1; echo "exit $?"; done; ls "$q/research/web" | wc -l)
   d=$(OVH_OBSCURA="$o" vh status "$q" --json 2>/dev/null)
   e=$(OVH_OBSCURA="$o" vh doctor --json 2>/dev/null)
-  if [ "$rc:$rc2" = 0:0 ] && python3 - "$q" "$a" "$b" "$c" "$d" "$e" "$o" <<'PY'
-import json, sys
-q, a, b, c, d, e, o = sys.argv[1:]; bad = []
-rs = [json.loads(x) for x in open(f"{q}/research/web.jsonl")]
-if [r["id"] for r in rs] != ["moved", "sel"]: bad.append(f"kept: {[r['id'] for r in rs]}")
-if rs[0]["final_url"] != "https://login.example/wall" or rs[0]["title"] != "Just a moment" or "another host" not in " ".join(rs[0]["warnings"]): bad.append(f"moved: {rs[0]}")
-if "'Just a moment'" not in a or "another host" not in a or "cite: https://login.example/wall (" not in a: bad.append(f"moved says: {a[-400:]}")
-if rs[1]["title"] != "Ajuda & FAQ" or "not found after" not in " ".join(rs[1]["warnings"]) or "not found after" not in b: bad.append(f"selector: {rs[1]} {b[-300:]}")
-if "--wait -1: whole seconds" not in c or "--timeout 0: whole seconds" not in c or "the regular expression" not in c or c.count("exit 2") != 4 or c.split()[-1] != "2": bad.append(f"refused before fetching: {c[-500:]}")
-w = json.loads(d)["research"]["web"]
-if w["records"] != 2 or w["file"] != "research/web.jsonl" or not w["last"]: bad.append(f"status: {w}")
-m = next(x for x in json.loads(e)["modules"] if x["name"] == "obscura")
-if m.get("found") != o or m.get("version") != "0.2.5": bad.append(f"doctor: {m}")
-sys.exit("\n".join(bad) if bad else 0)
-PY
+  if [ "$rc:$rc2" = 0:0 ] && python3 "$ROOT/tools/ci/py/web_checks/web_other_host.py" "$q" "$a" "$b" "$c" "$d" "$e" "$o" </dev/null
   then ok "web: a page that ended on another host is a warning, with its title and final URL on record and in the cite line; a selector that never came is said; a bad expression, URL or time keeps nothing (2); status counts the captures; doctor finds the browser through OVH_OBSCURA"
   else bad "web, what success means (exits $rc:$rc2): $(printf '%s' "$a$b$c" | tail -c 600)"; fi
   # install from a made-up release: a tarball of two stand-ins, its pins (every platform's key names it)
   mkdir -p "$t/rel/x"; cp "$o" "$t/rel/x/obscura"; cp "$o" "$t/rel/x/obscura-worker"; tar czf "$t/rel/o.tar.gz" -C "$t/rel/x" obscura obscura-worker
-  python3 - "$t/rel" <<'PY'
-import hashlib, json, os, sys
-d = sys.argv[1]; b = open(f"{d}/o.tar.gz", "rb").read(); h = hashlib.sha256(b).hexdigest()
-def pins(size, sha): return {"version": 1, "repo": "example/obscura", "tag": "v0.2.5", "files": ["obscura", "obscura-worker"],
-    "assets": {k: {"name": "o.tar.gz", "size": size, "sha256": sha} for k in ("linux-x86_64", "linux-aarch64", "darwin-arm64", "darwin-x86_64")}}
-for n, s, sha in (("good", len(b), h), ("size", len(b) + 1, h), ("sha", len(b), "0" * 64), ("unpinned", len(b), None)):
-    json.dump(pins(s, sha), open(f"{d}/{n}.json", "w"))
-json.dump({**pins(len(b), h), "tag": "v0.2.6"}, open(f"{d}/newer.json", "w"))
-os.makedirs(f"{d}/rec", exist_ok=True); os.link(f"{d}/o.tar.gz", f"{d}/rec/o.tar.gz")
-json.dump({"v": 1, "responses": [{"url": "https://github.com/example/obscura/releases/download/v0.2.5/o.tar.gz", "status": 200, "headers": {}, "body": "o.tar.gz"}]}, open(f"{d}/rec/responses.json", "w"))
-PY
+  python3 "$ROOT/tools/ci/py/web_checks/obscura_pins.py" "$t/rel" </dev/null
   inst() { XDG_DATA_HOME="$t/share" oweb install --pins "$t/rel/$1.json" "${@:2}" 2>&1; echo "exit $?"; }
   a=$(inst good --from "$t/rel/o.tar.gz" --bin "$t/bin"; "$t/bin/obscura" --version; inst good --offline "$t/rel/rec" --bin "$t/bin2" --json)
   b=$(inst size --from "$t/rel/o.tar.gz" --bin "$t/b3"; inst sha --from "$t/rel/o.tar.gz" --bin "$t/b3"; inst unpinned --from "$t/rel/o.tar.gz" --bin "$t/b3"

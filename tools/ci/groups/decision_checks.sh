@@ -200,43 +200,9 @@ SH
   [ -z "$a" ] && [ ! -e "$t/foreign.wav" ] && ok "music: another engine's score (bars as [first, last]) or a list says it is not one it reads, and what it reads" \
     || bad "music on a foreign score:$a"
   # the part voices that used to stop on a non-zero sample (taiko, saw_pluck, edm_clap, edm_hat) end on zero, every voice does
-  if a=$(uv run -q --no-project --with numpy --with scipy python - 2>&1 <<'PY'
-import sys
-import numpy as np
-sys.path.insert(0, "tools/audio"); import music, instruments as ins
-R = lambda *k: np.random.default_rng([7, *k]); bad = []
-for name, sp in sorted(ins.INSTR.items()):
-    for d in (0.12, 0.5):
-        for art in ("", "o"):
-            if sp.kind == "note": x = sp.fn(60, d, 0.8, R(1), dict(sp.defaults))
-            elif sp.kind == "drum": x = sp.fn(0.8, art, d, R(1), dict(sp.defaults), None)
-            else: continue
-            x = np.asarray(x)
-            if np.abs(x[..., -1]).max() > 1e-3 * np.abs(x).max(): bad.append(f"{name} ({d} s{', ' + art if art else ''})")
-print(", ".join(sorted(set(bad)))); sys.exit(1 if bad else 0)
-PY
-  ); then ok "music: every note and drum voice ends on (near) zero, so a note-off is not a click"; else bad "music voices that end abruptly: $a"; fi
+  if a=$(uv run -q --no-project --with numpy --with scipy python "$ROOT/tools/ci/py/decision_checks/voices_end_on_zero.py" 2>&1 </dev/null); then ok "music: every note and drum voice ends on (near) zero, so a note-off is not a click"; else bad "music voices that end abruptly: $a"; fi
   # beats lifts: a breath (0.8 s, 22 dB down, no hits) and the hit after it is the one candidate, ±2 frames; a fade at the end is not one
-  if a=$(uv run -q --no-project --with numpy --with scipy python - 2>&1 <<'PY'
-import sys
-import numpy as np
-sys.path.insert(0, "tools/audio"); import beats
-SR = 22050; rng = np.random.default_rng(1); n = int(12 * SR); t = np.arange(n) / SR
-gain = np.ones(n); gain[(t >= 6.2) & (t < 7.0)] = 0.08; gain[t >= 11.0] = np.linspace(1, 0.05, int((t >= 11.0).sum()))
-y = (0.1 * np.sin(2 * np.pi * 110 * t) + 0.03 * rng.standard_normal(n)) * gain; ev = []
-for k in range(24):                                   # a hit every 0.5 s, none in the breath or the fade
-    b = k * 0.5
-    if 6.2 <= b < 7.0 or b >= 11.0: continue
-    i, m = int(b * SR), int(0.08 * SR)
-    y[i:i + m] += (0.9 if b == 7.0 else 0.4) * np.exp(-np.arange(m) / (0.015 * SR)) * rng.standard_normal(m)
-    ev.append({"t": b, "strength": 1.0 if b == 7.0 else 0.6, "on": ["hits"]})
-L = beats.lifts(y, SR, ev)
-ok = len(L) == 1 and abs(L[0]["t"] - 7.0) <= 2 / 30 and 6.2 <= L[0]["dip"] < 7.0 and L[0]["strength"] > 0.5
-merged = beats.accents({"downbeats": [7.01], "hits": [{"t": 7.0, "strength": 0.9}, {"t": 3.0, "strength": 0.2}]})
-ok = ok and merged == [{"t": 7.0, "strength": 0.9, "on": ["downbeat", "hits"]}]
-print(L, merged); sys.exit(0 if ok else 1)
-PY
-  ); then ok "beats lifts: the hit after a breath is the one candidate (±2 frames), a fade-out is not; a downbeat and a hit 10 ms apart are one accent"
+  if a=$(uv run -q --no-project --with numpy --with scipy python "$ROOT/tools/ci/py/decision_checks/beats_lifts.py" 2>&1 </dev/null); then ok "beats lifts: the hit after a breath is the one candidate (±2 frames), a fade-out is not; a downbeat and a hit 10 ms apart are one accent"
   else bad "beats lifts: $a"; fi
   # storyboard: a page per segment + an overview; the unsure and the long shot are flagged; the same input, the same bytes
   # review.json is tools/review.py's shape: a gate JSON that includes it builds the page

@@ -82,18 +82,7 @@ for f in sys.stdin.read().splitlines():
   # a card's text made longer between two fixed points (a pin at 15 s, a segment end at 32 s) moves knots in that span alone
   local ex="$ROOT/engines/canvas-film/examples" d; d=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
   if python3 "$ex/time-map-solve.py" "$ex/time-map-spec.json" "$d/a.map.json" >/dev/null && vh timemap check "$d/a.map.json" >/dev/null \
-    && python3 - "$ex/time-map-solve.py" "$ex/time-map-spec.json" "$d" <<'PY'
-import json, subprocess, sys
-solve, spec, d = sys.argv[1:]
-s = json.load(open(spec, encoding="utf-8"))
-e = next(e for e in s["events"] if e["id"] == "d0505"); e["text"] += "，比去年同期高出一截"
-json.dump(s, open(f"{d}/b.json", "w", encoding="utf-8"), ensure_ascii=False)
-subprocess.run([sys.executable, solve, f"{d}/b.json", f"{d}/b.map.json"], check=True, stdout=subprocess.DEVNULL)
-A, B = (json.load(open(f"{d}/{n}.map.json", encoding="utf-8")) for n in "ab")
-out = lambda m: [k for k in m["knots"] if not 15 < k[0] < 32]
-pins = lambda m: [(e["id"], e["t"]) for e in m["events"] if e["id"] in ("d0412", "d1010")]
-sys.exit(0 if out(A) == out(B) and A["knots"] != B["knots"] and pins(A) == pins(B) == [("d0412", 15), ("d1010", 48)] else 1)
-PY
+    && python3 "$ROOT/tools/ci/py/static_checks/time_map_solver.py" "$ex/time-map-solve.py" "$ex/time-map-spec.json" "$d" </dev/null
   then ok "time-map solver example: its spec solves to a map timemap check takes; an edit between two pins moves that span's knots alone"
   else bad "time-map solver example (engines/canvas-film/examples/time-map-solve.py)"; fi
   rm -rf "$d"

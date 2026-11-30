@@ -11,36 +11,13 @@ gate_stop_checks() {
   c=$(vh gate "$g" 1 --init 2>&1); rc3=$?
   if [ "$rc:$rc2:$rc3" = 2:0:2 ] && case "$a" in *"no review pack"*"$g 1 --init"*"playbook/01-pipeline.md#审阅页"*) true ;; *) false ;; esac \
     && case "$b" in *"gate-1.json: a skeleton for 关卡 ①"*"{填：…}"*"bin/vh gate $g 1"*) true ;; *) false ;; esac && case "$c" in *"already there"*"does not overwrite"*) true ;; *) false ;; esac \
-    && python3 - "$g/out/review/gate-1.json" <<'PY'
-import json, sys
-sys.path.insert(0, "tools")
-import review
-d = json.load(open(sys.argv[1], encoding="utf-8"))
-sys.exit(0 if d["version"] == 1 and review.placeholders(d) and d["decisions"][0]["id"] == "concept" and len(d["decisions"][0]["options"]) == 2
-         and all(review.placeholders(o.get("frame")) for o in d["decisions"][0]["options"]) and "assets" not in d
-         and not any("titles" in o or "cover" in o for o in d["decisions"][0]["options"]) else 1)
-PY
+    && python3 "$ROOT/tools/ci/py/review_checks/gate_skeleton.py" "$g/out/review/gate-1.json" </dev/null
   then ok "gate: no JSON points to --init and the section of the playbook; --init writes a skeleton with version 1, and does not overwrite"
   else bad "gate --init ($rc/$rc2/$rc3): $a | $b | $c"; fi
   # a knowledge short's concept cards carry 2 titles and a cover layout (video-types/02, playbook/10 §1): the skeleton asks for
   # them, and the page shows them on the card
   OVH_PROJECTS="$t" vh new short gk --no-install >/dev/null 2>&1; k=$(ls -d "$t"/*-gk); vh gate "$k" 1 --init >/dev/null 2>&1
-  a=$(python3 - "$k" <<'PY'
-import json, sys
-from pathlib import Path
-g = Path(sys.argv[1]); f = g / "out/review/gate-1.json"
-d = json.loads(f.read_text(encoding="utf-8"))
-opts = d["decisions"][0]["options"]
-if not all(len(o.get("titles", [])) == 2 and "C1–C5" in o.get("cover", "") for o in opts):
-    sys.exit("the skeleton's cards have no titles or cover: " + json.dumps(opts, ensure_ascii=False)[:300])
-for o in opts:
-    o.update(label=f"卡 {o['id']}", pro="画面", con="风险", titles=[f"标题{o['id']}一", f"标题{o['id']}二"], cover=f"C1 大字报：封面{o['id']}")
-    del o["frame"]
-d["decisions"][0].update(question="选哪张？", recommend="A", why="理由"); d["summary"] = "选立意"; d["delegated"] = ["规格"]
-d["appendix"] = [{"title": "BRIEF", "path": "BRIEF.md"}]
-f.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-PY
-)
+  a=$(python3 "$ROOT/tools/ci/py/review_checks/concept_card_titles.py" "$k" </dev/null)
   vh gate "$k" 1 --page >/dev/null 2>&1; rc=$?
   if [ -z "$a" ] && [ $rc = 0 ] && grep -q '标题A一 / 标题A二' "$k/out/review/gate-1.html" && grep -q 'C1 大字报：封面B' "$k/out/review/gate-1.html"
   then ok "gate: a knowledge short's concept cards ask for 2 titles and a cover layout, and the page shows them on the card"
@@ -51,18 +28,7 @@ PY
     && [ ! -e "$g/out/review/.current" ] && [ "$c" = "in_progress None []" ] && [ -z "$(vh gate "$g" --page 2>/dev/null)" ]
   then ok "gate and review refuse an unfilled skeleton, write nothing, and it is no page: status stays in progress with no round"
   else bad "gate on an unfilled skeleton ($rc/$rc2, status $c): $a | $b"; fi
-  python3 - "$g/out/review/gate-1.json" <<'PY'
-import json, sys
-f = sys.argv[1]
-d = json.load(open(f, encoding="utf-8"))
-def fill(x):
-    if isinstance(x, dict): return {k: fill(v) for k, v in x.items()}
-    if isinstance(x, list): return [fill(v) for v in x]
-    return "填好了" if isinstance(x, str) and x.startswith("{") else x
-d = fill(d); d.pop("assets", None); d["decisions"][0]["recommend"] = "A"
-for o in d["decisions"][0]["options"]: o.pop("frame", None)   # a card's frame is a path: filled with words, it would be a missing file
-json.dump(d, open(f, "w", encoding="utf-8"), ensure_ascii=False)
-PY
+  python3 "$ROOT/tools/ci/py/review_checks/skeleton_filled.py" "$g/out/review/gate-1.json" </dev/null
   a=$(vh gate "$g" 1 --page 2>&1); rc=$?
   c=$(vh status "$g" --json | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d["stations"][0]["state"], d["review"]["current"])')
   if [ "$rc" = 0 ] && case "$a" in *"等你定 1 件"*) true ;; *) false ;; esac && [ -f "$g/out/review/gate-1.html" ] && [ "$c" = "waiting_person 1" ]; then ok "gate: the skeleton filled in goes out like any page (the version key is ignored, no warning)"
@@ -81,20 +47,7 @@ PY
   else bad "gate in a quick project ($rc/$rc2): $a | $b"; fi
   # a stylesheet's {fill: #e33} in a page is no placeholder; a half-filled skeleton saved with json.dump's \uXXXX is one, in the
   # file or in a file it includes; with no reply written, the reply is built from the options there are
-  fillall() { python3 - "$@" <<'PY'
-import json, sys
-f, recommend = sys.argv[1:3]
-def fill(x):
-    if isinstance(x, dict): return {k: fill(v) for k, v in x.items()}
-    if isinstance(x, list): return [fill(v) for v in x]
-    return "填好了" if isinstance(x, str) and x.startswith("{") else x
-d = fill(json.load(open(f, encoding="utf-8"))); d.pop("assets", None)
-for x in d.get("decisions", []):
-    x["recommend"] = recommend
-    for o in x.get("options", []):
-        if isinstance(o, dict): o.pop("frame", None)
-json.dump(d, open(f, "w", encoding="utf-8"), ensure_ascii=False)
-PY
+  fillall() { python3 "$ROOT/tools/ci/py/review_checks/gate_fill_all.py" "$@" </dev/null
   }
   stnow() { vh status "$1" --json | python3 -c 'import json, sys; d = json.load(sys.stdin); s = d["stations"][0]; print(s["state"], d["review"]["current"], s["pages"])'; }
   OVH_PROJECTS="$t" vh new math gc >/dev/null 2>&1; g=$(ls -d "$t"/*-gc); mkdir -p "$g/out/review"
@@ -164,36 +117,7 @@ review_checks() {
   mkdir "$t/root" && cp -R tools/fixtures/review/zh tools/fixtures/review/demo "$t/root/"
   rc=0; for g in 1 2 3; do vh review "$t/root/demo" "$g" > "$t/demo$g.out" 2> "$t/demo$g.err" || rc="$rc $g"; done
   vh review "$t/root/zh" 1 >/dev/null 2>&1 || rc="$rc zh"
-  if python3 - "$t/root" "$rc" "$(cat "$t"/demo*.err)" <<'PY'
-import os, re, sys
-sys.path.insert(0, "tools")
-import review
-root, rc, err = sys.argv[1], sys.argv[2], sys.argv[3]
-bad = []
-def want(cond, what):
-    if not cond: bad.append(what)
-css, js = (open(f"tools/review_ui/{n}", encoding="utf-8").read() for n in ("ui.css", "ui.js"))
-pages = {g: open(f"{root}/demo/out/review/gate-{g}.html", encoding="utf-8").read() for g in "123"}
-zh = open(f"{root}/zh/out/review/gate-1.html", encoding="utf-8").read()
-want(rc == "0", f"review exits: {rc}")
-want("over its budget" not in err and "! " not in err, f"the demo pages warn: {err[:300]}")
-for g, h in list(pages.items()) + [("zh", zh)]:
-    want(css in h and js in h, f"gate {g}: ui.css and ui.js are not inlined whole")
-    want(not re.search(r"<(script|link)[^>]+(src|href)=", h) and "https://" not in h and "http://" not in h, f"gate {g}: loads something from outside the page")
-art = lambda h: (re.search(r'<article class="gate"[^>]*>', h) or [""])[0]   # the page's own tag (the inlined ui.css names the same attributes)
-want('<input type="radio" name="dec-draft" value="FIX" checked data-rec="1"' in pages["3"] and '<code class="g-reply-v">1 FIX · 2 V1</code>' in pages["3"] and "data-settled" not in art(pages["3"]),
-     "demo gate 3 (still open): the recommended option is not picked, or no reply")
-want('data-settled="done"' in art(zh) and 'value="L1" disabled data-rec="1"' in zh and '<code class="g-reply-v">' not in zh and 'data-settled="done"' in art(pages["1"]),
-     "zh gate 1 and demo gate 1 (decided since): not a record (said as decided, nothing picked or to pick, no reply)")
-want('class="g-opts wide"' in pages["1"] and 'src="card-A.svg"' in pages["1"] and 'g-dec wide' in pages["1"], "demo gate 1: the concept cards are not wide cards with their frames")
-want(pages["2"].index('class="g-board"') < pages["2"].index('class="g-side"') and 'id="shot-S04"' in pages["2"] and 'g-shot flag' in pages["2"], "demo gate 2: the storyboard is not the picture beside the decision")
-want('class="g-marks"' in pages["3"] and "0:27.0–0:32.0" in pages["3"] and 'data-t="15.5"' in pages["3"], "demo gate 3: the least-sure times (t, and a time as the id)")
-want(review.time_of("0–5 s") == (0.0, 5.0) and review.time_of("1:05–1:12") == (65.0, 72.0) and review.time_of("12.4 s") == (12.4, None) and review.time_of("S04") is None, "time_of")
-want(review.budget_len("初版 32 s") == (3.5, True) and review.budget_len("A short line") == (12, False), f"budget_len: {review.budget_len('初版 32 s')}")
-if bad:
-    print("\n".join(bad))
-sys.exit(1 if bad else 0)
-PY
+  if python3 "$ROOT/tools/ci/py/review_checks/gate_view_static.py" "$t/root" "$rc" "$(cat "$t"/demo*.err)" </dev/null
   then ok "gate view: the static page inlines ui.css and ui.js whole and loads nothing from outside; the recommended card is picked and the reply built; concept cards with frames, the storyboard as the picture, least-sure times from t or the id; the demo's pages keep to the word budget"
   else bad "gate view on the fixtures"; fi
   printf '%s\n' '{"summary":"核对分镜","decisions":[]}' > "$t/root/demo/out/review/gate-2b.json"
@@ -204,46 +128,7 @@ PY
   # the review page's themes: three blocks of one set of variables, the default on :root (one value
   # in ui.js names it); every colour of ui.css a variable; the type, the lamps and the readouts at WCAG AA
   # (4.5:1) on the ground in each, and the type on a picture's grey at 4.5:1 on it
-  if a=$(python3 - <<'PY'
-import re
-css = open("tools/review_ui/ui.css", encoding="utf-8").read()
-js = open("tools/review_ui/ui.js", encoding="utf-8").read()
-def block(sel):
-    m = re.search(re.escape(sel) + r"\{(.*?)\}", css, re.S)
-    return dict((k, v.strip()) for k, v in re.findall(r"--([\w-]+):([^;}]+)", m.group(1))) if m else {}
-base = block(":root,:root[data-theme=darkfield]")
-themes = {"darkfield": base, "prism": dict(base, **block(":root[data-theme=prism]")), "bridge": dict(base, **block(":root[data-theme=bridge]"))}
-def rgb(v, t, bg=None):
-    v = v.strip()
-    m = re.fullmatch(r"var\(--([\w-]+)\)", v)
-    if m: return rgb(t[m.group(1)], t, bg)
-    if v.startswith("#"):
-        h = v[1:] if len(v) > 4 else "".join(c * 2 for c in v[1:])
-        return [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-    m = re.fullmatch(r"rgba\((\d+),(\d+),(\d+),([\d.]+)\)", v.replace(" ", ""))
-    c, a = [int(x) / 255 for x in m.groups()[:3]], float(m.group(4))
-    return [x * a + y * (1 - a) for x, y in zip(c, bg)]
-def lum(c):
-    c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
-    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-low = []
-for name, t in themes.items():
-    if not t or "bg" not in t:
-        low.append(f"no {name} block"); continue
-    for k, ground in [(k, "bg") for k in ("ink", "ink-2", "ink-3", "you", "agent", "live", "wait", "ok")] + [("on-pic", "pic")]:
-        g = rgb(t[ground], t, rgb(t["bg"], t))
-        a, b = sorted((lum(rgb(t[k], t, g)), lum(g)))
-        r = (b + 0.05) / (a + 0.05)
-        if r < 4.5: low.append(f"{name} --{k} {r:.2f}:1")
-if 'DEFAULT_THEME = "darkfield"' not in js or 'THEMES = ["darkfield", "prism", "bridge"]' not in js:
-    low.append("ui.js: THEMES and DEFAULT_THEME")
-stray = []
-for f, text in (("ui.css", css),):
-    rules = re.sub(r"/\*.*?\*/", "", re.sub(r":root(,:root)?(\[data-theme=\w+\])?\{.*?\}", "", text, flags=re.S), flags=re.S)
-    stray += [f"{f} {x}" for x in re.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)", rules)]
-print("; ".join(low + ([f"{len(stray)} colour(s) outside the variables: {', '.join(stray[:4])}"] if stray else [])))
-PY
-) && [ -z "$a" ]; then ok "themes: 暗场, 棱镜 and 舰桥 are blocks of one set of variables, 暗场 the default; every colour of ui.css is a variable, and the type, the lamps and the readouts are at 4.5:1 or more on the ground in each"
+  if a=$(python3 "$ROOT/tools/ci/py/review_checks/themes_contrast.py" </dev/null) && [ -z "$a" ]; then ok "themes: 暗场, 棱镜 and 舰桥 are blocks of one set of variables, 暗场 the default; every colour of ui.css is a variable, and the type, the lamps and the readouts are at 4.5:1 or more on the ground in each"
   else bad "theme contrast or stray colours: $a"; fi
   # the word budget warns and never refuses; a long first line is split: its first sentence the heading, the rest under it
   mkdir -p "$t/long/out/review" && printf '# BRIEF：长\n\n## Spec\n- Review language: zh\n' > "$t/long/BRIEF.md"

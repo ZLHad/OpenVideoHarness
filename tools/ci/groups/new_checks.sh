@@ -48,17 +48,7 @@ new_checks() {   # bin/vh new: how a type may be written; a scaffold that fails 
   if [ "$rc:$rc2:$rc3" = 1:2:2 ] && case "$a" in *"already exists"*"bin/vh status "*"hf-init"*) true ;; *) false ;; esac && case "$b" in *"several projects match: 2026-01-01-dup 2026-01-02-dup"*) true ;; *) false ;; esac && case "$c" in *"no such video: nosuchone"*) true ;; *) false ;; esac
   then ok "new on a name already there points to bin/vh status; check on a name several projects match says so, and no such name still says no such video"
   else bad "new again, check on a name ($rc/$rc2/$rc3): $a | $b | $c"; fi
-  a=$(python3 - "$("$VH_BASH" "$ROOT/bin/vh" types)" <<'PY'
-import re, sys
-from pathlib import Path
-docs = sorted(p.stem for p in Path("video-types").glob("[0-9][0-9]-*.md"))
-listed = re.findall(r"video-types/(\d\d-[\w-]+)\.md", sys.argv[1])
-route = Path("CLAUDE.md").read_text(encoding="utf-8")
-route = route[route.index("## 路由表"):route.index("## 硬规则")]
-bad = [f"{d}: not in bin/vh types" for d in docs if d not in listed] + [f"{d}: no doc" for d in listed if d not in docs] + [f"{d}: not in CLAUDE.md's routing table" for d in docs if f"video-types/{d}.md" not in route]
-print("; ".join(bad))
-PY
-)
+  a=$(python3 "$ROOT/tools/ci/py/new_checks/types_routing.py" "$("$VH_BASH" "$ROOT/bin/vh" types)" </dev/null)
   [ -z "$a" ] && ok "each type doc is in bin/vh types and CLAUDE.md's routing table" || bad "type docs against bin/vh types and the routing table: $a"
   # a failed init: no ✓, npx's last lines, the command that finishes it, exit 1; status says it first; the command finishes it
   mkdir "$t/bad"; printf '#!/bin/sh\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "npx line $i"; done\nexit 1\n' > "$t/bad/npx"; printf '#!/bin/sh\nexit 1\n' > "$t/bad/npm"; chmod +x "$t/bad/npx" "$t/bad/npm"
@@ -94,18 +84,7 @@ PY
   # --json: the record on stdout, the lines on stderr, the same next step as status; a failed scaffold says so, exit 1
   b=$(PATH="$t/good:$PATH" OVH_PROJECTS="$t/j" vh new knowledge-short jj --effort quick --json 2>"$t/j.err"); rc=$?; p=$(ls -d "$t"/j/*-jj 2>/dev/null)
   c=$(PATH="$t/bad:$PATH" OVH_PROJECTS="$t/j" vh new short jf --json 2>/dev/null); rc2=$?
-  if [ "$rc:$rc2" = 0:1 ] && grep -q "✓" "$t/j.err" && grep -q 'renders straight through' "$t/j.err" && python3 - "$b" "$c" "$p" "$VH_BASH|$ROOT/bin/vh" <<'PY'
-import json, subprocess, sys
-from pathlib import Path
-d, f, p, vh = sys.argv[1:5]
-d, f = json.loads(d), json.loads(f)
-st = json.loads(subprocess.run([*vh.split("|"), "status", p, "--json"], capture_output=True, text=True).stdout)
-ok = d["version"] == 1 and Path(d["project"]).resolve() == Path(p).resolve() and d["type"] == "short" and d["doc"] == "video-types/02-knowledge-short.md" and d["effort"] == "quick" and d["engine"] == "hyperframes"
-ok = ok and d["frame"] == "1080x1920" and d["watch"] == "phone" and d["scaffold"] == {"ok": True, "finish": None, "skipped": False}
-ok = ok and d["next"] == st["next_step"] and d["next"]["who"] == "agent" and "BRIEF.md (" in d["next"]["do"] and "playbook/quick.md" in d["next"]["read"]
-ok = ok and f["scaffold"]["ok"] is False and f["scaffold"]["skipped"] is False and "hf-init" in f["scaffold"]["finish"] and any("hf-init" in c for c in f["next"]["commands"])
-sys.exit(0 if ok else 1)
-PY
+  if [ "$rc:$rc2" = 0:1 ] && grep -q "✓" "$t/j.err" && grep -q 'renders straight through' "$t/j.err" && python3 "$ROOT/tools/ci/py/new_checks/new_json.py" "$b" "$c" "$p" "$VH_BASH|$ROOT/bin/vh" </dev/null
   then ok "new --json: the record on stdout (project, type, doc, effort, engine, scaffold, next as status's next_step), the human lines on stderr; a failed scaffold says so, exit 1"
   else bad "new --json (exit $rc/$rc2): $b | $c"; fi
   rm -rf "$t"
