@@ -42,9 +42,10 @@ usage: bin/vh settings [--json]                         what they are now, and w
     tools/mirrors.txt's, then OVH_MIRROR), as bin/vh set them for this run. A long-lived process (Studio's server) reads it
     after a change and sets each in its own environment (null: takes it out), so what it starts next follows the setting.
     They are the values to hold, not a difference from anything, so reading them twice does no harm.
-  set and mirror print that record as it is after the write (after mirror, with the variables as a bin/vh started now from
-    this one has them); keys save and keys clear print the keys record after the change. The words a person reads go to
-    stderr then, and stdout holds the record alone.
+  set and mirror print that record as it is after the write; keys save and keys clear print the keys record after the
+    change. The words a person reads go to stderr then, and stdout holds the record alone. After mirror, the variables are
+    those of a bin/vh started from this run; a fresh bin/vh settings --json says the same, but for a variable the person set
+    to a mirror's own address, which only it keeps: so the process that follows them reads that one after a change.
   bin/vh settings keys: {"version", "tool", "store" (keychain, secret-service or none: with none a key can only come from the
     environment), "keys": [{"name", "source" (env, studio or null: where a command would find it), "saved" (one is in the
     store, also when the environment's comes first)}], "services": [{"module", "keys" (its key names), "cost", "key_url",
