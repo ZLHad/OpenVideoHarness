@@ -1,6 +1,7 @@
 {
   "version": 1,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any.",
+  "interface": 1,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports).",
   "stages": [
     {
       "id": "env",
@@ -506,14 +507,14 @@
       "summary": "Which OpenVideoHarness this clone is (the release in CITATION.cff and the commit), and which version of the project format (tools/artifacts.json) and of the command table it speaks: what a client such as Studio checks when it starts.",
       "when": "a client starting up against this clone, or to say which release a report comes from",
       "stages": ["any", "env"],
-      "reads": ["CITATION.cff", "tools/artifacts.json, tools/commands.json (their version)", "git: this clone's commit"],
+      "reads": ["CITATION.cff", "tools/artifacts.json, tools/commands.json (their version; the table's interface)", "git: this clone's commit"],
       "writes": [],
       "usage": [
         {
           "synopsis": "version [--json]",
           "text": [
-            "one line: the release, the commit, the project format and the command table's version (tools/version.py);",
-            "--json: {\"version\": 1, \"tool\": \"version\", \"core\", \"commit\", \"format\", \"commands\"}"
+            "one line: the release, the commit, the project format, the command table's version and the interface (tools/version.py);",
+            "--json: {\"version\": 1, \"tool\": \"version\", \"core\", \"commit\", \"format\", \"commands\", \"interface\"}"
           ]
         }
       ]

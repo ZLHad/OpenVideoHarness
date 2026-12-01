@@ -23,7 +23,7 @@ OpenVideoHarness 做出来的每支片子是一个文件夹，这个文件夹就
 - **只加字段**：写的一方加字段不升版本；改了已有字段的意思，这类文件的版本加一。
 - **读的一方**：不认识的字段一律放过；见到比自己新的版本，只读不写，并说清是哪个文件。
 - **命令的输出**也照这个规矩：`--json` 输出各有一份 schema（`tools/schemas/output/`），只钉必需的字段和类型。`tools/ci.sh` 每次真跑这些命令对着 schema 查，少了字段、改了类型都会红。
-- **客户端握手**：客户端启动时跑一次 `bin/vh version --json`（`{"core", "commit", "format", "commands"}`），Core 比它要的旧，就照实说要更新什么，不要猜。
+- **客户端握手**：客户端启动时跑一次 `bin/vh version --json`（`{"core", "commit", "format", "commands", "interface"}`），Core 比它要的旧，就照实说要更新什么，不要猜。`interface` 是 `tools/commands.json` 的一个整数：每加一条客户端可能用到的命令、子命令、开关或 `--json` 字段，它加一，只加不减（删掉什么、改了意思，是 `format` 或 `commands` 的版本的事）。客户端要几，就要求至少是几；没有这个字段的 Core 比 1 旧。1 是：读一支片子的数据的那几条（`artifacts read`、`status --light`、`--words`、`projects <项目>`、`review --body`、`--stage`、`--words`），加上写这台机器的设置、存删 API Key 的那几条（`settings set`、`settings mirror --no-chrome --json`、`settings keys`、`keys save`、`keys clear`，`settings --json` 的 `exports`）。
 - **样例**：`tools/fixtures/review/` 是几支编出来的片子，覆盖下面每一种读法和客户端写回的反馈；Core 改读法时，旧客户端写下的东西也要照样读得懂。
 
 ## 人写的文档怎么读

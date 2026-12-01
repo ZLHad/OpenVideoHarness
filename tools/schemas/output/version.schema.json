@@ -2,15 +2,16 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/version.schema.json",
  "title": "bin/vh version --json",
- "description": "Which Core this clone is and which versions of the project format and the command table it speaks (tools/version.py): what a client checks when it starts.",
+ "description": "Which Core this clone is, which versions of the project format and the command table it speaks, and its interface: one more each time a command, subcommand, option or --json field a client may use is added (tools/version.py): what a client checks when it starts.",
  "type": "object",
- "required": ["version", "tool", "core", "commit", "format", "commands"],
+ "required": ["version", "tool", "core", "commit", "format", "commands", "interface"],
  "properties": {
   "version": {"enum": [1]},
   "tool": {"enum": ["version"]},
   "core": {"type": ["string", "null"]},
   "commit": {"type": ["string", "null"]},
   "format": {"type": ["integer", "null"]},
-  "commands": {"type": ["integer", "null"]}
+  "commands": {"type": ["integer", "null"]},
+  "interface": {"type": ["integer", "null"]}
  }
 }

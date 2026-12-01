@@ -10,8 +10,10 @@ usage: python3 tools/commands.py help                         bin/vh -h: every u
        python3 tools/commands.py claude-line --check FILE     exit 1 when that line is not the table's (writes nothing)
        python3 tools/commands.py check                        the table against its rules and playbook/01 (tools/ci.sh)
 
-The table: {"version": 1, "stages": [{"id", "name", "note"?}], "commands": [{"name", "summary", "when", "stages", "reads",
-"writes", "usage": [{"synopsis", "text"}], "subcommands"?: [{"name", "summary"}]}]}. The stages are the 阶段 of
+The table: {"version": 1, "interface", "stages": [{"id", "name", "note"?}], "commands": [{"name", "summary", "when", "stages",
+"reads", "writes", "usage": [{"synopsis", "text"}], "subcommands"?: [{"name", "summary"}]}]}. interface is a whole number,
+one more each time a command, subcommand, option or --json field a client may use is added (its note says what each
+number brought; bin/vh version --json reports it). The stages are the 阶段 of
 playbook/01-pipeline.md's 总表 (ids "0"–"9", their names as written there; check holds them to it), plus "env" (this
 machine and the repo) and "any" (a project at any stage). A command's first stage is its main one, where bin/vh -h lists
 it; every list prints the commands in that order (by first stage, then as in the file). reads and writes are text to
@@ -180,6 +182,8 @@ def problems(t):
     bad = []
     if t.get("version") != 1:
         bad.append('"version" is not 1')
+    if not isinstance(t.get("interface"), int) or isinstance(t.get("interface"), bool) or t["interface"] < 1:
+        bad.append('"interface" is not a whole number of 1 or more')
     stages = t.get("stages") or []
     ids = [s.get("id") for s in stages]
     if len(set(ids)) != len(ids):
