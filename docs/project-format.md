@@ -369,24 +369,15 @@ v0.10.0 体验版 import 它自己那份 `tools/`，这里改 Python 模块碰�
 
 | 模块 | 客户端用到的名字 | 谁在用 |
 |---|---|---|
-| `activity` | `read` `runs` `note` `event` `exiting` `agent_of` `agent_alive` `AGENT_PROGRAMS` `RUNTIMES`；私有的 `_alive` `_ps` | 反馈、agent 锁、启动 |
-| `checkrec` | `probe` | 复审记录 |
-| `gatecheck` | `read` `record` `sections` | 反馈 |
+| `activity` | `note` `event` `exiting` `agent_of` `agent_alive` `AGENT_PROGRAMS` `RUNTIMES`；私有的 `_alive` `_ps` | 反馈、agent 锁、命令行入口 |
 | `jsonerr` | `fail` `force` `guard` `mark` | 命令行入口 |
-| `keys` | `KEY_NAMES` `NotAKey` `NotKept` `clear` `save` `source` `store_kind` `stored`；测试另用 `forget` `has_codex` `local_way` `machine` `missing` 和私有的 `_CACHE` | 设置页 |
-| `packcheck` | `parse` `tags_of` | 读项目 |
-| `projects` | `listing` `roots_of` `row` | 首页、设置页、启动 |
-| `resolved` | `document` | 时间线 |
-| `review` | `T` `current_page` `gate_pages` `gate_title` `image_ratio` `merge_includes` `page_for` `review_lang` `stage_for` | 关卡视图、项目页的画面 |
-| `settings` | `load` `path` `MODES` `Newer` `STUDIO` `studio` `set_studio` `mirror` `set_mirror` `kept_own` `env_changes`；测试另用 `save` | 设置页 |
-| `shot_source` | `rows` | 读项目 |
-| `standing` | `WORDS` `ago` `of` `plan_line` | "在做"那一句、测试 |
-| `status` | `collect` | 每一支片子到哪了 |
+| `keys` | `KEY_NAMES` `NotAKey` `NotKept` `clear` `save` `source` `store_kind` `stored`；测试另用 `local_way` `machine` | 设置页 |
+| `settings` | `MODES` `Newer` `STUDIO` `set_studio` `set_mirror` `env_changes`；测试另用 `save` | 设置页 |
 
-表上读数据的名字，现在都有命令给出同样的东西：`status.collect` 是 `bin/vh status <项目> --json`（`light=True` 加 `--light`）；`projects.listing`、`roots_of` 是 `bin/vh projects --json`，`projects.row` 是 `bin/vh projects <项目> --json` 的那一行；`resolved.document` 是 `bin/vh timeline <项目> --resolved --json`；`activity.read`、`runs` 是 `bin/vh activity <项目> --json` 的 `runs`；`settings` 读的那几个是 `bin/vh settings --json`；`gatecheck` 那三个名字拿来判断的"还没有 agent 取走的提交"，是 `bin/vh status <项目> --json` 的 `review.unread` 和 `taken`；`review.page_for(…).body()`、`stage_for` 是 `bin/vh review --body`、`--stage`；`review.T`、`gate_title` 和 `standing.WORDS` 是 `bin/vh review --words --json`、`bin/vh status --words --json`；`review.gate_pages`、`current_page`、`merge_includes`、`review_lang`，`shot_source.rows`，`packcheck.parse`、`tags_of` 读出来的东西，都在 `bin/vh artifacts read <项目> --json` 里。客户端换成这些命令以后，对应的名字从表上删掉。写入、密钥和 agent 还在不在，现在还没有命令（上面"现在还没有的"）。
+读数据的名字都已经从表上删掉，客户端改用命令：`bin/vh status <项目> --json`（`--light`）、`bin/vh projects --json`、`bin/vh projects <项目> --json`、`bin/vh timeline <项目> --resolved --json`、`bin/vh activity <项目> --json`、`bin/vh settings --json`、`bin/vh artifacts read <项目> --json`、`bin/vh review --body`、`--stage`、`--words`，以及 `bin/vh status --words --json`。表上剩下的是写入、密钥和 agent 还在不在，这几样现在还没有命令（上面"现在还没有的"）；有了命令、客户端换过去以后，这一节就没了。
 
-App 的页面测试另外 import 这里的 `tools/textcheck/browser.mjs`（Node，`launchTab`：无头 Chrome 开一页），同样当成名单上的一项。
+客户端的页面测试另外 import 这里的 `tools/textcheck/browser.mjs`（Node，`launchTab`：无头 Chrome 开一页），同样当成名单上的一项。
 
-`review.stage_for` 和 `settings.set_studio` 这里自己不用，留着就是给客户端的。私有名字（下划线开头）是客户端先借用的，改掉之前这里不改它们的名字和意思。
+`settings.set_studio` 这里自己不用，留着就是给客户端的。私有名字（下划线开头）是客户端先借用的，改掉之前这里不改它们的名字和意思。
 
 反过来也有一处：`tools/standing.py` 的 `in_studio` 判断一个 agent 是不是 Studio 自己那一列起的。Studio 给它起的 agent 设环境变量 `OVH_STUDIO_AGENT=1`，`bin/vh` 记一次运行时把它记进那次运行的 `agent`（`"studio": true`），这里先认它。还没设这个变量的 Studio，照旧靠 agent 的父进程里有没有 `tools/desk/desk.py` 来认（这样的 Studio 要在 `tools/desk/` 下运行），这条老认法再留一个版本。
