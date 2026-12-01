@@ -13,6 +13,8 @@ film waits on that key (tools/standing.py).
 usage: python3 tools/keys.py has <NAME>       exit 0 when a command would find that key (environment or store), else 1
        python3 tools/keys.py where            each name: env, studio or -, and what kind of store this computer has
        (there is no command that prints a key)
+bin/vh settings keys [--json] lists the same with the services that take a key (listing()); bin/vh settings keys save <NAME>
+(the key on standard input) and keys clear <NAME> go through save() and clear() (tools/settings.py, -h).
 
 "The environment first" is per name: MINIMAX_API_KEY set in the environment and MINIMAX_TOKEN_PLAN_KEY saved in Studio
 are both found, and tts.py's MiniMax takes the Token Plan key first, wherever each came from.
@@ -179,6 +181,25 @@ def clear(name):
     _FOUND[name] = _lookup(name)
     if _FOUND[name]:
         raise NotKept(f"{name} is still saved ({kind} did not take it out)")
+
+
+def services():
+    """tools/modules.json's services that take a key, in the table's order: [{module, keys (the names), cost, key_url, probe
+    (whether bin/vh doctor --probe can try it)}]."""
+    try:
+        t = json.loads((ROOT / "tools" / "modules.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [{"module": m.get("name"), "keys": list(m["needs"]["keys"]), "cost": m.get("cost"), "key_url": m.get("key_url"),
+             "probe": bool(m.get("probe"))}
+            for m in t.get("modules") or [] if m.get("kind") == "service" and (m.get("needs") or {}).get("keys")]
+
+
+def listing():
+    """bin/vh settings keys --json: this computer's store, each key's name, where a command finds it (source) and whether one
+    is saved in the store, and services(). Never a key's value."""
+    return {"version": 1, "tool": "bin/vh settings keys", "store": store_kind(),
+            "keys": [{"name": n, "source": source(n), "saved": bool(stored(n))} for n in KEY_NAMES], "services": services()}
 
 
 SERVICE = {"gemini": "Gemini", "minimax": "MiniMax", "elevenlabs": "ElevenLabs", "dashscope": "Alibaba Cloud Model Studio"}   # as Studio's page names them

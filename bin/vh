@@ -225,7 +225,7 @@ cmd_install_skill() { # writes a stub for each skill in skills/: its frontmatter
   return $rc
 }
 cmd_settings() { # this machine's settings (tools/settings.py, -h); the mirror turned on also fetches HyperFrames' Chrome from it now,
-  # since HyperFrames cannot be pointed at a mirror itself
+  # since HyperFrames cannot be pointed at a mirror itself (not with --no-chrome: the commands that render fetch it when they need it)
   if [ "${1:-}" = chrome ]; then   # settings chrome [project]: HyperFrames' Chrome from the mirror now, when the mirror is on and it is not here
     [ $# -le 2 ] || { echo "usage: bin/vh settings chrome [project]" >&2; return 2; }
     [ "${OVH_MIRROR:-}" = cn ] || { echo "the mirrors are not on (bin/vh settings mirror cn): HyperFrames downloads its own Chrome at the first render"; return 0; }
@@ -234,6 +234,8 @@ cmd_settings() { # this machine's settings (tools/settings.py, -h); the mirror t
     hf_chrome_mirror "$w"; return $?
   fi
   python3 "$ROOT/tools/settings.py" "$@" || return $?
+  local a w=
+  for a in "$@"; do [ "$a" = --no-chrome ] && [ "$w" != --why ] && return 0; w=$a; done   # (the words after --why are its own)
   if [ "${1:-}" = mirror ] && [ "${2:-}" = cn ] && [ -d "$ROOT/styles/_swatch/node_modules/hyperframes" ]; then OVH_MIRROR=cn; hf_chrome_mirror "$ROOT/styles/_swatch" || true; fi
 }
 cmd_sync_agents() { # CLAUDE.md's 命令行 line from tools/commands.json first, then AGENTS.md from CLAUDE.md; --check says what

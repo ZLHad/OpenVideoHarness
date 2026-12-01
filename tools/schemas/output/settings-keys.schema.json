@@ -1,0 +1,39 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/settings-keys.schema.json",
+ "title": "bin/vh settings keys --json",
+ "description": "Where a command finds each service's API Key on this machine (tools/keys.py): the kind of password store this computer has, each key's name, where a command would find it and whether one is saved in the store, and tools/modules.json's services that take a key, in its order. Never a key's value. bin/vh settings keys save and keys clear print it too, after the change.",
+ "type": "object",
+ "required": ["version", "tool", "store", "keys", "services"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"type": "string"},
+  "store": {"enum": ["keychain", "secret-service", "none"]},
+  "keys": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["name", "source", "saved"],
+    "properties": {
+     "name": {"type": "string"},
+     "source": {"enum": ["env", "studio", null]},
+     "saved": {"type": "boolean"}
+    }
+   }
+  },
+  "services": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["module", "keys", "cost", "key_url", "probe"],
+    "properties": {
+     "module": {"type": "string"},
+     "keys": {"type": "array", "items": {"type": "string"}},
+     "cost": {"type": ["string", "null"]},
+     "key_url": {"type": ["string", "null"]},
+     "probe": {"type": "boolean"}
+    }
+   }
+  }
+ }
+}

@@ -465,6 +465,16 @@ exit 2"
   if [ "$a" = "1 1 None dark 1 cn True True True auto 1 2 True auto True True True 1 False True" ]
   then ok "settings: two writers both land (the second waits for the first's lock); None takes a key out, an unknown one stays; set_mirror writes what the command writes; a broken file kept as .bad; a newer version not written over; one reader (a nested key is not the mirror); a relative XDG_CONFIG_HOME ignored; an unwritable folder one line"
   else bad "settings: $a"; fi
+  # the writes a client makes through bin/vh settings: set and mirror --json print what settings --json prints next, which is
+  # what tools/settings.py's functions give; exports, the variables a long-lived process sets after a change: each mirror
+  # variable and OVH_MIRROR=cn under cn, null for each back to auto when they were inherited; --no-chrome fetches nothing
+  if a=$(python3 "$ROOT/tools/ci/py/smoke_checks/settings_commands.py" "$VH_BASH" "$ROOT" </dev/null 2>&1)
+  then ok "settings set and mirror --json print what settings --json prints next and the functions give (exports: the mirror variables and OVH_MIRROR=cn under cn, null for each back to auto when they were inherited, one of the person's own kept); the words on stderr; --no-chrome fetches nothing, a --why of those words is the why; a newer file refused, an unwritable folder failed: $a"
+  else bad "settings set, mirror --json, exports: $(printf '%s' "$a" | tail -c 900)"; fi
+  # the API keys, on a password store of the check's own (a keychain file on macOS, a stand-in secret-tool on Linux)
+  if a=$(python3 "$ROOT/tools/ci/py/smoke_checks/keys_store.py" "$VH_BASH" "$ROOT" </dev/null 2>&1)
+  then ok "settings keys, save and clear: what tools/keys.py says; no store: save refused, clear has nothing to do; saved: studio, and doctor --json says so; set in the environment too: env; taken out: gone; no key, nothing on stdin, an unknown name, a key on the command line refused; in a terminal not shown; keys.py saves, finds the environment first, clears; its words on Linux for no way without a key; the made-up keys never printed: $a"
+  else bad "settings keys: $(printf '%s' "$a" | tail -c 900)"; fi
   # the help prints the whole header; a project made under cn records the mirror in its own lockfile, so no committed one may
   x=$(bash install.sh -h); lk=$(git ls-files '*package-lock.json' | xargs grep -l 'npmmirror\|tuna.tsinghua\|hf-mirror' 2>/dev/null)
   if case "$x" in *"--mirror cn|off"*"the first bin/vh tts with the default qwen provider"*"every bin/vh new short, promo, data or meme"*"Getting Started"*) true ;; *) false ;; esac && [ -z "$lk" ]
