@@ -16,16 +16,23 @@ import keys as K, schemalite   # noqa: E402
 
 t = Path(tempfile.mkdtemp(prefix="vh-keys.")).resolve()
 (t / "home").mkdir()
-for k in [k for k in os.environ if k in K.KEY_NAMES or k in ("OVH_KEYSTORE", "OVH_KEYCHAIN", "OVH_KEYSTORE_SERVICE", "OVH_SECRET_TOOL")]:
-    del os.environ[k]   # (no key of this machine's reaches anything here, and the store is this check's own)
+STORE = ("OVH_KEYSTORE", "OVH_KEYCHAIN", "OVH_KEYSTORE_SERVICE", "OVH_SECRET_TOOL")
+mine = {k: v for k, v in os.environ.items() if k not in K.KEY_NAMES and k not in STORE}   # (no key of this machine's reaches anything here,
+os.environ.clear()                                                                       # and the store is this check's own)
+os.environ.update(mine)
 os.environ.update(HOME=str(t / "home"), XDG_CONFIG_HOME=str(t / "config"), OVH_KEYSTORE_SERVICE="ovh-check-" + os.urandom(4).hex())
 MAC = sys.platform == "darwin"
-kc, args_log = t / "keys" / "check.keychain-db", t / "secret-args.log"
+kc, args_log = t / "keys" / "check.keychain-db", t / "store-args.log"   # (the store program's arguments, every call)
 if MAC:
+    real = shutil.which("security") or "/usr/bin/security"
     kc.parent.mkdir()
     for a in (["create-keychain", "-p", "made-up", str(kc)], ["set-keychain-settings", str(kc)]):   # (no lock after a while)
-        subprocess.run(["security", *a], check=True, capture_output=True, timeout=30)
+        subprocess.run([real, *a], check=True, capture_output=True, timeout=30)
     os.environ["OVH_KEYCHAIN"] = str(kc)
+    (t / "bin").mkdir()   # security, noting its arguments before it runs: tools/keys.py finds it on the PATH
+    (t / "bin" / "security").write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{args_log}"\nexec "{real}" "$@"\n')
+    (t / "bin" / "security").chmod(0o755)
+    os.environ["PATH"] = str(t / "bin") + os.pathsep + os.environ.get("PATH", "")
 else:
     kept = t / "secrets.json"
     (t / "secret-tool").write_text(f"""#!{sys.executable}
@@ -53,6 +60,12 @@ E = dict(os.environ)
 FAKE = "ovhCheckKey" + os.urandom(6).hex()   # made up: never a real key
 SCH = schemalite.load(f"{root}/tools/schemas/output/settings-keys.schema.json")
 said, bad, n = [], [], 0   # said: everything the runs printed, held against the made-up keys at the end
+
+
+def restore():
+    """os.environ as the runs have it (E), after a key set in it for tools/keys.py's own checks."""
+    os.environ.clear()
+    os.environ.update(E)
 
 
 def vh(*a, env=None, line=None):
@@ -96,12 +109,12 @@ def one(d, name="GEMINI_API_KEY"):
     return next((k for k in (d or {}).get("keys", []) if k["name"] == name), None)
 
 
-def refused(r, what, rc, code):
+def refused(r, what, rc, code, says=""):
     try:
         d = json.loads(r.stdout)
     except ValueError:
         d = {}
-    if r.returncode != rc or (d.get("error") or {}).get("code") != code or "Traceback" in r.stderr or not r.stderr.strip():
+    if r.returncode != rc or (d.get("error") or {}).get("code") != code or "Traceback" in r.stderr or says not in r.stderr or not r.stderr.strip():
         bad.append(f"{what}: exit {r.returncode}, {r.stdout[:160]!r}, {r.stderr[-160:]!r} (not {rc} {code})")
 
 
@@ -143,6 +156,8 @@ try:
         bad.append(f"keys --json with no store: {d['store']} {d['keys']}")
     refused(vh("settings", "keys", "save", "GEMINI_API_KEY", "--json", env=none, line=FAKE + "\n"), "save with no store", 1, "missing_tool")
     d = record(vh("settings", "keys", "clear", "GEMINI_API_KEY", "--json", env=none), "clear with no store")
+    if d and d["store"] != "none":
+        bad.append(f"clear with no store: {d['store']}")
     # the store of this check's own: nothing, saved, found by bin/vh doctor, the environment first, taken out
     d = record(vh("settings", "keys", "--json"), "keys --json")
     same("keys --json", d)
@@ -167,12 +182,12 @@ try:
         if d and one(d) != {"name": "GEMINI_API_KEY", "source": "env", "saved": True}:
             bad.append(f"keys --json, set in the environment too: {one(d)}")
     finally:
-        del os.environ["GEMINI_API_KEY"]
+        restore()
     # what is refused, and the saved key stays as it was
     refused(vh("settings", "keys", "save", "GEMINI_API_KEY", "--json", line="has a space in it\n"), "save a line that is no key", 2, "invalid")
     refused(vh("settings", "keys", "save", "GEMINI_API_KEY", "--json"), "save with nothing on standard input", 2, "invalid")
     refused(vh("settings", "keys", "save", "NOPE_API_KEY", "--json", line=FAKE + "\n"), "save a name it does not know", 2, "usage")
-    refused(vh("settings", "keys", "save", "GEMINI_API_KEY", FAKE + "Arg", "--json"), "save with the key on the command line", 2, "usage")
+    refused(vh("settings", "keys", "save", "GEMINI_API_KEY", FAKE + "Arg", "--json"), "save with the key on the command line", 2, "usage", "standard input")
     refused(vh("settings", "keys", "drop", "GEMINI_API_KEY", "--json"), "keys with a word it does not know", 2, "usage")
     K.forget()
     if K.stored("GEMINI_API_KEY") != FAKE:
@@ -197,7 +212,7 @@ try:
     got = [K.stored(name) == mine, K.get(name) == mine, K.source(name)]
     os.environ[name] = "fromTheEnvironment2"
     got += [K.get(name) == "fromTheEnvironment2", K.source(name)]
-    del os.environ[name]
+    restore()
     K.clear(name)
     got += [K.get(name), K.source(name)]
     for x, v in ((name, "has a space"), (name, "-looksLikeAnOption"), (name, "short"), ("HOME", mine)):
@@ -221,8 +236,8 @@ try:
     # the made-up keys, never shown, nor (Linux) an argument of the store's program
     if any(FAKE in x for x in said):
         bad.append("a made-up key was printed")
-    if args_log.exists() and FAKE in args_log.read_text():
-        bad.append("a made-up key was an argument of secret-tool")
+    if not args_log.exists() or FAKE in args_log.read_text():
+        bad.append(f"a made-up key was an argument of {'security' if MAC else 'secret-tool'}, or it was never run")
 finally:
     if MAC:
         subprocess.run(["security", "delete-keychain", str(kc)], capture_output=True, timeout=30)

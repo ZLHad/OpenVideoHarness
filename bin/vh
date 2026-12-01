@@ -233,6 +233,10 @@ cmd_settings() { # this machine's settings (tools/settings.py, -h); the mirror t
     hf_mods "$w" >/dev/null || { echo "$c_wa no HyperFrames installed for ${2:-styles/_swatch} yet (${2:+bin/vh hf-init it, or }cd ${2:-styles/_swatch} && npm ci): nothing to fetch Chrome for" >&2; return 1; }
     hf_chrome_mirror "$w"; return $?
   fi
+  if [ "${1:-}" = keys ]; then   # the API keys: tools/keys.py, the one module that touches a key (settings -h says the --json fields)
+    case "${2:-}" in -h|--help) python3 "$ROOT/tools/settings.py" -h; return 0 ;; esac
+    shift; python3 "$ROOT/tools/keys.py" settings "$@" || return $?; return 0
+  fi
   python3 "$ROOT/tools/settings.py" "$@" || return $?
   local a w=
   for a in "$@"; do [ "$a" = --no-chrome ] && [ "$w" != --why ] && return 0; w=$a; done   # (the words after --why are its own)

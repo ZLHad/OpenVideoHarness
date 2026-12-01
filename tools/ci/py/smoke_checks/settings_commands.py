@@ -144,7 +144,8 @@ try:
     ro.mkdir()
     ro.chmod(0o555)
     try:
-        refused(vh("settings", "set", "studio_lang", "en", "--json", env=dict(E0, XDG_CONFIG_HOME=str(ro))), "set where it cannot write", 1, "failed")
+        if os.geteuid() != 0:   # (root writes there all the same)
+            refused(vh("settings", "set", "studio_lang", "en", "--json", env=dict(E0, XDG_CONFIG_HOME=str(ro))), "set where it cannot write", 1, "failed")
     finally:
         ro.chmod(0o755)
     refused(vh("settings", "set", "studio_lang", "--json"), "set with no value", 2, "usage")

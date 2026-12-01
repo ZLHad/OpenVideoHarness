@@ -13,7 +13,8 @@ usage: bin/vh settings [--json]                         what they are now, and w
                    (Chrome) and switches to cn when one does not answer twice and its mirror does (the default: no
                    "mirror" key)
              with cn, HyperFrames' Chrome also comes from the mirror now (settings chrome, below); --no-chrome: only the
-             setting, and the commands that render fetch it when they first need it
+             setting, and the commands that render fetch it when they first need it. --why TEXT: who set it and why, in a
+             sentence (TEXT is the word after --why, whatever it is)
        bin/vh settings mirror --get                      cn, off or auto, alone on a line
        bin/vh settings keys [--json]                     each service's API keys: where a command finds each (the
                                                          environment first, then this computer's password store), never a
@@ -22,6 +23,8 @@ usage: bin/vh settings [--json]                         what they are now, and w
                                                          input, one line (in a terminal it is not shown as it is typed),
                                                          never from the command line, where the process list would show it
        bin/vh settings keys clear <NAME> [--json]        take the saved one out
+                                                         (bin/vh runs these three through tools/keys.py, the one module that
+                                                         touches a key: python3 tools/keys.py settings …)
        bin/vh settings chrome [project]                  with the mirrors on, HyperFrames' Chrome from the mirror now when it
                                                          is not here (HyperFrames has no setting for where it downloads it;
                                                          bin/vh new, render, hf, frames and settings mirror cn do this by
@@ -55,7 +58,7 @@ usage: bin/vh settings [--json]                         what they are now, and w
 Kept in $XDG_CONFIG_HOME/ovh/settings.json (~/.config/ovh/settings.json; an XDG_CONFIG_HOME that is not an absolute path
 is ignored, as the XDG spec says): one file per machine, outside every clone, so a git pull, a second clone or Studio's
 settings panel see the same values. Never a key or a token: those stay in the environment (LOCAL.md names them, never their
-values). Shape, "version": 1 (keys only added, never renamed; a key this file does not know is kept as it is when another
+values) or in this computer's password store (bin/vh settings keys). Shape, "version": 1 (keys only added, never renamed; a key this file does not know is kept as it is when another
 is written):
   {"version": 1,
    "mirror": "cn" | "off",          absent: auto
@@ -175,7 +178,7 @@ def set_mirror(mode, why=None):
     """The mirror setting, as bin/vh settings mirror <mode> [--why TEXT] writes it, through update(), saying nothing (Studio's
     settings panel calls it in-process, then applies env_changes() to its own environment; main() calls it and does the
     saying). mode: cn, off or auto (auto takes the keys out). → the settings as written. It does not fetch HyperFrames'
-    Chrome from the mirror: bin/vh settings mirror cn and bin/vh new do that (bin/vh settings chrome alone)."""
+    Chrome from the mirror: bin/vh settings mirror cn (not with --no-chrome) and bin/vh new do that (bin/vh settings chrome alone)."""
     if mode not in MODES:
         raise ValueError(f"mirror: {mode!r} is not one of {', '.join(MODES)}")
     on = mode != "auto"
@@ -202,7 +205,7 @@ def studio(d=None):
 
 def set_studio(name, value):
     """One of Studio's settings (None: back to Studio's default) → the settings as kept. ValueError for any other name or
-    value. Studio's settings page calls it (docs/project-format.md, 过渡期)."""
+    value. bin/vh settings set calls it, and Studio's settings page (docs/project-format.md, 过渡期)."""
     if name not in STUDIO or value is not None and value not in STUDIO[name]:
         raise ValueError(f"{name}={value!r}: not one of Studio's settings")
     return update({name: value})
@@ -391,9 +394,6 @@ def show(d, as_json=False):
         print("  studio  " + ", ".join(f"{k} {v}" for k, v in st.items()) + " (Studio's settings page changes these)")
 
 
-STORES = {"keychain": "this computer's Keychain", "secret-service": "this computer's Secret Service"}
-
-
 def _said(line, as_json):
     """A line a person reads: on stdout, or on stderr when stdout holds the --json record."""
     print(line, file=sys.stderr if as_json else sys.stdout)
@@ -462,97 +462,8 @@ def _mirror(args):
     return 0
 
 
-def _read_key(name):
-    """One line from standard input, the key (in a terminal, read without showing it): stripped, "" when nothing came; None
-    when it was interrupted."""
-    try:
-        if sys.stdin is None:
-            return ""
-        if sys.stdin.isatty():
-            import getpass
-            return getpass.getpass(f"{name} (paste it and press Return; it is not shown): ").strip()
-        return sys.stdin.buffer.readline(8192).decode("utf-8", "replace").strip()
-    except EOFError:
-        return ""
-    except KeyboardInterrupt:
-        print(file=sys.stderr)
-        return None
-
-
-def _show_keys(rec):
-    import keys as K
-    kind = rec["store"]
-    print("API keys (a key itself is never shown): a command takes the one in the environment, else "
-          + (f"the one saved in {STORES[kind]}" if kind in STORES else "none: this computer has no password store, so a key can only come from the environment"))
-    by = {n: s["module"] for s in rec["services"] for n in s["keys"]}
-    rows = [(k["name"], {"env": "environment" + (" (also saved)" if k["saved"] else ""), "studio": "saved"}.get(k["source"], "-"),
-             K.SERVICE.get(by.get(k["name"]), by.get(k["name"]) or "")) for k in rec["keys"]]
-    w0, w1 = (max([len(r[i]) for r in rows] or [0]) for i in (0, 1))
-    for n, where, svc in rows:
-        print(f"  {n:<{w0}}  {where:<{w1}}  {svc}".rstrip())
-    if kind in STORES:
-        print("  bin/vh settings keys save <NAME> saves one (it is read from standard input), keys clear <NAME> takes it out")
-
-
-def _keys(args):
-    import keys as K   # (here, not at the top: bin/vh runs this file for env on every run under cn)
-    as_json = "--json" in args
-    rest = [a for a in args if a != "--json"]
-    if not rest:
-        rec = K.listing()
-        if as_json:
-            print(json.dumps(rec, ensure_ascii=False, indent=1))
-        else:
-            _show_keys(rec)
-        return 0
-    verb = rest[0]
-    if verb not in ("save", "clear"):
-        return jsonerr.fail("usage", "usage: bin/vh settings keys [--json] | keys save <NAME> [--json] (the key on standard input) | keys clear <NAME> [--json]")
-    if verb == "save" and len(rest) > 2:   # (said back in no form: it may be the key)
-        return jsonerr.fail("usage", "bin/vh settings keys save <NAME>: the key comes on standard input, one line, never on the "
-                            "command line (the process list would show it there)")
-    if len(rest) != 2 or rest[1] not in K.KEY_NAMES:
-        return jsonerr.fail("usage", f"bin/vh settings keys {verb} <NAME>: NAME is one of {', '.join(K.KEY_NAMES)}")
-    name, kind = rest[1], K.store_kind()
-    no_store = ("set it in the environment instead" + ("; or install secret-tool (libsecret), with a Secret Service running"
-                                                         if sys.platform.startswith("linux") else ""))
-    if verb == "save":
-        if kind == "none":
-            return jsonerr.fail("missing_tool", f"bin/vh settings keys save: this computer has no password store to keep {name} in: "
-                                "it can only come from the environment", no_store, rc=1)
-        value = _read_key(name)
-        if value is None:
-            return 130
-        paste = "the key as the provider shows it, one line on standard input"
-        if not value:
-            return jsonerr.fail("invalid", f"bin/vh settings keys save: nothing came on standard input for {name}", paste)
-        try:
-            K.save(name, value)
-        except K.NotAKey as e:   # (its words without "NAME: that", which a log's scrub reads as a secret's name and its value)
-            rule = str(e)[str(e).find("("):] if "(" in str(e) else ""
-            return jsonerr.fail("invalid", f"bin/vh settings keys save: what came for {name} is not an API key {rule}".rstrip(), paste)
-        except K.NotKept as e:
-            print(f"✗ {e}", file=sys.stderr)
-            jsonerr.report("missing_tool" if K.store_kind() == "none" else "failed", str(e), no_store if K.store_kind() == "none" else None)
-            return 1
-        _said(f"✓ {name} saved in {STORES[kind]}" + (f"; the {name} set in this environment still comes first here" if K.source(name) == "env" else ""), as_json)
-    else:
-        was = K.stored(name) if kind != "none" else None
-        try:
-            K.clear(name)
-        except K.NotKept as e:
-            print(f"✗ {e}", file=sys.stderr)
-            jsonerr.report("failed", str(e))
-            return 1
-        _said(f"✓ {name} taken out of {STORES[kind]}" if was else
-              f"✓ nothing saved for {name}" + (f" in {STORES[kind]}" if kind in STORES else ": this computer has no password store"), as_json)
-    if as_json:
-        print(json.dumps(K.listing(), ensure_ascii=False, indent=1))
-    return 0
-
-
 def main(argv):
-    if argv[:1] in (["-h"], ["--help"]) or (argv[:1] in (["set"], ["mirror"], ["keys"]) and any(a in ("-h", "--help") for a in argv[1:3])):
+    if argv[:1] in (["-h"], ["--help"]) or (argv and argv[0] in ("set", "mirror", "keys") and any(a in ("-h", "--help") for a in argv[1:3])):
         print(__doc__.strip()); return 0
     if argv[:1] == ["env"]:
         mode = argv[2] if argv[1:2] == ["--mode"] and len(argv) == 3 and argv[2] in MODES else None
@@ -565,9 +476,10 @@ def main(argv):
         return _mirror(argv[1:])
     if argv[0] == "set":
         return _set(argv[1:])
-    if argv[0] == "keys":
-        return _keys(argv[1:])
-    print(f"bin/vh settings: unknown {' '.join(argv)} (bin/vh settings -h)", file=sys.stderr)
+    if argv[0] == "keys":   # (bin/vh runs tools/keys.py for these itself: the one module that touches a key)
+        os.execv(sys.executable, [sys.executable, str(ROOT / "tools" / "keys.py"), "settings", *argv[1:]])
+    w = argv[0] if re.fullmatch(r"-{0,2}[a-z][a-z-]{0,23}", argv[0]) else "subcommand"   # (said back only when it is a word: never a key pasted by mistake)
+    print(f"bin/vh settings: unknown {w} (bin/vh settings -h)", file=sys.stderr)
     return 2
 
 
