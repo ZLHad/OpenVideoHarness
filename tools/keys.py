@@ -303,8 +303,8 @@ def _read_key(name):
 def _show(rec):
     """bin/vh settings keys without --json: a line a key, where a command finds it, and its service."""
     kind = rec["store"]
-    print("API keys (a key itself is never shown): a command takes the one in the environment, else "
-          + (f"the one saved in {STORES[kind]}" if kind in STORES else "none: this computer has no password store, so a key can only come from the environment"))
+    print("API keys (a key itself is never shown): " + (f"a command takes the one in the environment, else the one saved in {STORES[kind]}"
+                                                         if kind in STORES else "only from the environment, as this computer has no password store"))
     by = {n: s["module"] for s in rec["services"] for n in s["keys"]}
     rows = [(k["name"], {"env": "environment" + (" (also saved)" if k["saved"] else ""), "studio": "saved"}.get(k["source"], "-"),
              SERVICE.get(by.get(k["name"]), by.get(k["name"]) or "")) for k in rec["keys"]]
@@ -362,9 +362,9 @@ def cli(args):
         except NotAKey as e:   # (its words without "NAME: that", which a log's scrub reads as a secret's name and its value)
             rule = str(e)[str(e).find("("):] if "(" in str(e) else ""
             return jsonerr.fail("invalid", f"bin/vh settings keys save: what came for {name} is not an API key {rule}".rstrip(), paste)
-        except NotKept as e:
+        except NotKept as e:   # (there is a store: none was refused above)
             print(f"✗ {e}", file=sys.stderr)
-            jsonerr.report("missing_tool" if store_kind() == "none" else "failed", str(e), no_store if store_kind() == "none" else None)
+            jsonerr.report("failed", str(e))
             return 1
         said(f"✓ {name} saved in {STORES[kind]}" + (f"; the {name} set in this environment still comes first here" if source(name) == "env" else ""))
     else:
