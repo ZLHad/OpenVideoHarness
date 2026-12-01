@@ -23,7 +23,7 @@ OpenVideoHarness 做出来的每支片子是一个文件夹，这个文件夹就
 - **只加字段**：写的一方加字段不升版本；改了已有字段的意思，这类文件的版本加一。
 - **读的一方**：不认识的字段一律放过；见到比自己新的版本，只读不写，并说清是哪个文件。
 - **命令的输出**也照这个规矩：`--json` 输出各有一份 schema（`tools/schemas/output/`），只钉必需的字段和类型。`tools/ci.sh` 每次真跑这些命令对着 schema 查，少了字段、改了类型都会红。
-- **客户端握手**：客户端启动时跑一次 `bin/vh version --json`（`{"core", "commit", "format", "commands"}`），Core 比它要的旧，就照实说要更新什么，不要猜。
+- **客户端握手**：客户端启动时跑一次 `bin/vh version --json`（`{"core", "commit", "format", "commands", "interface"}`），Core 比它要的旧，就照实说要更新什么，不要猜。`interface` 是 `tools/commands.json` 的一个整数：每加一条客户端可能用到的命令、子命令、开关或 `--json` 字段，它加一，只加不减（删掉什么、改了意思，是 `format` 或 `commands` 的版本的事）。客户端要几，就要求至少是几；没有这个字段的 Core 比 1 旧。1 是：读一支片子的数据的那几条（`artifacts read`、`status --light`、`--words`、`projects <项目>`、`review --body`、`--stage`、`--words`），加上写这台机器的设置、存删 API Key 的那几条（`settings set`、`settings mirror --no-chrome --json`、`settings keys`、`keys save`、`keys clear`，`settings --json` 的 `exports`）。
 - **样例**：`tools/fixtures/review/` 是几支编出来的片子，覆盖下面每一种读法和客户端写回的反馈；Core 改读法时，旧客户端写下的东西也要照样读得懂。
 
 ## 人写的文档怎么读
@@ -176,6 +176,10 @@ JSON 的格式：
 | 素材台账 | `bin/vh assets <项目> --json` | 是 |
 | 每条命令读什么、写什么 | `bin/vh commands --json`，`bin/vh <命令> -h` | 是 |
 | 这台机器能用什么 | `bin/vh doctor --json` | 是 |
+| 这台机器的设置（下载镜像、Studio 的三项），和 `bin/vh` 为镜像设置导出的变量 | `bin/vh settings --json`（`exports`） | 是 |
+| 改 Studio 的一项设置，改下载镜像 | `bin/vh settings set <名> <值>\|--unset --json`，`bin/vh settings mirror cn\|off\|auto --no-chrome --json` | 写设置文件 |
+| 各家服务的 API Key 从哪里来，哪几家要 key | `bin/vh settings keys --json` | 是 |
+| 存、删一个 API Key | `bin/vh settings keys save <名> --json`（key 从标准输入读），`bin/vh settings keys clear <名> --json` | 写这台电脑的密码存储 |
 
 每条命令的字段以它的 `-h` 和 `tools/schemas/output/<命令>.schema.json` 为准，这里不再抄一遍。
 
@@ -235,6 +239,19 @@ JSON 的格式：
 ### 这台机器能用什么：`bin/vh doctor [--json] [--probe]`
 
 每个外接模块（`tools/modules.json`：程序、包、模型、服务、agent）在这台机器上的状态：找到没有、版本对不对、服务的 key 设了没有（只说有没有，从不给值），再加上页面工具的浏览器和 WebGL、参考仓库、LOCAL.md、AGENTS.md。`--probe` 给每个设了 key 的服务在不花钱的接口上打一次。字段见 `bin/vh doctor -h`。
+
+### 这台机器的设置和 API Key：`bin/vh settings`
+
+设置存在 `$XDG_CONFIG_HOME/ovh/settings.json`（`~/.config/ovh/settings.json`），一台机器一份，在所有克隆外面，文件的形状见 `bin/vh settings -h`。改设置用这两条：
+
+- `bin/vh settings set <名> <值> --json`，`set <名> --unset --json`：Studio 的三项，`studio_lang`、`studio_theme`、`agent_default`。
+- `bin/vh settings mirror cn|off|auto [--why 一句话] --no-chrome --json`：下载镜像。`--no-chrome` 只改设置；不带它，选 cn 时还会接着从镜像下 HyperFrames 的 Chrome（约 93 MB），等不了的调用方都带上它，渲染的命令第一次要用时自己会下。
+
+带 `--json` 时，两条都打出写完以后 `bin/vh settings --json` 的那份记录，给人看的字走 stderr。记录里的 `exports` 是 `bin/vh` 为镜像设置导出或去掉的每个变量（`tools/mirrors.txt` 的各镜像变量，加上 `OVH_MIRROR`），`{变量名: 值或 null}`，值是这次运行里的样子。一直开着的进程改完镜像以后再跑一次 `bin/vh settings --json`，照着在自己的环境里设上或删掉（null 是删），它之后起的 agent 和安装就跟上了设置。`mirror --json` 打出的记录和它几乎一样，只有一处不同：人自己设的某个变量恰好等于镜像的地址时，只有重新跑的那一次留着它。给的是最终值，不是差多少：`bin/vh` 开头已经按设置改过一次环境，差值会对着改过的环境算错；最终值重复设也不出错。
+
+`bin/vh settings keys --json` 说 key 从哪里来：`store` 是这台电脑的密码存储（`keychain`、`secret-service`；`none` 时 key 只能来自环境变量），`keys` 里每个 key 有 `name`、`source`（`env`、`studio` 或 `null`：命令会从哪里拿到它，环境变量优先）和 `saved`（存储里有没有一份），`services` 是 `tools/modules.json` 里要 key 的服务，按表的顺序，各带 `module`、`keys`（key 名）、`cost`、`key_url`、`probe`（`bin/vh doctor --probe` 能不能试它）。从不给 key 的值。`bin/vh settings keys save <名> --json` 存一个：key 只从标准输入读一行，不放进命令参数（进程列表看得见参数）；`bin/vh settings keys clear <名> --json` 删掉存着的那份。两条带 `--json` 时都打出改完以后的 `settings keys --json`。
+
+出错码照 `tools/jsonerr.py`：名字或值不对是 `usage`（退出码 2）；设置文件是更新的版本写的是 `refused`（1）；写不进、存储没收下是 `failed`（1）；标准输入来的不像 key 是 `invalid`（2）；这台电脑没有密码存储时，`keys save` 是 `missing_tool`（1），`keys clear` 没有东西可删，退出码 0。
 
 ### 项目里的文件：`bin/vh artifacts spec|list|check [--json]`
 

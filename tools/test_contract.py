@@ -22,7 +22,7 @@ import schemalite   # noqa: E402
 SCHEMAS = HERE / "schemas" / "output"
 ALL = ("status", "activity", "versions", "check", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
        "history-save", "history-diff", "history-restore", "gate", "new", "proxy", "thumbs", "words", "settings", "version", "studio",
-       "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage")
+       "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage", "settings-keys")
 PAGE_TOOLS = ("textcheck", "determinism")   # these draw in a headless Chrome: run when the page tools find one (on CI, always)
 
 
@@ -49,7 +49,8 @@ def fixture(t, sh):
     log with each kind of line), z (the desk's fixture with a page and a submission), e (an edit list), and bad things for the
     failures. → (vh, p, z, e, whether there is a film)."""
     vh = VH(sh, {"OVH_PROJECTS": f"{t}/projects", "XDG_CONFIG_HOME": f"{t}/config",   # (settings: this run's own)
-                 "OVH_STUDIO_PREVIEW_DIR": f"{t}/no-preview"})   # (bin/vh studio --where: no preview of this machine's)
+                 "OVH_STUDIO_PREVIEW_DIR": f"{t}/no-preview",   # (bin/vh studio --where: no preview of this machine's)
+                 "OVH_KEYSTORE": "none"})   # (no password store, as tools/ci.sh has it: settings keys asks no keychain of this machine's)
     r = vh("new", "math", "ci-contract")
     if r.returncode:
         raise SystemExit(f"bin/vh new: exit {r.returncode}: {r.stderr[-400:]}")
@@ -124,6 +125,7 @@ def outputs(vh, p, z, e, has_film, t, browser):
             ("artifacts-list", ["artifacts", "list", z]), ("projects", ["projects"]), ("cancel", ["cancel", p]), ("timeline", ["timeline", p, "--resolved"]), ("timeline", ["timeline", z, "--resolved"]), ("timeline", ["timeline", e, "--resolved"]), ("history", ["history", "list", p]),
             ("history-save", ["history", "save", p]), ("history-diff", ["history", "diff", p]), ("history-restore", ["history", "restore", p, "NOTES.md", "--at", "s1"]), ("gate", ["gate", z, "1", "--page"]), ("new", ["new", "math", "ci-contract-too"]),
             ("words", ["words", z]), ("words", ["words", f"{z}/SCRIPT.md", "--all"]), ("settings", ["settings"]),
+            ("settings", ["settings", "set", "studio_lang", "en"]), ("settings", ["settings", "mirror", "auto", "--no-chrome"]), ("settings-keys", ["settings", "keys"]),
             ("version", ["version"]), ("studio", ["studio", "--where"]), ("readcheck", ["readcheck", f"{t}/texts.json"]),
             # what a client reads of one film: its documents, the quick status, one row, a page and a film for its own window, the words
             ("artifacts-read", ["artifacts", "read", p]), ("artifacts-read", ["artifacts", "read", z]), ("status", ["status", p, "--light"]),
@@ -192,6 +194,8 @@ def failures(t, p, browser):
         (f"review {t}/projects/zh 9 --body", 2, "not_found", True), (f"review {broken} 1 --body", 2, "invalid", True), (f"review {t}/projects/zh 1 --live", 2, "usage", True),
         (f"review {t}/projects/zh --stage out/nofile.mp4", 2, "not_found", True), ("review nope --body", 2, "no_project", True), (f"review --words {p}", 2, "usage", True),
         (f"review {t}/projects/zh 1 --bod", 2, "usage", True),
+        ("settings set nope x", 2, "usage", True), ("settings set studio_lang fr", 2, "usage", True), ("settings mirror nope", 2, "usage", True), ("settings keys nope", 2, "usage", True),
+        ("settings keys save NOPE_API_KEY", 2, "usage", True), ("settings keys save GEMINI_API_KEY", 1, "missing_tool", True),
     ]
 
 

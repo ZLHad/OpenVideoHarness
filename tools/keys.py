@@ -12,6 +12,9 @@ film waits on that key (tools/standing.py).
 
 usage: python3 tools/keys.py has <NAME>       exit 0 when a command would find that key (environment or store), else 1
        python3 tools/keys.py where            each name: env, studio or -, and what kind of store this computer has
+       python3 tools/keys.py settings …       bin/vh settings keys [--json], keys save <NAME> [--json] (the key on standard
+                                              input) and keys clear <NAME> [--json]: cli(), through listing(), save() and
+                                              clear(); bin/vh settings -h says the --json fields and the error codes
        (there is no command that prints a key)
 
 "The environment first" is per name: MINIMAX_API_KEY set in the environment and MINIMAX_TOKEN_PLAN_KEY saved in Studio
@@ -181,6 +184,25 @@ def clear(name):
         raise NotKept(f"{name} is still saved ({kind} did not take it out)")
 
 
+def services():
+    """tools/modules.json's services that take a key, in the table's order: [{module, keys (the names), cost, key_url, probe
+    (whether bin/vh doctor --probe can try it)}]."""
+    try:
+        t = json.loads((ROOT / "tools" / "modules.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [{"module": m.get("name"), "keys": list(m["needs"]["keys"]), "cost": m.get("cost"), "key_url": m.get("key_url"),
+             "probe": bool(m.get("probe"))}
+            for m in t.get("modules") or [] if m.get("kind") == "service" and (m.get("needs") or {}).get("keys")]
+
+
+def listing():
+    """bin/vh settings keys --json: this computer's store, each key's name, where a command finds it (source) and whether one
+    is saved in the store, and services(). Never a key's value."""
+    return {"version": 1, "tool": "bin/vh settings keys", "store": store_kind(),
+            "keys": [{"name": n, "source": source(n), "saved": bool(stored(n))} for n in KEY_NAMES], "services": services()}
+
+
 SERVICE = {"gemini": "Gemini", "minimax": "MiniMax", "elevenlabs": "ElevenLabs", "dashscope": "Alibaba Cloud Model Studio"}   # as Studio's page names them
 
 
@@ -258,9 +280,113 @@ def wanted(names):
     return [] if any(get(n) for n in names) else names
 
 
+STORES = {"keychain": "this computer's Keychain", "secret-service": "this computer's Secret Service"}   # as bin/vh settings keys says them
+
+
+def _read_key(name):
+    """One line from standard input, the key (in a terminal, read without showing it): stripped, "" when nothing came; None
+    when it was interrupted."""
+    try:
+        if sys.stdin is None:
+            return ""
+        if sys.stdin.isatty():
+            import getpass
+            return getpass.getpass(f"{name} (paste it and press Return; it is not shown): ").strip()
+        return sys.stdin.buffer.readline(8192).decode("utf-8", "replace").strip()
+    except EOFError:
+        return ""
+    except KeyboardInterrupt:
+        print(file=sys.stderr)
+        return None
+
+
+def _show(rec):
+    """bin/vh settings keys without --json: a line a key, where a command finds it, and its service."""
+    kind = rec["store"]
+    print("API keys (a key itself is never shown): " + (f"a command takes the one in the environment, else the one saved in {STORES[kind]}"
+                                                         if kind in STORES else "only from the environment, as this computer has no password store"))
+    by = {n: s["module"] for s in rec["services"] for n in s["keys"]}
+    rows = [(k["name"], {"env": "environment" + (" (also saved)" if k["saved"] else ""), "studio": "saved"}.get(k["source"], "-"),
+             SERVICE.get(by.get(k["name"]), by.get(k["name"]) or "")) for k in rec["keys"]]
+    w0, w1 = (max([len(r[i]) for r in rows] or [0]) for i in (0, 1))
+    for n, where, svc in rows:
+        print(f"  {n:<{w0}}  {where:<{w1}}  {svc}".rstrip())
+    if kind in STORES:
+        print("  bin/vh settings keys save <NAME> saves one (it is read from standard input), keys clear <NAME> takes it out")
+
+
+USAGE = "usage: bin/vh settings keys [--json] | keys save <NAME> [--json] (the key on standard input) | keys clear <NAME> [--json]"
+
+
+def cli(args):
+    """bin/vh settings keys [--json], keys save <NAME> [--json] and keys clear <NAME> [--json]: bin/vh runs python3 tools/keys.py
+    settings …, so a key is only ever touched here (bin/vh settings -h says the --json fields and the error codes). What was
+    typed is never said back: it may be the key. → the exit status."""
+    import jsonerr
+    as_json = "--json" in args
+    rest = [a for a in args if a != "--json"]
+
+    def said(line):   # a line a person reads: on stderr when stdout holds the --json record
+        print(line, file=sys.stderr if as_json else sys.stdout)
+    if any(a in ("-h", "--help") for a in rest[:2]):
+        print(USAGE + "\n(bin/vh settings -h: the --json fields and the error codes)"); return 0
+    if not rest:
+        if as_json:
+            print(json.dumps(listing(), ensure_ascii=False, indent=1))
+        else:
+            _show(listing())
+        return 0
+    verb = rest[0]
+    if verb not in ("save", "clear"):
+        return jsonerr.fail("usage", USAGE)
+    if verb == "save" and len(rest) > 2:
+        return jsonerr.fail("usage", "bin/vh settings keys save <NAME>: the key comes on standard input, one line, never on the "
+                            "command line (the process list would show it there)")
+    if len(rest) != 2 or rest[1] not in KEY_NAMES:
+        return jsonerr.fail("usage", f"bin/vh settings keys {verb} <NAME>: NAME is one of {', '.join(KEY_NAMES)}")
+    name, kind = rest[1], store_kind()
+    no_store = "set it in the environment instead" + ("; or install secret-tool (libsecret), with a Secret Service running"
+                                                     if sys.platform.startswith("linux") else "")
+    if verb == "save":
+        if kind == "none":
+            return jsonerr.fail("missing_tool", f"bin/vh settings keys save: this computer has no password store to keep {name} in: "
+                                "it can only come from the environment", no_store, rc=1)
+        value = _read_key(name)
+        if value is None:
+            return 130
+        paste = "the key as the provider shows it, one line on standard input"
+        if not value:
+            return jsonerr.fail("invalid", f"bin/vh settings keys save: nothing came on standard input for {name}", paste)
+        try:
+            save(name, value)
+        except NotAKey as e:   # (its words without "NAME: that", which a log's scrub reads as a secret's name and its value)
+            rule = str(e)[str(e).find("("):] if "(" in str(e) else ""
+            return jsonerr.fail("invalid", f"bin/vh settings keys save: what came for {name} is not an API key {rule}".rstrip(), paste)
+        except NotKept as e:   # (there is a store: none was refused above)
+            print(f"✗ {e}", file=sys.stderr)
+            jsonerr.report("failed", str(e))
+            return 1
+        said(f"✓ {name} saved in {STORES[kind]}" + (f"; the {name} set in this environment still comes first here" if source(name) == "env" else ""))
+    else:
+        was = stored(name) if kind != "none" else None
+        try:
+            clear(name)
+        except NotKept as e:
+            print(f"✗ {e}", file=sys.stderr)
+            jsonerr.report("failed", str(e))
+            return 1
+        said(f"✓ {name} taken out of {STORES[kind]}" if was else
+             f"✓ nothing saved for {name}" + (f" in {STORES[kind]}" if kind in STORES else ": this computer has no password store"))
+    if as_json:
+        print(json.dumps(listing(), ensure_ascii=False, indent=1))
+    return 0
+
+
 def main(argv):
     if argv[:1] in (["-h"], ["--help"]) or not argv:
         print(__doc__.strip()); return 0 if argv else 2
+    if argv[:1] == ["settings"]:   # (bin/vh settings keys …)
+        return cli(argv[1:])
     if argv[0] == "has" and len(argv) == 2 and argv[1] in KEY_NAMES:
         return 0 if get(argv[1]) else 1
     if argv == ["where"]:
@@ -268,9 +394,10 @@ def main(argv):
         for k in KEY_NAMES:
             print(f"  {k}  {source(k) or '-'}")
         return 0
-    print("usage: python3 tools/keys.py has <NAME> | where", file=sys.stderr)
+    print("usage: python3 tools/keys.py has <NAME> | where | settings …   (bin/vh settings keys)", file=sys.stderr)
     return 2
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    import jsonerr
+    sys.exit(jsonerr.guard(lambda: main(sys.argv[1:])))

@@ -1,6 +1,7 @@
 {
   "version": 1,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any.",
+  "interface": 1,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports).",
   "stages": [
     {
       "id": "env",
@@ -121,21 +122,44 @@
     },
     {
       "name": "settings",
-      "summary": "This machine's own settings, the ones that are not secret, kept once for every clone and for Studio: for now the download mirrors (tools/mirrors.txt), cn, off or auto.",
-      "when": "when downloads are blocked or slow where you are (install.sh switches to the mirrors by itself when the official npm registry does not answer), or to turn the mirrors off again",
+      "summary": "This machine's own settings, the ones that are not secret, kept once for every clone and for Studio: the download mirrors (tools/mirrors.txt), cn, off or auto, and Studio's own three; and where each service's API Key is found, with a way to save one in this computer's password store.",
+      "when": "when downloads are blocked or slow where you are (install.sh switches to the mirrors by itself when the official npm registry does not answer), or to turn the mirrors off again; to keep a service's API Key in this computer's password store rather than the environment",
       "stages": ["env"],
-      "reads": ["$XDG_CONFIG_HOME/ovh/settings.json (~/.config/ovh/settings.json)", "tools/mirrors.txt"],
-      "writes": ["$XDG_CONFIG_HOME/ovh/settings.json (~/.config/ovh/settings.json)", "~/.cache/hyperframes/chrome (mirror cn: HyperFrames' Chrome from the mirror)"],
+      "reads": ["$XDG_CONFIG_HOME/ovh/settings.json (~/.config/ovh/settings.json)", "tools/mirrors.txt", "tools/modules.json (keys: the services that take a key)", "this computer's password store (keys: the Keychain on macOS, the Secret Service on Linux; whether a key is saved, never the key)"],
+      "writes": ["$XDG_CONFIG_HOME/ovh/settings.json (~/.config/ovh/settings.json)", "~/.cache/hyperframes/chrome (mirror cn: HyperFrames' Chrome from the mirror)", "this computer's password store (keys save, keys clear)"],
       "usage": [
         {
-          "synopsis": "settings [--json] | settings mirror cn|off|auto [--why TEXT] | settings mirror --get | settings chrome [project]",
+          "synopsis": "settings [--json] | settings mirror cn|off|auto [--why TEXT] [--no-chrome] [--json] | settings mirror --get | settings chrome [project]",
           "text": [
             "what this machine's settings are and where they are kept; mirror cn: the downloads a command starts come from the",
             "mainland-China mirrors in tools/mirrors.txt (npm, uv, Hugging Face, Electron; HyperFrames' Chrome fetched from the mirror",
             "now, as HyperFrames cannot be pointed at one; settings chrome [project] does only that), a source of your own stays;",
-            "off: never, auto: the official sources (install.sh tries them first)"
+            "off: never, auto: the official sources (install.sh tries them first); --no-chrome: the setting alone, Chrome left to the",
+            "first command that needs it; --json: what settings --json prints after the write, its exports the variables bin/vh",
+            "exports or takes out for the setting"
+          ]
+        },
+        {
+          "synopsis": "settings set <name> <value> [--json] | settings set <name> --unset [--json]",
+          "text": [
+            "one of Studio's settings: studio_lang zh|en, studio_theme darkfield|prism|bridge, agent_default claude|codex|dsh;",
+            "--unset: Studio's default again"
+          ]
+        },
+        {
+          "synopsis": "settings keys [--json] | settings keys save <NAME> [--json] | settings keys clear <NAME> [--json]",
+          "text": [
+            "where a command finds each service's API Key (the environment first, then this computer's password store), never a key;",
+            "save reads the key from standard input, one line (in a terminal it is not shown), into the store; clear takes it out",
+            "(tools/keys.py; bin/vh settings -h: the --json fields and the error codes)"
           ]
         }
+      ],
+      "subcommands": [
+        {"name": "mirror", "summary": "the download mirrors: cn, off or auto"},
+        {"name": "set", "summary": "one of Studio's settings"},
+        {"name": "keys", "summary": "where each API Key is found; save one, clear one"},
+        {"name": "chrome", "summary": "HyperFrames' Chrome from the mirror now"}
       ]
     },
     {
@@ -483,14 +507,14 @@
       "summary": "Which OpenVideoHarness this clone is (the release in CITATION.cff and the commit), and which version of the project format (tools/artifacts.json) and of the command table it speaks: what a client such as Studio checks when it starts.",
       "when": "a client starting up against this clone, or to say which release a report comes from",
       "stages": ["any", "env"],
-      "reads": ["CITATION.cff", "tools/artifacts.json, tools/commands.json (their version)", "git: this clone's commit"],
+      "reads": ["CITATION.cff", "tools/artifacts.json, tools/commands.json (their version; the table's interface)", "git: this clone's commit"],
       "writes": [],
       "usage": [
         {
           "synopsis": "version [--json]",
           "text": [
-            "one line: the release, the commit, the project format and the command table's version (tools/version.py);",
-            "--json: {\"version\": 1, \"tool\": \"version\", \"core\", \"commit\", \"format\", \"commands\"}"
+            "one line: the release, the commit, the project format, the command table's version and the interface (tools/version.py);",
+            "--json: {\"version\": 1, \"tool\": \"version\", \"core\", \"commit\", \"format\", \"commands\", \"interface\"}"
           ]
         }
       ]

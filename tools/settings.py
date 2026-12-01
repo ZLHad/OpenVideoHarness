@@ -1,14 +1,30 @@
-"""bin/vh settings: this machine's own settings, the ones that are not secret, for every clone on it and for Studio. Stdlib only.
+"""bin/vh settings: this machine's own settings, the ones that are not secret, for every clone on it and for Studio; and where
+each service's API Key comes from, with a way to save one in this computer's password store (tools/keys.py). Stdlib only.
 
 usage: bin/vh settings [--json]                         what they are now, and where they are kept
-       bin/vh settings mirror cn|off|auto [--why TEXT]   the download mirrors (tools/mirrors.txt):
+       bin/vh settings set <name> <value> [--json]       one of Studio's settings (studio_lang, studio_theme, agent_default:
+                                                         the file's shape, below); set <name> --unset: Studio's default again
+       bin/vh settings mirror cn|off|auto [--why TEXT] [--no-chrome] [--json]
+                                                         the download mirrors (tools/mirrors.txt):
              cn    later downloads come from the mainland-China mirrors (bin/vh exports their variables for everything
                    it runs, the agents Studio starts included)
              off   never: the official sources, and the installer does not try the mirrors either
              auto  the official sources; the installer tries the official npm registry, Hugging Face and Google's storage
                    (Chrome) and switches to cn when one does not answer twice and its mirror does (the default: no
                    "mirror" key)
+             with cn, HyperFrames' Chrome also comes from the mirror now (settings chrome, below); --no-chrome: only the
+             setting, and the commands that render fetch it when they first need it. --why TEXT: who set it and why, in a
+             sentence (TEXT is the word after --why, whatever it is)
        bin/vh settings mirror --get                      cn, off or auto, alone on a line
+       bin/vh settings keys [--json]                     each service's API keys: where a command finds each (the
+                                                         environment first, then this computer's password store), never a
+                                                         key itself
+       bin/vh settings keys save <NAME> [--json]         save one in the password store: the key is read from standard
+                                                         input, one line (in a terminal it is not shown as it is typed),
+                                                         never from the command line, where the process list would show it
+       bin/vh settings keys clear <NAME> [--json]        take the saved one out
+                                                         (bin/vh runs these three through tools/keys.py, the one module that
+                                                         touches a key: python3 tools/keys.py settings …)
        bin/vh settings chrome [project]                  with the mirrors on, HyperFrames' Chrome from the mirror now when it
                                                          is not here (HyperFrames has no setting for where it downloads it;
                                                          bin/vh new, render, hf, frames and settings mirror cn do this by
@@ -17,10 +33,33 @@ usage: bin/vh settings [--json]                         what they are now, and w
                                                          with cn, the mirror variables; otherwise none, and the ones bin/vh
                                                          exported before (inherited: OVH_MIRROR=cn) taken out again
 
+--json, "version": 1 (fields are only added, never renamed):
+  bin/vh settings: {"version", "tool", "file", "settings" (the file as kept), "mirror" (cn, off or auto), "mirrors"
+    (tools/mirrors.txt: [{kind, variable, official, mirror, who}]), "environment" (each mirror variable as this run has it),
+    "kept_own" ([{kind, why}]: with cn, the sources of the person's own that bin/vh leaves alone), "studio" ({studio_lang,
+    studio_theme, agent_default}: each a value it allows, or null), "exports"}
+  exports: {NAME: value or null} for every variable bin/vh exports or takes out for the mirror setting (each of
+    tools/mirrors.txt's, then OVH_MIRROR), as bin/vh set them for this run. A long-lived process (Studio's server) reads it
+    after a change and sets each in its own environment (null: takes it out), so what it starts next follows the setting.
+    They are the values to hold, not a difference from anything, so reading them twice does no harm.
+  set and mirror print that record as it is after the write; keys save and keys clear print the keys record after the
+    change. The words a person reads go to stderr then, and stdout holds the record alone. After mirror, the variables are
+    those of a bin/vh started from this run; a fresh bin/vh settings --json says the same, but for a variable the person set
+    to a mirror's own address, which only it keeps: so the process that follows them reads that one after a change.
+  bin/vh settings keys: {"version", "tool", "store" (keychain, secret-service or none: with none a key can only come from the
+    environment), "keys": [{"name", "source" (env, studio or null: where a command would find it), "saved" (one is in the
+    store, also when the environment's comes first)}], "services": [{"module", "keys" (its key names), "cost", "key_url",
+    "probe" (whether bin/vh doctor --probe can try it)}] (tools/modules.json's services that take a key, in its order)}.
+    Never a key's value.
+  A failure is tools/jsonerr.py's record: usage (exit 2: a name or a value these do not take; keys save with anything after
+  the name), refused (1: the settings file was written by a newer OpenVideoHarness), failed (1: the file could not be
+  written, or the store did not take the change), invalid (2: what came on standard input is not a key), missing_tool (1:
+  keys save where this computer has no password store; keys clear there has nothing to take out, and exits 0).
+
 Kept in $XDG_CONFIG_HOME/ovh/settings.json (~/.config/ovh/settings.json; an XDG_CONFIG_HOME that is not an absolute path
 is ignored, as the XDG spec says): one file per machine, outside every clone, so a git pull, a second clone or Studio's
 settings panel see the same values. Never a key or a token: those stay in the environment (LOCAL.md names them, never their
-values). Shape, "version": 1 (keys only added, never renamed; a key this file does not know is kept as it is when another
+values) or in this computer's password store (bin/vh settings keys). Shape, "version": 1 (keys only added, never renamed; a key this file does not know is kept as it is when another
 is written):
   {"version": 1,
    "mirror": "cn" | "off",          absent: auto
@@ -46,6 +85,7 @@ one, and bin/vh settings says so.
 """
 import contextlib, datetime, fcntl, json, os, re, shlex, shutil, sys, tempfile
 from pathlib import Path
+import jsonerr
 
 ROOT = Path(__file__).resolve().parent.parent
 MODES = ("cn", "off", "auto")
@@ -139,7 +179,7 @@ def set_mirror(mode, why=None):
     """The mirror setting, as bin/vh settings mirror <mode> [--why TEXT] writes it, through update(), saying nothing (Studio's
     settings panel calls it in-process, then applies env_changes() to its own environment; main() calls it and does the
     saying). mode: cn, off or auto (auto takes the keys out). → the settings as written. It does not fetch HyperFrames'
-    Chrome from the mirror: bin/vh settings mirror cn and bin/vh new do that (bin/vh settings chrome alone)."""
+    Chrome from the mirror: bin/vh settings mirror cn (not with --no-chrome) and bin/vh new do that (bin/vh settings chrome alone)."""
     if mode not in MODES:
         raise ValueError(f"mirror: {mode!r} is not one of {', '.join(MODES)}")
     on = mode != "auto"
@@ -166,7 +206,7 @@ def studio(d=None):
 
 def set_studio(name, value):
     """One of Studio's settings (None: back to Studio's default) → the settings as kept. ValueError for any other name or
-    value. Studio's settings page calls it (docs/project-format.md, 过渡期)."""
+    value. bin/vh settings set calls it, and Studio's settings page (docs/project-format.md, 过渡期)."""
     if name not in STUDIO or value is not None and value not in STUDIO[name]:
         raise ValueError(f"{name}={value!r}: not one of Studio's settings")
     return update({name: value})
@@ -312,6 +352,20 @@ def in_effect(environ=os.environ):
     return {r["variable"]: environ.get(r["variable"]) for r in mirrors() if r["variable"]}
 
 
+def exports(environ=os.environ):
+    """bin/vh settings --json's exports: in_effect() and OVH_MIRROR, {name: value or None}, as bin/vh set them for this run."""
+    return dict(in_effect(environ), OVH_MIRROR=environ.get("OVH_MIRROR"))
+
+
+def follow(mode, environ=os.environ):
+    """What bin/vh does at its start for this mirror setting, done to environ now: env_changes() set or taken out."""
+    for k, v in env_changes(environ, mode).items():
+        if v is None:
+            environ.pop(k, None)
+        else:
+            environ[k] = v
+
+
 def operators():
     """The mirrors' operators by name, each once: "npmmirror.com, TUNA and hf-mirror.com"."""
     names = list(dict.fromkeys(r["who"].split(",")[0] for r in mirrors()))
@@ -323,7 +377,8 @@ def show(d, as_json=False):
     own = kept_own() if m == "cn" else []
     if as_json:
         print(json.dumps({"version": 1, "tool": "bin/vh settings", "file": str(path()), "settings": d, "mirror": m,
-                          "mirrors": mirrors(), "environment": in_effect(), "kept_own": [{"kind": k, "why": w} for k, w in own], "studio": studio(d)},
+                          "mirrors": mirrors(), "environment": in_effect(), "kept_own": [{"kind": k, "why": w} for k, w in own], "studio": studio(d),
+                          "exports": exports()},
                          ensure_ascii=False, indent=1))
         return
     print(f"this machine's settings: {path()}" + ("" if path().exists() else " (not written yet: the defaults)"))
@@ -340,8 +395,76 @@ def show(d, as_json=False):
         print("  studio  " + ", ".join(f"{k} {v}" for k, v in st.items()) + " (Studio's settings page changes these)")
 
 
+def _said(line, as_json):
+    """A line a person reads: on stdout, or on stderr when stdout holds the --json record."""
+    print(line, file=sys.stderr if as_json else sys.stdout)
+
+
+def _refused(e, what):
+    """A write that did not land (Newer, OSError): the line, the record. → 1."""
+    msg = str(e) if isinstance(e, Newer) else f"{what} could not be kept in {path()} ({e.strerror or e}): nothing changed"
+    print(f"✗ {msg}", file=sys.stderr)
+    jsonerr.report("refused" if isinstance(e, Newer) else "failed", msg)
+    return 1
+
+
+def _set(args):
+    as_json = "--json" in args
+    rest = [a for a in args if a != "--json"]
+    if len(rest) != 2:
+        return jsonerr.fail("usage", "usage: bin/vh settings set <name> <value> [--json]   or   set <name> --unset [--json]   ("
+                            + "; ".join(f"{k} {'|'.join(v)}" for k, v in STUDIO.items()) + ")")
+    name, value = rest
+    if name not in STUDIO:   # (what was typed is not said back: it may be a key, given to the wrong command)
+        return jsonerr.fail("usage", f"bin/vh settings set: that is not one of Studio's settings ({', '.join(STUDIO)})")
+    if value == "--unset":
+        value = None
+    elif value not in STUDIO[name]:
+        return jsonerr.fail("usage", f"bin/vh settings set: {name} is one of {', '.join(STUDIO[name])}, or --unset")
+    try:
+        set_studio(name, value)
+    except (Newer, OSError) as e:
+        return _refused(e, name)
+    _said((f"✓ {name} {value}" if value else f"✓ {name}: Studio's default again") + f" (kept in {path()})", as_json)
+    if as_json:
+        show(load(), True)
+    return 0
+
+
+def _mirror(args):
+    if args == ["--get"]:
+        print(mirror()); return 0
+    use = "usage: bin/vh settings mirror cn|off|auto [--why TEXT] [--no-chrome] [--json]   (or --get)"
+    if not args or args[0] not in MODES:
+        return jsonerr.fail("usage", use)
+    mode, why, as_json, rest = args[0], None, False, args[1:]
+    while rest:
+        a = rest.pop(0)
+        if a == "--why" and rest and why is None:
+            why = rest.pop(0)
+        elif a == "--json":
+            as_json = True
+        elif a != "--no-chrome":   # (bin/vh reads that one: no Chrome fetched after the write)
+            return jsonerr.fail("usage", use)
+    try:
+        set_mirror(mode, why)
+    except (Newer, OSError) as e:
+        return _refused(e, "the choice")
+    if mode == "cn":
+        _said(f"✓ downloads now come from the mainland-China mirrors ({operators()}; tools/mirrors.txt), kept in {path()};"
+              " bin/vh settings mirror off turns that off", as_json)
+        for k, w in kept_own():
+            _said(f"  {k}: your own source stays, {w}", as_json)
+    else:
+        _said(f"✓ downloads come from the official sources{'' if mode == 'auto' else ', and the installer does not try the mirrors'} (kept in {path()})", as_json)
+    if as_json:
+        follow(mode)   # the record as a bin/vh started now has it: this run's start followed the setting before the write
+        show(load(), True)
+    return 0
+
+
 def main(argv):
-    if argv[:1] in (["-h"], ["--help"]):
+    if argv[:1] in (["-h"], ["--help"]) or (argv and argv[0] in ("set", "mirror", "keys") and any(a in ("-h", "--help") for a in argv[1:3])):
         print(__doc__.strip()); return 0
     if argv[:1] == ["env"]:
         mode = argv[2] if argv[1:2] == ["--mode"] and len(argv) == 3 and argv[2] in MODES else None
@@ -351,27 +474,15 @@ def main(argv):
     if not argv or argv == ["--json"]:
         show(load(), bool(argv)); return 0
     if argv[0] == "mirror":
-        if argv[1:] == ["--get"]:
-            print(mirror()); return 0
-        if len(argv) < 2 or argv[1] not in MODES or (len(argv) > 2 and (argv[2] != "--why" or len(argv) != 4)):
-            print("usage: bin/vh settings mirror cn|off|auto [--why TEXT]   (or --get)", file=sys.stderr); return 2
-        try:
-            set_mirror(argv[1], argv[3] if len(argv) == 4 else None)
-        except Newer as e:
-            print(f"✗ {e}", file=sys.stderr); return 1
-        except OSError as e:
-            print(f"✗ the choice could not be kept in {path()} ({e.strerror or e}): nothing changed", file=sys.stderr); return 1
-        if argv[1] == "cn":
-            print(f"✓ downloads now come from the mainland-China mirrors ({operators()}; tools/mirrors.txt), kept in {path()};"
-                  " bin/vh settings mirror off turns that off")
-            for k, w in kept_own():
-                print(f"  {k}: your own source stays, {w}")
-        else:
-            print(f"✓ downloads come from the official sources{'' if argv[1] == 'auto' else ', and the installer does not try the mirrors'} (kept in {path()})")
-        return 0
-    print(f"bin/vh settings: unknown {' '.join(argv)} (bin/vh settings -h)", file=sys.stderr)
+        return _mirror(argv[1:])
+    if argv[0] == "set":
+        return _set(argv[1:])
+    if argv[0] == "keys":   # (bin/vh runs tools/keys.py for these itself: the one module that touches a key)
+        os.execv(sys.executable, [sys.executable, str(ROOT / "tools" / "keys.py"), "settings", *argv[1:]])
+    w = argv[0] if re.fullmatch(r"-{0,2}[a-z][a-z-]{0,23}", argv[0]) else "subcommand"   # (said back only when it is a word: never a key pasted by mistake)
+    print(f"bin/vh settings: unknown {w} (bin/vh settings -h)", file=sys.stderr)
     return 2
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(jsonerr.guard(lambda: main(sys.argv[1:])))

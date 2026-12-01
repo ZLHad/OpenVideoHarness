@@ -7,9 +7,12 @@ usage: bin/vh version [--json]
   commit    this clone's commit (git rev-parse --short HEAD), or null outside git
   format    the project format: tools/artifacts.json's version (docs/project-format.md says when it goes up)
   commands  tools/commands.json's version: the shape of bin/vh commands --json
+  interface tools/commands.json's interface: one more each time a command, subcommand, option or --json field a client may
+            use is added, never less (the table's note says what each number brought). A client that needs n asks for at
+            least n; a Core with no interface field is older than 1
 
 A client such as Studio reads this once when it starts, and says plainly what to update when the Core it finds is older
-than the one it needs. --json: {"version": 1, "tool": "version", "core", "commit", "format", "commands"}.
+than the one it needs. --json: {"version": 1, "tool": "version", "core", "commit", "format", "commands", "interface"}.
 Exit: 0 · 2 usage.
 """
 import json, re, subprocess, sys
@@ -19,9 +22,9 @@ ROOT = Path(__file__).resolve().parent.parent
 import jsonerr   # noqa: E402
 
 
-def _table_version(name):
+def _table_version(name, key="version"):
     try:
-        v = json.loads((ROOT / "tools" / name).read_text(encoding="utf-8")).get("version")
+        v = json.loads((ROOT / "tools" / name).read_text(encoding="utf-8")).get(key)
         return v if isinstance(v, int) else None
     except (OSError, ValueError, AttributeError):
         return None
@@ -38,7 +41,8 @@ def info():
     except (OSError, subprocess.SubprocessError):
         commit = None
     return {"core": m.group(1) if m else None, "commit": commit or None,
-            "format": _table_version("artifacts.json"), "commands": _table_version("commands.json")}
+            "format": _table_version("artifacts.json"), "commands": _table_version("commands.json"),
+            "interface": _table_version("commands.json", "interface")}
 
 
 def main(argv):
@@ -51,7 +55,7 @@ def main(argv):
         print(json.dumps(dict({"version": 1, "tool": "version"}, **d)))
     else:
         print(f"OpenVideoHarness {d['core'] or '?'}" + (f" ({d['commit']})" if d["commit"] else "")
-              + f" · project format {d['format']} · commands {d['commands']}")
+              + f" · project format {d['format']} · commands {d['commands']} · interface {d['interface']}")
     return 0
 
 

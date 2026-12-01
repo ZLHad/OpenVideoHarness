@@ -2,9 +2,9 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/settings.schema.json",
  "title": "bin/vh settings --json",
- "description": "This machine's own settings (tools/settings.py: $XDG_CONFIG_HOME/ovh/settings.json), the mirror in effect, the mirror table (tools/mirrors.txt), the mirror variables as bin/vh exported them, and the sources of the person's own that bin/vh leaves alone with cn, and Studio's own settings.",
+ "description": "This machine's own settings (tools/settings.py: $XDG_CONFIG_HOME/ovh/settings.json), the mirror in effect, the mirror table (tools/mirrors.txt), the mirror variables as bin/vh exported them, and the sources of the person's own that bin/vh leaves alone with cn, Studio's own settings, and every variable bin/vh exports or takes out for the mirror setting. bin/vh settings set and settings mirror print it too, after the write.",
  "type": "object",
- "required": ["version", "tool", "file", "settings", "mirror", "mirrors", "environment", "kept_own"],
+ "required": ["version", "tool", "file", "settings", "mirror", "mirrors", "environment", "kept_own", "exports"],
  "properties": {
   "version": {"enum": [1]},
   "tool": {"type": "string"},
@@ -37,6 +37,11 @@
     "studio_theme": {"enum": ["darkfield", "prism", "bridge", null]},
     "agent_default": {"enum": ["claude", "codex", "dsh", null]}
    }
+  },
+  "exports": {
+   "description": "{NAME: value or null} for each variable of tools/mirrors.txt and OVH_MIRROR, as bin/vh set them for this run: what a long-lived process sets (null: takes out) in its own environment after a change. The names are data: not listed here.",
+   "type": "object",
+   "required": ["OVH_MIRROR"]
   }
  }
 }

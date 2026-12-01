@@ -54,10 +54,10 @@ studio_checks() {   # bin/vh studio, now that Studio is installed apart from thi
   if [ $rc = 1 ] && case "$a" in *'"refused"'*"not a Studio v0.10.0 checkout"*) true ;; *) false ;; esac && [ $rc3 = 2 ] && [ -z "$(ls -A "$t/notgit")" ]
   then ok "studio --install: a folder there that is no v0.10.0 checkout is refused and left as it is; --install with --where is a usage error"
   else bad "studio --install refusal (exit $rc, $rc3): $a | $b"; fi
-  # bin/vh version: the release in CITATION.cff, the format and the command table's versions
-  a=$(vh version --json); rc=$?
-  if [ $rc = 0 ] && python3 "$ROOT/tools/ci/py/studio_checks/version_json.py" "$a" "$ROOT" </dev/null
-  then ok "version --json: the release from CITATION.cff, the project format and the command table's versions"; else bad "version --json: $a"; fi
+  # bin/vh version: the release in CITATION.cff, the format and the command table's versions, and the table's interface
+  a=$(vh version --json); rc=$?; b=$(vh version)
+  if [ $rc = 0 ] && python3 "$ROOT/tools/ci/py/studio_checks/version_json.py" "$a" "$ROOT" "$b" </dev/null
+  then ok "version --json: the release from CITATION.cff, the project format and the command table's versions, and the table's interface (the line too)"; else bad "version --json: $a | $b"; fi
   # the names Studio still imports from here (docs/project-format.md, 过渡期): every module on the list imports, every name is there
   (cd "$ROOT" && python3 "$ROOT/tools/ci/py/studio_checks/listed_imports.py" > "$t/imports" 2>&1) </dev/null
   rc=$?; a=$(cat "$t/imports")
