@@ -69,10 +69,11 @@ is written):
    "studio_theme": "darkfield" | "prism" | "bridge",   Studio's look (absent: darkfield)
    "agent_default": "claude" | "codex" | "dsh"}       the agent a new chat in Studio starts with (absent: the first one set up)
   ("agent_picks" is taken for the models and efforts picked in Studio, should they move here from picks.json.)
-In-process (Studio): update(patch: dict) -> dict, set_mirror(mode, why=None) -> dict and set_studio(name, value) -> dict;
-load() reads, path() says where;
-env_changes(environ) -> {NAME: value, or None to take it out}: what a long-lived process (Studio's server) applies to its own
-environment after a change, so the agents it starts next follow it (bin/vh itself works it out again on every run).
+In-process (the tools here): update(patch: dict) -> dict, set_mirror(mode, why=None) -> dict and set_studio(name, value) ->
+dict; load() reads, path() says where; env_changes(environ) -> {NAME: value, or None to take it out}: what bin/vh and the
+installer do to their environment for the mirror setting (bin/vh works it out again on every run). A client outside this
+clone (Studio's settings page) writes through the commands, bin/vh settings set and settings mirror, and after a change
+sets its own environment from a fresh bin/vh settings --json's exports.
 Every write goes through update(patch): under a lock (settings.json.lock), it reads the file as it is now, sets the keys
 it was given (None takes one out), keeps all the others, and writes the whole file to a temporary file moved into place,
 so two writers at once (Studio and a terminal) both land and a reader never sees half a file. A file that is not a JSON
@@ -176,10 +177,10 @@ def update(patch):
 
 
 def set_mirror(mode, why=None):
-    """The mirror setting, as bin/vh settings mirror <mode> [--why TEXT] writes it, through update(), saying nothing (Studio's
-    settings panel calls it in-process, then applies env_changes() to its own environment; main() calls it and does the
-    saying). mode: cn, off or auto (auto takes the keys out). → the settings as written. It does not fetch HyperFrames'
-    Chrome from the mirror: bin/vh settings mirror cn (not with --no-chrome) and bin/vh new do that (bin/vh settings chrome alone)."""
+    """The mirror setting, as bin/vh settings mirror <mode> [--why TEXT] writes it, through update(), saying nothing: main()
+    calls it and does the saying (Studio's settings page writes through that command). mode: cn, off or auto (auto takes the
+    keys out). → the settings as written. It does not fetch HyperFrames' Chrome from the mirror: bin/vh settings mirror cn
+    (not with --no-chrome) and bin/vh new do that (bin/vh settings chrome alone)."""
     if mode not in MODES:
         raise ValueError(f"mirror: {mode!r} is not one of {', '.join(MODES)}")
     on = mode != "auto"
@@ -206,7 +207,7 @@ def studio(d=None):
 
 def set_studio(name, value):
     """One of Studio's settings (None: back to Studio's default) → the settings as kept. ValueError for any other name or
-    value. bin/vh settings set calls it, and Studio's settings page (docs/project-format.md, 过渡期)."""
+    value. bin/vh settings set calls it (Studio's settings page writes through that command)."""
     if name not in STUDIO or value is not None and value not in STUDIO[name]:
         raise ValueError(f"{name}={value!r}: not one of Studio's settings")
     return update({name: value})
