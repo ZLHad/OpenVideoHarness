@@ -159,8 +159,12 @@ JSON 的格式：
 |---|---|---|
 | 这个 Core 是哪一版、讲第几版格式 | `bin/vh version --json` | 是 |
 | 这台机器上所有项目，各自到哪了 | `bin/vh projects --json` | 是（`--assign` 写 id） |
-| 一个项目的全貌和下一步 | `bin/vh status <项目> --json` | 是 |
+| 只要一支（或几支）片子的那一行 | `bin/vh projects <项目>… --json` | 是（`--assign` 写 id） |
+| 一个项目的全貌和下一步 | `bin/vh status <项目> --json`；不读素材台账、cast、调研的快的一份：加 `--light` | 是 |
 | 这支片子该有哪些文件，缺什么、什么过期了 | `bin/vh artifacts list <项目> --json` | 是 |
+| 这支片子的文档写了什么：大纲、文案、素材、决定、审阅记录、每一页审阅、提交、镜头表、节拍、各文档的 HTML | `bin/vh artifacts read <项目> --json` | 是 |
+| 在自己的窗口里显示一页审阅、一支片子的播放器 | `bin/vh review <项目> [页] --body`，`bin/vh review <项目> --stage <片子>` | 是 |
+| `now` 那一句和审阅页用的字（中英），各站的名字 | `bin/vh status --words --json`，`bin/vh review --words --json` | 是 |
 | 播放和拖动用的文件（当前片子、代理、缩略图、波形） | `bin/vh status --json` 的 `media`；还没有的，对着 `media.film` 跑 `bin/vh proxy`、`thumbs`、`peaks` | `media` 是 |
 | 整条时间线：镜头、旁白、字幕、节拍，秒和帧 | `bin/vh timeline <项目> --resolved --json` | 是 |
 | 版本和两版对比 | `bin/vh versions <项目> --json` | 列表是 |
@@ -190,6 +194,8 @@ JSON 的格式：
 `state` 是一个词：`paused`、`delivered`、`waiting_person`、`waiting_agent`、`in_progress`、`no_record`（模板有 REVIEW.md 之前的项目）、`not_started`。它用 `bin/vh status` 自己的读法（`tools/status.py` 的 `collect`，不读素材台账、cast 和调研，列表用不上），30 个项目 0.2 s 左右，不用缓存。每行另有 `now`、`plan`：和 `bin/vh status --json` 的同名字段一样（这一支现在怎么样、它的打算），空间的卡片照 `now` 写。
 
 **身份**：`.ovh/project.json`（`"version": 1`、`id`、`created`）。`id` 随机，和路径无关，从不改，文件夹搬走还是它：客户端用它认项目。`bin/vh new` 写它；老项目没有，`bin/vh projects --assign` 才写（`created` 是这时的时间），只读的命令从不写。整个文件夹拷过一份，两份同一个 `id`，列表用 `same_id_as` 说出来：删掉副本里的 `.ovh/project.json`，再 `--assign` 一次。
+
+**只要几支**：`bin/vh projects <项目>… [--assign] --json` 只列点名的片子（文件夹、里面的一个文件，或 `$OVH_PROJECTS`、`<仓库>/projects` 下的名字），按给的顺序一支一行，同一个文件夹只算一次，`name` 是文件夹自己的名字；不往任何文件夹里找，所以 `roots` 是 `[]`。记录的形状和整张列表一样，每一行和列表里那一行同一个读法。点名的不是项目，退出码 2（`no_project`）；和 `--root` 一起用是用法错误。客户端只开一支片子，或者有几支片子不在它找的文件夹下时用它。
 
 ### 跟着一条正在跑的命令
 
@@ -234,9 +240,9 @@ JSON 的格式：
 
 每种中间文件的规范在 `tools/artifacts.json`，`spec` 打印它；`list <项目>` 只读，不开浏览器（零点几秒）：这支片子每种文件有哪些路径、版本、schema 的结果、过期没有和为什么、还剩几处 `{…}`，以及到现在该有而没有的。字段见 `bin/vh artifacts -h`。schema 在 `tools/schemas/`：字段只加不改，所以 schema 只钉必需的字段和类型。
 
-### 一个项目到哪了：`bin/vh status <项目> [--json]`
+### 一个项目到哪了：`bin/vh status <项目> [--json] [--light]`
 
-只读，只看已有的文件，不开浏览器、不跑 ffprobe（`tools/status.py`，零点一秒左右）。默认几行字；`--json` 的字段：
+只读，只看已有的文件，不开浏览器、不跑 ffprobe（`tools/status.py`，零点一秒左右）。`--light` 是 `bin/vh projects` 读每一支片子用的那份快的读法：不读素材台账、cast 和调研，`assets`、`cast`、`research` 是 `null`，别的字段一样。`bin/vh status --words --json` 不带项目，打出下面 `now` 那一句用的字（`tools/standing.py` 的 `WORDS`，`words` 里一个键对应 `[中文, 英文]`，命令的 `cmd.*` 多一个：英文里把它当一件事说的说法；`{x}` 是要填的），客户端说同样的话时用它。默认几行字；`--json` 的字段：
 
 - `project`：`id`（`.ovh/project.json` 的 id，还没有时是 `null`；见 `bin/vh projects`）、`path`、`slug`、`title`（BRIEF 第一行）、`type`（类型文档，如 `02-knowledge-short`）、`effort` 和 `effort_from`（BRIEF、LOCAL.md 或默认）、`director`（BRIEF 的 Director 一行）、`lang`（审阅语言）、`spec`（BRIEF 的 Spec 各行，原样的键）。
 - `stops`：这支片子在哪几处停（`tools/gatecheck.py` 的 `plan_of`）：`gates`（计划里的关卡，`["1", "3"]` 或 `["1", "2", "3"]`；quick 是空的）、`checkpoints`（Stops 行和 Director 行点名的检查点）、`line`（BRIEF 的 `Stops:` 一行，没有这一行是 `null`：按三道关卡算）、`costly`（关卡 ② 为什么在计划里：片长、3D、付费）、`kept`（Stops 行没写、片子自己留下的关卡）、`note`（一句话）。
@@ -261,6 +267,21 @@ JSON 的格式：
 - `assets`：素材台账的摘要（`tools/assets/uses.py` 的 `overview`，下面"素材台账"）：`ledger`（有台账时是 `assets/ledger.json`，否则 `null`）、`records`（没删的记录条数）、`removed`、`uncleared`（许可有风险的：NC、ND、BY-SA、未知）、`not_taken`（其中这一档许可策略不收的）、`aigc`、`unregistered`（成片的页面载了、台账没有的素材个数；还没有一支成片记下载了哪些文件时是 `null`）、`films_known`（记下了的成片数）、`policy`、`policy_from`、`budget`（和 `bin/vh assets list --json` 的 `budget` 同一个形状，见下面"素材台账"）、`error`（台账或 Budget 一行读不了时）。不算哈希，很快。
 - `cast`：项目 `cast/` 里的定稿参考（`tools/cast.py` 的 `overview`，`bin/vh cast`），没有这个文件夹时是 `null`：`entries`（条数）、`by_kind`（`character`、`costume`、`prop`、`set` 各几条）、`final`（定稿的条数）、`failures`（`bin/vh cast check` 会报的失败数，例如参考图在记录之后改过）；读不了时是 `{"error"}`。只读文件，算参考图的哈希。
 - `research`：项目 `research/` 里的调研（`tools/scout/scout.py` 的 `overview`），没有这个文件夹时是 `null`：`scout`（`bin/vh scout` 的记录：`file`、`records` 行数、`latest` 看过的视频和帖子数、`films` 其中当作自己的片子记的、`last` 最后一条的 `fetched_at`）、`hot`（`days` 有热榜快照的天数、`first`、`last`）、`refs`（`bin/vh ref` 的参考：`file`、`records`、`error`）、`web`（`bin/vh web` 存下的网页：`file`、`records`、`error`、`last` 最后一条的 `retrieved`）；读不了时是 `{"error"}`。只读文件，不联网。
+
+### 一支片子的文档写了什么：`bin/vh artifacts read <项目> [--json]`
+
+上面"人写的文档怎么读"那些读法读出来的东西，客户端照它显示（`tools/project_reader.py`；`bin/vh status`、`bin/vh review` 读的也是它）。只读，不开浏览器、不跑 ffprobe，不记日志。`--json`（`version` 是 1）：`lang`（这一轮页面的语言，否则 BRIEF 的 Review language，否则 zh）、`project`（`slug`、`title`、`effort`、`paused`）、`stage`（这一轮的页面在 playbook/01 总表里是第几步，没有页面是 0）、`spec`、`concept`（BRIEF 的 Content）、`outline`（大纲表一行一段，时间是秒，写小节的按配乐的节拍换成秒）和 `outline_blank`（还是模板的行有几行）、`captions`（SCRIPT.md 的表）、`facts` 和 `fact_todo`（NOTES.md 的素材清单和待核实）、`ideas`、`packaging`（没有 PACKAGING.md 是 `null`）、`ledger` 和 `agent_decided`（DECISIONS.md）、`history`（REVIEW.md 里有原话或定了的节）、`rounds`（每一页审阅 `gate-<n>.json`：合并了 include、形状整理成一样的，按审阅的顺序，最后一页是这一轮）、`feedback`（最新的 200 份提交）、`shots`（镜头表：`shots.json`，或剪辑表解出来的段，没有是 `{}`）、`music`（节拍文件，没有是 `{}`）、`docs`（每份文档转成的 HTML）、`warnings`（读不了的地方，一句一条：一张表读不出来就当原文显示，在这里说）。每一项的形状见 `bin/vh artifacts -h` 和 `tools/schemas/output/artifacts-read.schema.json`。一份记录的形状不对，读不下去（比如一页审阅的 `decisions` 写成了数字）：退出码 2，`code` 是 `invalid`，`bin/vh artifacts list` 说是哪个文件。
+
+### 在自己的窗口里显示审阅页：`bin/vh review <项目> [页] --body`、`--stage <片子>`、`--words`
+
+`bin/vh review` 平常是出一页静态的审阅页。客户端要在自己的窗口里显示时用下面几个开关，它们只打印，不写文件，也不记日志：
+
+- `--body`：这一页的正文，和静态页、审阅视图同一份标记（`tools/review.py` 的 `page_for(…).body()`）。不给页名就是这一轮那一页。不是这一轮的页，找不到的文件收在一处折起来轻声说，不当成要修的错摆在最上面。`--live`：一个发出去的按钮，不是一句要复制的回复；`--lang zh|en`：页面自己的字以外，四周的字用哪种语言。加 `--json` 是一份记录：`html` 就是正文，另有 `gate`、`current`（是不是这一轮）、`this_round`、`title`、`lang`、`take_all`（照推荐回复的那一句）、`errors`、`warnings`、`summary`、`cards`（要定的事做成的小卡片，HTML）、`marks`（时间尺上的标记：`kind`、`t`、`t1`、`id`、`note`、`target`）、`not_reviewed`、`decisions`（`id`、`question`、`recommend`、`options`）。
+- `--stage <片子>`：这支片子放进审阅视图的播放器，带着项目大纲和镜头表的时间尺（`stage_for`）。`<片子>` 是项目里的一个视频文件（`.mp4`、`.webm`、`.mov`、`.m4v`），写从项目开始的路径（`out/draft.mp4`），不能带 `..`。`--json`：`{"version": 1, "tool", "film", "html"}`。
+- `--link-base URL`：配 `--body` 或 `--stage`，项目里的文件链接成 URL 接上它从项目开始的路径（按 URL 的规矩转义，`/` 不转）；不给就和静态页一样，是从 `out/review/` 出发的相对路径。
+- `--words`：不带项目，打出审阅页四周的字（中英各一份）和各站的名字；`--json` 另有 `page_n`、`other_page`：页名是某一站的 id 加一个字母（`2b`），就是那一站的名字接上 `page_n`，`n` 是字母的序号（b 是 2）；别的名字（`final`）是 `other_page`，`g` 换成页名。客户端照这个拼页名，不用自己写这几句字。
+
+没有这一页、不是 JSON、还有占位没填、字段形状不对：退出码 2，stderr 说为什么（`--json` 时 `code` 是 `not_found` 或 `invalid`）；片子不在项目里：退出码 2，`not_found`；不是视频文件：退出码 2，`usage`。这几个开关要写全，不认缩写（`bin/vh` 按写全的词决定不记日志）。字段见 `bin/vh review -h` 和 `tools/schemas/output/review-body.schema.json`、`review-stage.schema.json`、`review-words.schema.json`（`status --words` 的是 `status-words.schema.json`）。
 
 ### 活动记录：`bin/vh activity <项目> [--json] [--follow] [--limit N]`
 
@@ -361,6 +382,8 @@ v0.10.0 体验版 import 它自己那份 `tools/`，这里改 Python 模块碰�
 | `shot_source` | `rows` | 读项目 |
 | `standing` | `WORDS` `ago` `of` `plan_line` | "在做"那一句、测试 |
 | `status` | `collect` | 每一支片子到哪了 |
+
+表上读数据的名字，现在都有命令给出同样的东西：`status.collect` 是 `bin/vh status <项目> --json`（`light=True` 加 `--light`）；`projects.listing`、`roots_of` 是 `bin/vh projects --json`，`projects.row` 是 `bin/vh projects <项目> --json` 的那一行；`resolved.document` 是 `bin/vh timeline <项目> --resolved --json`；`activity.read`、`runs` 是 `bin/vh activity <项目> --json` 的 `runs`；`settings` 读的那几个是 `bin/vh settings --json`；`gatecheck` 那三个名字拿来判断的"还没有 agent 取走的提交"，是 `bin/vh status <项目> --json` 的 `review.unread` 和 `taken`；`review.page_for(…).body()`、`stage_for` 是 `bin/vh review --body`、`--stage`；`review.T`、`gate_title` 和 `standing.WORDS` 是 `bin/vh review --words --json`、`bin/vh status --words --json`；`review.gate_pages`、`current_page`、`merge_includes`、`review_lang`，`shot_source.rows`，`packcheck.parse`、`tags_of` 读出来的东西，都在 `bin/vh artifacts read <项目> --json` 里。客户端换成这些命令以后，对应的名字从表上删掉。写入、密钥和 agent 还在不在，现在还没有命令（上面"现在还没有的"）。
 
 App 的页面测试另外 import 这里的 `tools/textcheck/browser.mjs`（Node，`launchTab`：无头 Chrome 开一页），同样当成名单上的一项。
 

@@ -1,0 +1,14 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/review-stage.schema.json",
+ "title": "bin/vh review <project> --stage <film> --json",
+ "description": "A film of the project in the gate view's player, with the ruler of the project's outline and shots (tools/review.py's stage_for).",
+ "type": "object",
+ "required": ["version", "tool", "film", "html"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"type": "string"},
+  "film": {"type": "string"},
+  "html": {"type": "string"}
+ }
+}

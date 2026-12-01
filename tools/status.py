@@ -1,7 +1,11 @@
 """bin/vh status: where a project stands, from the files it already has. Read-only; no browser, no ffprobe.
 
-usage: bin/vh status <project> [--json]
+usage: bin/vh status <project> [--json] [--light]
+       bin/vh status --words [--json]
 <project> is a folder (or a file inside it), or a name under $OVH_PROJECTS / projects/ (the date prefix optional).
+--light: the quick read bin/vh projects takes of each film (collect's light): the asset ledger, the cast and the research are
+left out (null), the rest is the same. --words: no project; the words the now line is made of (tools/standing.py's WORDS: a
+key → [zh, en], a command's cmd.* key → [zh, en, en as a thing]); --json: {"version": 1, "tool", "words"}.
 
 The stops, in the pipeline's order: the gates of the film's plan (tools/gatecheck.py's plan_of: ① and ③, and ② when the film is
 long, a heavy 3D render or paid, or the BRIEF's Stops or Director line asks for it; ① ② ③ for a BRIEF with no Stops line and for
@@ -807,10 +811,24 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
 
 def main(argv):
     import argparse
-    ap = argparse.ArgumentParser(prog="bin/vh status", description=__doc__.split("\n\n")[0])
-    ap.add_argument("project", help="project folder (or a file inside it), or its name under projects/")
+    ap = argparse.ArgumentParser(prog="bin/vh status", description=__doc__.split("\n\n")[0],
+                                 usage="bin/vh status <project> [--json] [--light]  |  bin/vh status --words [--json]")
+    ap.add_argument("project", nargs="?", help="project folder (or a file inside it), or its name under projects/")
     ap.add_argument("--json", action="store_true", help="every field, as JSON (version 1)")
+    ap.add_argument("--light", action="store_true", help="the quick read bin/vh projects takes of each film: assets, cast and research are null")
+    ap.add_argument("--words", action="store_true", help="the words the now line is made of (tools/standing.py's WORDS), zh and en; no project")
     a = ap.parse_args(argv)
+    if a.words:
+        if a.project or a.light:
+            ap.error("--words takes no project, nor --light")
+        if a.json:
+            print(json.dumps({"version": 1, "tool": "bin/vh status", "words": standing.WORDS}, ensure_ascii=False, indent=1))
+        else:
+            for k, v in standing.WORDS.items():
+                print("\t".join((k,) + tuple(v)))
+        return 0
+    if not a.project:
+        ap.error("the following arguments are required: project")
     p = Path(a.project).expanduser()
     project = G.project_of(p) if p.exists() else None
     if project is None:
@@ -820,7 +838,7 @@ def main(argv):
             return 2
         if not (project / "BRIEF.md").is_file():
             return jsonerr.fail("no_project", f"status: {project} is not a project (no BRIEF.md)")
-    out = collect(project)
+    out = collect(project, light=a.light)
     if a.json:
         print(json.dumps(out, ensure_ascii=False, indent=1))
         return 0

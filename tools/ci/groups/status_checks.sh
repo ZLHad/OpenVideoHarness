@@ -324,4 +324,8 @@ next_step_checks() {
   # the older fields stay what they were: next is still a sentence
   a=$(vh status "$q" --json | python3 -c 'import json, sys; d = json.load(sys.stdin); print(isinstance(d["next"], str), isinstance(d["next_step"], dict), d["waiting_on"])')
   [ "$a" = "True True nobody" ] && ok "status: next stays one sentence, the object is next_step" || bad "status: next and next_step: $a"
+  # what a client reads of one film: the quick status bin/vh projects takes, and the words the now line is made of
+  if a=$(python3 "$ROOT/tools/ci/py/status_checks/status_light_words.py" "$VH_BASH" "$ROOT" </dev/null 2>&1)
+  then ok "status --light --json is collect(light=True) and status --words --json standing.WORDS: $a (the showcase films and the review fixtures)"
+  else bad "status --light, --words: $(printf '%s' "$a" | tail -c 900)"; fi
 }
