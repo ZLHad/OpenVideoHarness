@@ -1,0 +1,23 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/review-words.schema.json",
+ "title": "bin/vh review --words --json",
+ "description": "The words around a review page in each language (tools/review.py's T: a key and its text; {x} are filled in), each stop's name, and the two forms of a page's name that is not a stop's own (review.py's gate_title): a stop's id and one letter (2b) is the stop's name and page_n, n the letter's place; another name (final) is other_page, g the page's id.",
+ "type": "object",
+ "required": ["version", "tool", "words", "gates", "page_n", "other_page"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"type": "string"},
+  "words": {
+   "type": "object",
+   "required": ["zh", "en"],
+   "properties": {"zh": {"type": "object"}, "en": {"type": "object"}}
+  },
+  "gates": {"type": "object"},
+  "page_n": {"$ref": "#/$defs/both"},
+  "other_page": {"$ref": "#/$defs/both"}
+ },
+ "$defs": {
+  "both": {"type": "object", "required": ["zh", "en"], "properties": {"zh": {"type": "string"}, "en": {"type": "string"}}}
+ }
+}

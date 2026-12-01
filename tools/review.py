@@ -1,6 +1,10 @@
 """Review page: out/review/gate-<n>.json -> a local HTML page a human can look at and listen to.
 
 usage: python3 tools/review.py <project> [gate]
+       python3 tools/review.py <project> [gate] --body [--live] [--lang zh|en] [--link-base URL] [--json]
+       python3 tools/review.py <project> --stage <film> [--link-base URL] [--json]
+       python3 tools/review.py --words [--json]
+  (--body, --stage and --words print what a client shows in a window of its own and write nothing: VIEWS below says what)
   <project>  the project directory, or its name under $OVH_PROJECTS / projects/ (the date prefix may be left out)
   [gate]     1 | 2 | 3 | E0-E5 | 2b ... (gate-2 and gate-2.json work too; 1 to 24 letters, digits, - or _);
              default: this round, i.e. out/review/.current, else the last page in review order (name a new page)
@@ -219,13 +223,17 @@ def seconds(x, what):
     return float(x)   # ValueError on "zero" → exit 2
 
 
+PAGE_N = ("（第 {n} 页）", " (page {n})")      # a stop's page after its first: 2b is its 2nd (gate_title)
+OTHER_PAGE = ("审阅页 {g}", "Review page {g}")   # a page with a name of its own: final (gate_title)
+
+
 def gate_title(g, lang):
     """1 → 关卡 ① 立意和大纲, E1 → 检查点 E1 脚本, 2b → 关卡 ② 分镜（第 2 页）; anything else → 审阅页 <g>."""
+    i = 0 if lang == "zh" else 1
     base, suffix = (g[:-1], g[-1]) if len(g) > 1 and g[-1].isalpha() and g[:-1] in GATES else (g, "")
-    name = GATES.get(base, (f"审阅页 {g}", f"Review page {g}"))[0 if lang == "zh" else 1]
+    name = GATES[base][i] if base in GATES else OTHER_PAGE[i].format(g=g)
     if suffix:
-        n = ord(suffix.lower()) - ord("a") + 1
-        name += f"（第 {n} 页）" if lang == "zh" else f" (page {n})"
+        name += PAGE_N[i].format(n=ord(suffix.lower()) - ord("a") + 1)
     return name
 
 
@@ -1254,15 +1262,124 @@ def stage_for(project, film, link):
     return page.player({"path": film, "caption": "", "poster": "", "t0": None, "t1": None, "for": ""})
 
 
+# ---- bin/vh review --body, --stage, --words: the markup and the words for a client's own window (VIEWS) --------------
+def print_body(project, gate, link, live, lang, as_json):
+    """--body: page_for(…).body(), the page's markup; a page that is not this round is past, as the gate view shows it. With
+    as_json, what the gate view shows beside it too. Exit 2, with page_for's words, when there is no such page or it cannot be read."""
+    import jsonerr
+    pages = gate_pages(project)
+    cur = pages[-1].stem[5:] if pages else None
+    g = cur if gate is None else re.sub(r"\.json$", "", re.sub(r"^gate-", "", gate.strip()))
+    if g is None:
+        return jsonerr.fail("not_found", "no review page yet: no out/review/gate-<n>.json (bin/vh gate <project> <n> --init writes one)")
+    there = bool(GATE_ID.fullmatch(g)) and _on_disk(_pages_on_disk(project), g) is not None
+    try:
+        page = page_for(project, g, link=link, live=live, lang=lang)
+    except ValueError as e:
+        return jsonerr.fail("invalid" if there else "not_found", str(e))
+    page.past = page.gate != cur
+    try:
+        body = page.body()
+        cards = "".join(page.decision(i + 1, d) for i, d in enumerate(page.d["decisions"]))   # the decisions as compact cards
+        marks = page.marks()
+    except (AttributeError, KeyError, TypeError, ValueError) as e:
+        return jsonerr.fail("invalid", f"{page.src.name}: a field has the wrong shape ({type(e).__name__}: {e})")
+    if not as_json:
+        sys.stdout.write(body)
+        return 0
+    print(json.dumps({"version": 1, "tool": "bin/vh review", "gate": page.gate, "current": page.gate == cur, "this_round": cur,
+                      "title": page.title(), "lang": page.lang, "take_all": page.take_all(), "html": body, "errors": page.errors,
+                      "warnings": page.warnings, "summary": page.d["summary"], "cards": cards, "marks": marks,
+                      "not_reviewed": page.d["not_reviewed"],
+                      "decisions": [{"id": d["id"], "question": d["question"], "recommend": d["recommend"],
+                                     "options": [o["id"] for o in d["options"]]} for d in page.d["decisions"]]},
+                     ensure_ascii=False, indent=1, default=str))
+    return 0
+
+
+def print_stage(project, film, link, as_json):
+    """--stage: stage_for(project, film, link), the film's player, for a film in the project (a path from it, no .. in it)."""
+    import jsonerr
+    root = os.path.realpath(str(project))
+    f = os.path.realpath(os.path.join(root, film)) if film and not os.path.isabs(film) and ".." not in Path(film).parts else None
+    if f is None or not os.path.isfile(f) or os.path.commonpath([f, root]) != root:
+        return jsonerr.fail("not_found", f"no such film in the project: {film!r} (a file in it, as a path from the project: out/draft.mp4)")
+    html = stage_for(project, film, link)
+    if as_json:
+        print(json.dumps({"version": 1, "tool": "bin/vh review", "film": film, "html": html}, ensure_ascii=False, indent=1))
+    else:
+        sys.stdout.write(html)
+    return 0
+
+
+def print_words(as_json):
+    """--words: T, each stop's name (gate_title) in review order, and the two forms of gate_title for any other page."""
+    gates = {g: {"zh": gate_title(g, "zh"), "en": gate_title(g, "en")} for g in sorted(GATES, key=GATE_ORDER.get)}
+    if as_json:
+        print(json.dumps({"version": 1, "tool": "bin/vh review", "words": T, "gates": gates, "page_n": dict(zip(("zh", "en"), PAGE_N)),
+                          "other_page": dict(zip(("zh", "en"), OTHER_PAGE))}, ensure_ascii=False, indent=1))
+        return 0
+    for g, t in gates.items():
+        print(f"gate {g}\t{t['zh']}\t{t['en']}")
+    for k in T["zh"]:
+        print("\t".join([k] + [json.dumps(T[lang].get(k), ensure_ascii=False) for lang in ("zh", "en")]))
+    return 0
+
+
+VIEWS = """for a client that shows a page in a window of its own (these write nothing and are not logged):
+  --body    the page's markup, as the gate view shows it (Page.body()); a page that is not this round says
+            its missing files quietly. --live: with a button to send instead of a reply to copy; --lang zh|en:
+            the words around the page's own text. --json: {"version": 1, "tool", "gate", "current", "this_round",
+            "title", "lang", "take_all", "html", "errors", "warnings", "summary", "cards" (the decisions as compact
+            cards, HTML), "marks" ([{kind, t, t1, id, note, target}]), "not_reviewed", "decisions" ([{id, question,
+            recommend, options}])}
+  --stage FILM  the film's player with the ruler of the project's outline and shots (FILM: a file in the
+            project, as a path from it with no .. in it); --json: {"version": 1, "tool", "film", "html"}
+  --link-base URL   with --body or --stage: a project file links as URL + its path from the project, quoted
+            (urllib's quote, / kept); without it, as the static page does (relative, from out/review/)
+  --words   no project: the words around a page (zh and en) and each stop's name; --json: {"version": 1,
+            "tool", "words": {zh: {…}, en: {…}}, "gates": {id: {zh, en}}, "page_n": {zh, en}, "other_page":
+            {zh, en}}: a page id that is a stop's id and one letter (2b) is that stop's name and page_n with n
+            the letter's place (b: 2), another name (final) is other_page with g the id
+A page that is not there, not JSON, still holds placeholders or has a field of the wrong shape: exit 2 and why
+on stderr (--json: code not_found or invalid); a film not in the project: exit 2, not_found."""
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Build the decision-first review page from out/review/gate-<n>.json")
-    ap.add_argument("project", help="project directory, or its folder name under projects/")
+    ap = argparse.ArgumentParser(description="Build the decision-first review page from out/review/gate-<n>.json",
+                                 epilog=VIEWS, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("project", nargs="?", help="project directory, or its folder name under projects/")
     ap.add_argument("gate", nargs="?", help="1 | 2 | 3 | E0–E5 | 2b … (gate-2, gate-2.json too); default: this round "
                                             "(out/review/.current, else the last page in review order)")
+    ap.add_argument("--body", action="store_true", help="print the page's markup for a client's window; write nothing")
+    ap.add_argument("--live", action="store_true", help="with --body: a button to send, not a reply to copy")
+    ap.add_argument("--lang", choices=("zh", "en"), help="with --body: the words around the page's own text")
+    ap.add_argument("--stage", metavar="FILM", help="print the film's player with the project's ruler; write nothing")
+    ap.add_argument("--link-base", metavar="URL", help="with --body or --stage: links as URL + the path, quoted")
+    ap.add_argument("--words", action="store_true", help="the words around a page and each stop's name; no project")
+    ap.add_argument("--json", action="store_true", help="with --body, --stage or --words: a record")
     a = ap.parse_args()
+    if a.words:
+        if a.project or a.body or a.stage is not None or a.live or a.lang or a.link_base is not None:
+            ap.error("--words takes no project, page or other option but --json")
+        return print_words(a.json)
+    if not a.project:
+        ap.error("the following arguments are required: project")
+    if a.body and a.stage is not None:
+        ap.error("--body or --stage, not both")
+    if a.stage is not None and (a.gate or a.live or a.lang):
+        ap.error("--stage takes no page, --live or --lang")
+    if not a.body and a.stage is None and (a.live or a.lang or a.link_base is not None or a.json):
+        ap.error("--live, --lang, --link-base and --json go with --body or --stage (or --json with --words)")
     project = find_project(a.project)
     if not project:   # find_project said why
+        import jsonerr
+        jsonerr.mark("no_project")
         return 2
+    if a.body or a.stage is not None:
+        base = a.link_base
+        link = (lambda rel: base + quote(rel, safe="/")) if base is not None else None
+        return print_body(project, a.gate, link, a.live, a.lang, a.json) if a.body else print_stage(project, a.stage, link, a.json)
     rc, page, page_path = publish(project, a.gate, a.project)
     if rc:
         return rc
@@ -1369,4 +1486,7 @@ def publish(project, gate_arg=None, shown=None):
 
 
 if __name__ == "__main__":
+    if "--json" in sys.argv[1:]:   # a failure as a record (tools/jsonerr.py); building a page takes no --json
+        import jsonerr
+        sys.exit(jsonerr.guard(main))
     sys.exit(main())

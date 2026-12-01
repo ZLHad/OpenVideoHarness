@@ -1,0 +1,52 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/review-body.schema.json",
+ "title": "bin/vh review <project> [gate] --body --json",
+ "description": "A review page as a client's own window shows it (tools/review.py's page_for and Page.body()): its markup, and what the gate view shows beside it. A page that is not this round (current false) says its missing files quietly.",
+ "type": "object",
+ "required": ["version", "tool", "gate", "current", "this_round", "title", "lang", "take_all", "html", "errors", "warnings", "summary", "cards", "marks", "not_reviewed", "decisions"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"type": "string"},
+  "gate": {"type": "string"},
+  "current": {"type": "boolean"},
+  "this_round": {"type": ["string", "null"]},
+  "title": {"type": "string"},
+  "lang": {"enum": ["zh", "en"]},
+  "take_all": {"type": "string"},
+  "html": {"type": "string"},
+  "errors": {"type": "array", "items": {"type": "string"}},
+  "warnings": {"type": "array", "items": {"type": "string"}},
+  "summary": {"type": "string"},
+  "cards": {"type": "string"},
+  "marks": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["kind", "t", "t1", "id", "note", "target"],
+    "properties": {
+     "kind": {"enum": ["least", "listen"]},
+     "t": {"type": ["number", "null"]},
+     "t1": {"type": ["number", "null"]},
+     "id": {"type": "string"},
+     "note": {"type": "string"},
+     "target": {"type": "string"}
+    }
+   }
+  },
+  "not_reviewed": {"type": "string"},
+  "decisions": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id", "question", "recommend", "options"],
+    "properties": {
+     "id": {"type": "string"},
+     "question": {"type": "string"},
+     "recommend": {"type": "string"},
+     "options": {"type": "array", "items": {"type": "string"}}
+    }
+   }
+  }
+ }
+}

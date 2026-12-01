@@ -139,5 +139,10 @@ review_checks() {
     && grep -q 'keep it short: summary at most 40' "$t/init.out"
   then ok "word budget: an over-long summary is a warning (exit 0), and the page heads with its first sentence; gate --init says the budget"
   else bad "word budget (exit $rc): $a | $(cat "$t/init.out")"; fi
+  # what a client shows in a window of its own: review --body, --stage and --words, the same as review.py's functions called as it calls them
+  mkdir "$t/views"
+  if a=$(python3 "$ROOT/tools/ci/py/review_checks/review_views.py" "$VH_BASH" "$ROOT" "$t/views" </dev/null 2>&1)
+  then ok "review --body, --stage, --words: $a (a page not this round says what is gone quietly; --live, --lang, --link-base quoted; a page not there or not filled, a film not in the project: exit 2)"
+  else bad "review --body, --stage, --words: $(printf '%s' "$a" | tail -c 900)"; fi
   rm -rf "$t"
 }

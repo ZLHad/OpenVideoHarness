@@ -1,8 +1,9 @@
-"""bin/vh artifacts: the spec of every kind of file a film project holds (tools/artifacts.json), and one project against it.
-Stdlib only; list only reads: no render, no browser, nothing written in the project.
+"""bin/vh artifacts: the spec of every kind of file a film project holds (tools/artifacts.json), one project against it, and
+what its documents say. Stdlib only; list and read only read: no render, no browser, nothing written in the project.
 
 usage: bin/vh artifacts spec [--stage S] [--json]
        bin/vh artifacts list <project> [--stage S] [--strict] [--json]
+       bin/vh artifacts read <project> [--json]
        bin/vh artifacts check [--json]
 <project> is a folder (or a file inside it), or a name under $OVH_PROJECTS / projects/ (the date prefix optional). --stage S:
 a stage of tools/commands.json, by its id (0–9, env, any) or a part of its name: only the kinds used there.
@@ -28,6 +29,34 @@ a stage of tools/commands.json, by its id (0–9, env, any) or a part of its nam
          "fresh" | "stale" | "not_checked", "why"} | null, "placeholders": n | null}]}], only the kinds found; "missing":
          [{"id", "path", "required", "why"}]; "blanks": [{"file", "key", "value", "why", "required"}]}. stale is null for a kind
          that hangs on nothing the table knows of (it has neither stale nor made_from)
+  read   what the film's documents and records say, read as data, the way a client shows them (tools/project_reader.py, which
+         bin/vh status and review read with too; the rules: docs/project-format.md, 人写的文档怎么读): a table that cannot be
+         read stays text and warnings says so. --json (tools/schemas/output/artifacts-read.schema.json): {"version": 1,
+         "lang": zh | en (this round's page's, else the BRIEF's Review language, else zh),
+         "project": {"slug", "title" (the BRIEF's first line), "effort", "paused" (REVIEW.md says paused)},
+         "stage": the pipeline stage (playbook/01's 总表) of this round's page, 0 with none,
+         "spec": [{"k", "v"}] the BRIEF's Spec lines,
+         "concept": {"fields": [{"k", "v"}], "specifics", "line", "spine", "motif", "end"} the BRIEF's Content,
+         "outline": [{"id", "title", "tag", "stage", "bars", "t0", "t1", "know", "visual"}] the BRIEF's outline table, a row a
+           part, its times in seconds (from bars through the music's clock when it has bars); "outline_blank": the rows still
+           the template's,
+         "captions": {"kind": caption | narration | "", "rows": [{"id", "part", "seg", "term", "bars", "t0", "t1", "text",
+           "visual", "facts"}]} SCRIPT.md's table (seg: the outline part it belongs to),
+         "facts": [{"id", "claim", "dropped", "kind", "onscreen", "source"}] NOTES.md's material, "fact_todo": [{"done",
+           "text"}] its list to verify, "ideas": {"same_topic", "ideas"} its ideas,
+         "packaging": {"platform", "titles", "covers", "copy", "platforms"} PACKAGING.md, null without it,
+         "ledger": [{"what", "who", "status", "where"}] DECISIONS.md's table, "agent_decided": [{"date", "topic", "what",
+           "why", "undo", "superseded", "note", "group"}] what it says the agent decided,
+         "history": [{"title", "date", "page", "quotes", "notes", "desk", "html"}] REVIEW.md's sections with the person's
+           words or a decision in them,
+         "rounds": [{"id", "gate", "data", "page"}] each review page out/review/gate-<n>.json in review order, this round
+           last: data is the JSON with its includes merged and its shapes made uniform, page the .html when there is one,
+         "feedback": [{"file", "round", "submitted_at", "decisions", "items", "general"}] the newest 200 submissions,
+         "shots": {"video", "note", "items"} the shot table (shots.json, or the edit list's entries with their times; each
+           item has start, end, reads, frame and seg besides its own fields), {} with none,
+         "music": {"bpm", "duration", "sections", "hits", "audio", "roll", "beats"} the beats file, {} with none,
+         "docs": [{"file", "intro", "sections": [{"title", "html"}]}] each document the film has, as HTML,
+         "warnings": [what could not be read, a line each]}
   check  tools/ci.sh's check of the table: its own rules; every writer and reader a real command (or page); every schema file
          there and every schema in tools/schemas/ with an entry; what the table says bin/vh clean does agrees with tools/clean.py
          on a temporary tree of made-up files; each <project>/… path in tools/commands.json's writes and reads matches an entry
@@ -35,8 +64,8 @@ a stage of tools/commands.json, by its id (0–9, env, any) or a part of its nam
          writes line that names the entry's path, or a line of NOT_SAID below with why. --json: {"version": 1, "tool", "exit", "problems"}
 --json: the record on stdout, a line for a person on stderr. Exit: 0 (list is a report: what it finds is not a failure, unless
 --strict) · 1 check found a problem; list --strict: something is missing by now, has a schema problem or is out of date ("not
-checked" is none of these) · 2 usage, or no such project (a folder with no BRIEF.md is one when it holds a path of the table:
-the BRIEF is then a missing item).
+checked" is none of these) · 2 usage, or no such project (for list, a folder with no BRIEF.md is one when it holds a path of
+the table: the BRIEF is then a missing item; read takes a folder with its BRIEF.md).
 """
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -824,6 +853,46 @@ def cmd_list(a):
     return 1 if a.strict and (n["missing"] or n["schema_problems"] or n["stale"]) else 0
 
 
+# ---- read: what the documents say, as data (tools/project_reader.py)
+
+def read_lines(rec):
+    """A few lines for a person: what read found, part by part."""
+    def n(x, one, many=None):
+        return f"{x} {one if x == 1 else many or one + 's'}"
+    p, out = rec["project"], []
+    rounds = [r["id"] for r in rec["rounds"]]
+    out.append(f"{p['title']} ({p['slug']}) · {rec['lang']} · effort {p['effort'] or '?'} · stage {rec['stage']}" + (" · paused" if p["paused"] else ""))
+    cap = rec["captions"]
+    out.append(" · ".join([n(len(rec["outline"]), "outline part") + (f" ({rec['outline_blank']} still the template's)" if rec["outline_blank"] else ""),
+                           n(len(cap["rows"]), f"{cap['kind'] or 'script'} line"),
+                           n(len(rec["facts"]), "fact") + f" ({sum(not x['done'] for x in rec['fact_todo'])} to verify)",
+                           n(len(rec["ledger"]) + len(rec["agent_decided"]), "decision")]))
+    out.append(" · ".join([("rounds " + ", ".join(rounds) + f" (this round: {rounds[-1]})") if rounds else "no review page",
+                           n(len(rec["feedback"]), "submission"), n(len(rec["history"]), "REVIEW.md section", "REVIEW.md sections")]))
+    sh, mu = rec["shots"], rec["music"]
+    out.append(" · ".join([n(len(sh.get("items") or []), "shot") + (f" ({sh['video']})" if sh.get("video") else "") if sh else "no shot table",
+                           (f"music {mu['bpm']} bpm, " if mu.get("bpm") else "music: ") + n(len(mu.get("sections") or []), "section") if mu else "no beats",
+                           "packaging" if rec["packaging"] else "no PACKAGING.md"]))
+    out.append("docs: " + (", ".join(d["file"] for d in rec["docs"]) or "none"))
+    out += [f"! {w}" for w in rec["warnings"]]
+    return out
+
+
+def cmd_read(a):
+    project = jsonerr.project_arg(a.project, "artifacts read")
+    if project is None:
+        return 2
+    import project_reader
+    rec = project_reader.read_project(project)
+    lines = read_lines(rec)
+    if a.json:
+        print(json.dumps(rec, ensure_ascii=False, indent=1, default=str))
+        print(lines[0] + (f" · {len(rec['warnings'])} warning(s)" if rec["warnings"] else ""), file=sys.stderr)
+    else:
+        print("\n".join(lines))
+    return 0
+
+
 # ---- check: the table against its rules, the commands, the schemas and tools/clean.py
 
 def own_rules(t, commands):
@@ -1129,26 +1198,27 @@ def cmd_check(a):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(prog="bin/vh artifacts", add_help=False, usage="bin/vh artifacts spec|list|check …  (bin/vh artifacts -h)")
+    ap = argparse.ArgumentParser(prog="bin/vh artifacts", add_help=False, usage="bin/vh artifacts spec|list|read|check …  (bin/vh artifacts -h)")
     ap.add_argument("-h", "--help", action="store_true")
     subs = ap.add_subparsers(dest="what")
-    for name in ("spec", "list", "check"):
+    for name in ("spec", "list", "read", "check"):
         p = subs.add_parser(name, add_help=False)
         p.add_argument("-h", "--help", action="store_true")
         p.add_argument("--json", action="store_true")
-        if name != "check":
+        if name in ("spec", "list"):
             p.add_argument("--stage")
-        if name == "list":
+        if name in ("list", "read"):
             p.add_argument("project", nargs="?")
+        if name == "list":
             p.add_argument("--strict", action="store_true")
     a = ap.parse_args(argv)
     if a.help or not a.what:
         print(__doc__.strip(), file=sys.stdout if a.help else sys.stderr)
         return 0 if a.help else 2
-    if a.what == "list" and not a.project:
-        print("bin/vh artifacts list <project> [--stage S] [--strict] [--json]", file=sys.stderr)
+    if a.what in ("list", "read") and not a.project:
+        print("bin/vh artifacts list <project> [--stage S] [--strict] [--json]" if a.what == "list" else "bin/vh artifacts read <project> [--json]", file=sys.stderr)
         return 2
-    return {"spec": cmd_spec, "list": cmd_list, "check": cmd_check}[a.what](a)
+    return {"spec": cmd_spec, "list": cmd_list, "read": cmd_read, "check": cmd_check}[a.what](a)
 
 
 if __name__ == "__main__":

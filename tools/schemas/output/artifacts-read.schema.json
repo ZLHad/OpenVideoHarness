@@ -1,0 +1,261 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/artifacts-read.schema.json",
+ "title": "bin/vh artifacts read <project> --json",
+ "description": "What the film's documents and records say, read as data (tools/project_reader.py's read_project; tools/artifacts.py -h says what each part is). A round's data, a submission's decisions and items, and a shot table's items carry the fields of the files they come from.",
+ "type": "object",
+ "required": ["version", "lang", "project", "stage", "spec", "concept", "outline", "outline_blank", "captions", "facts", "fact_todo", "ideas", "packaging", "ledger", "agent_decided", "history", "rounds", "feedback", "shots", "music", "docs", "warnings"],
+ "properties": {
+  "version": {"enum": [1]},
+  "lang": {"enum": ["zh", "en"]},
+  "project": {
+   "type": "object",
+   "required": ["slug", "title", "effort", "paused"],
+   "properties": {
+    "slug": {"type": "string"},
+    "title": {"type": "string"},
+    "effort": {"type": "string"},
+    "paused": {"type": "boolean"}
+   }
+  },
+  "stage": {"type": "integer"},
+  "spec": {"type": "array", "items": {"$ref": "#/$defs/kv"}},
+  "concept": {
+   "type": "object",
+   "required": ["fields", "specifics", "line", "spine", "motif", "end"],
+   "properties": {
+    "fields": {"type": "array", "items": {"$ref": "#/$defs/kv"}},
+    "specifics": {"type": "array", "items": {"type": "string"}},
+    "line": {"type": "string"},
+    "spine": {"type": "string"},
+    "motif": {"type": "string"},
+    "end": {"type": "string"}
+   }
+  },
+  "outline": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id", "title", "tag", "stage", "bars", "t0", "t1", "know", "visual"],
+    "properties": {
+     "id": {"type": "string"},
+     "title": {"type": "string"},
+     "tag": {"type": "string"},
+     "stage": {"type": "string"},
+     "bars": {"type": "string"},
+     "t0": {"type": ["number", "null"]},
+     "t1": {"type": ["number", "null"]},
+     "know": {"type": "string"},
+     "visual": {"type": "string"}
+    }
+   }
+  },
+  "outline_blank": {"type": "integer"},
+  "captions": {
+   "type": "object",
+   "required": ["kind", "rows"],
+   "properties": {
+    "kind": {"enum": ["caption", "narration", ""]},
+    "rows": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["id", "part", "seg", "term", "bars", "t0", "t1", "text", "visual", "facts"],
+      "properties": {
+       "id": {"type": "string"},
+       "part": {"type": "string"},
+       "seg": {"type": "string"},
+       "term": {"type": "string"},
+       "bars": {"type": "string"},
+       "t0": {"type": ["number", "null"]},
+       "t1": {"type": ["number", "null"]},
+       "text": {"type": "string"},
+       "visual": {"type": "string"},
+       "facts": {"type": "array", "items": {"type": "string"}}
+      }
+     }
+    }
+   }
+  },
+  "facts": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id", "claim", "dropped", "kind", "onscreen", "source"],
+    "properties": {
+     "id": {"type": "string"},
+     "claim": {"type": "string"},
+     "dropped": {"type": "boolean"},
+     "kind": {"type": "string"},
+     "onscreen": {"type": "string"},
+     "source": {"type": "string"}
+    }
+   }
+  },
+  "fact_todo": {
+   "type": "array",
+   "items": {"type": "object", "required": ["done", "text"], "properties": {"done": {"type": "boolean"}, "text": {"type": "string"}}}
+  },
+  "ideas": {
+   "type": "object",
+   "required": ["same_topic", "ideas"],
+   "properties": {
+    "same_topic": {"type": ["string", "null"]},
+    "ideas": {"type": "array", "items": {"type": "string"}}
+   }
+  },
+  "packaging": {
+   "type": ["object", "null"],
+   "required": ["platform", "titles", "covers", "copy", "platforms"],
+   "properties": {
+    "platform": {"type": "string"},
+    "titles": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["id", "title", "type", "fact", "checked"],
+      "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "type": {"type": "string"}, "fact": {"type": "string"}, "checked": {"type": "string"}}
+     }
+    },
+    "covers": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["id", "picture", "text", "image", "feed"],
+      "properties": {"id": {"type": "string"}, "picture": {"type": "string"}, "text": {"type": "string"}, "image": {"type": "string"}, "feed": {"type": "string"}}
+     }
+    },
+    "copy": {"type": "array", "items": {"$ref": "#/$defs/kv"}},
+    "platforms": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["name", "title", "desc", "tags"],
+      "properties": {"name": {"type": "string"}, "title": {"type": "string"}, "desc": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}}
+     }
+    }
+   }
+  },
+  "ledger": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["what", "who", "status", "where"],
+    "properties": {"what": {"type": "string"}, "who": {"type": "string"}, "status": {"type": "string"}, "where": {"type": "string"}}
+   }
+  },
+  "agent_decided": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["date", "topic", "what", "why", "undo", "superseded", "note", "group"],
+    "properties": {
+     "date": {"type": "string"},
+     "topic": {"type": "string"},
+     "what": {"type": "string"},
+     "why": {"type": "string"},
+     "undo": {"type": "string"},
+     "superseded": {"type": "boolean"},
+     "note": {"type": "string"},
+     "group": {"type": "string"}
+    }
+   }
+  },
+  "history": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["title", "date", "page", "quotes", "notes", "desk", "html"],
+    "properties": {
+     "title": {"type": "string"},
+     "date": {"type": "string"},
+     "page": {"type": "string"},
+     "quotes": {
+      "type": "array",
+      "items": {"type": "object", "required": ["label", "text"], "properties": {"label": {"type": "string"}, "text": {"type": "string"}}}
+     },
+     "notes": {"type": "array", "items": {"$ref": "#/$defs/kv"}},
+     "desk": {"type": "boolean"},
+     "html": {"type": "string"}
+    }
+   }
+  },
+  "rounds": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id", "gate", "data", "page"],
+    "properties": {
+     "id": {"type": "string"},
+     "gate": {"type": "string"},
+     "data": {"type": "object", "required": ["decisions", "least_sure", "decided", "delegated", "assets", "appendix", "listen"]},
+     "page": {"type": "string"}
+    }
+   }
+  },
+  "feedback": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["file", "round", "submitted_at", "decisions", "items", "general"],
+    "properties": {
+     "file": {"type": "string"},
+     "round": {"type": "string"},
+     "submitted_at": {"type": "string"},
+     "decisions": {"type": "object"},
+     "items": {"type": "array", "items": {"type": "object"}},
+     "general": {"type": "string"}
+    }
+   }
+  },
+  "shots": {
+   "type": "object",
+   "properties": {
+    "video": {"type": "string"},
+    "note": {"type": "string"},
+    "items": {"type": "array", "items": {"type": "object", "required": ["id", "start", "end", "reads", "frame", "seg"]}}
+   }
+  },
+  "music": {
+   "type": "object",
+   "properties": {
+    "bpm": {},
+    "duration": {},
+    "sections": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["name", "label", "start", "end"],
+      "properties": {"name": {"type": "string"}, "label": {"type": "string"}, "start": {"type": "number"}, "end": {"type": "number"}}
+     }
+    },
+    "hits": {
+     "type": "array",
+     "items": {"type": "object", "required": ["t", "part"], "properties": {"t": {"type": "number"}, "part": {"type": "string"}}}
+    },
+    "audio": {"type": "string"},
+    "roll": {"type": "string"},
+    "beats": {"type": "string"}
+   }
+  },
+  "docs": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["file", "intro", "sections"],
+    "properties": {
+     "file": {"type": "string"},
+     "intro": {"type": "string"},
+     "sections": {
+      "type": "array",
+      "items": {"type": "object", "required": ["title", "html"], "properties": {"title": {"type": "string"}, "html": {"type": "string"}}}
+     }
+    }
+   }
+  },
+  "warnings": {"type": "array", "items": {"type": "string"}}
+ },
+ "$defs": {
+  "kv": {"type": "object", "required": ["k", "v"], "properties": {"k": {"type": "string"}, "v": {"type": "string"}}}
+ }
+}

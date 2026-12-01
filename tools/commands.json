@@ -237,13 +237,20 @@
       "writes": [],
       "usage": [
         {
-          "synopsis": "status <project> [--json]",
+          "synopsis": "status <project> [--json] [--light]",
           "text": [
             "each stop (gates ①②③, the checkpoints in use, delivery) done, skipped, waiting for the person,",
             "waiting for the agent, in progress or not started, from the files: the gate pages, the desk's",
             "submissions, REVIEW.md's decisions; who is waited on, the latest renders and the last check, open",
             "review items, the material on record and the spend (bin/vh assets), what runs now, and the next step: who has it,",
-            "what to do, the commands and the sections to read (tools/status.py; --json: the fields in tools/schemas/output/status.schema.json)"
+            "what to do, the commands and the sections to read (tools/status.py; --json: the fields in tools/schemas/output/status.schema.json);",
+            "--light: the quick read bin/vh projects takes of each film, without the asset ledger, the cast and the research (null)"
+          ]
+        },
+        {
+          "synopsis": "status --words [--json]",
+          "text": [
+            "no project: the words the now line is made of, zh and en (tools/standing.py's WORDS), for a client that says the same"
           ]
         }
       ]
@@ -269,6 +276,13 @@
             "writes the missing ones in .ovh/project.json, and a moved folder keeps its id), name, path, type, effort, state, who is",
             "waited on, the next step, last activity and latest film; a project that cannot be read is one row with an error",
             "(tools/projects.py; --json: the fields in its -h)"
+          ]
+        },
+        {
+          "synopsis": "projects <project>… [--assign] [--json]",
+          "text": [
+            "only the projects named, a row each in the order given (named by its folder), nothing looked in; for a client",
+            "that shows one film, or a few the listing does not reach"
           ]
         }
       ]
@@ -378,12 +392,12 @@
     },
     {
       "name": "artifacts",
-      "summary": "The spec of every kind of file a film project holds (tools/artifacts.json: what it is, who writes and reads it, when it must exist, how it goes out of date, what bin/vh clean does with it), and what this project has of them: the paths, the version each says, the schema's result, what is out of date and why, the {…} left, what is required by now and missing.",
-      "when": "to find out what a file is for and who writes it; picking a project up, to see what it has, what is missing and what is out of date; before a script or a client relies on a file",
+      "summary": "The spec of every kind of file a film project holds (tools/artifacts.json: what it is, who writes and reads it, when it must exist, how it goes out of date, what bin/vh clean does with it), and what this project has of them: the paths, the version each says, the schema's result, what is out of date and why, the {…} left, what is required by now and missing; and what its documents say, as data.",
+      "when": "to find out what a file is for and who writes it; picking a project up, to see what it has, what is missing and what is out of date; before a script or a client relies on a file; a client showing what a film's documents say",
       "stages": ["any"],
       "reads": [
         "tools/artifacts.json, tools/schemas/, tools/commands.json",
-        "<project>/ (list: the files themselves, and what each record keeps; only reads, no render and no browser)"
+        "<project>/ (list: the files themselves, and what each record keeps; read: the documents, the review pages and submissions, the shot table and the beats; only reads, no render and no browser)"
       ],
       "writes": [],
       "usage": [
@@ -403,6 +417,14 @@
           ]
         },
         {
+          "synopsis": "artifacts read <project> [--json]",
+          "text": [
+            "what the film's documents and records say, read as data, the way a client shows them: the BRIEF's concept, spec and outline,",
+            "the script's lines, NOTES.md's material, the decisions, the review history, rounds and submissions, the shot table, the",
+            "music's sections, each document as HTML (tools/project_reader.py, which status and review read with too)"
+          ]
+        },
+        {
           "synopsis": "artifacts check [--json]",
           "text": [
             "the table against tools/commands.json (both ways: a path a command writes has an entry, a writer an entry lists writes it),",
@@ -414,6 +436,7 @@
       "subcommands": [
         {"name": "spec", "summary": "the table"},
         {"name": "list", "summary": "what this project holds, is missing and has out of date"},
+        {"name": "read", "summary": "what its documents say, as data"},
         {"name": "check", "summary": "the table against the commands, tools/clean.py and the schemas"}
       ]
     },
@@ -1220,6 +1243,25 @@
           "synopsis": "review <project> [gate]",
           "text": [
             "decision-first review page: out/review/gate-<gate>.json → gate-<gate>.html (+ index.html); prints the chat message (playbook/01-pipeline.md, 审阅页)"
+          ]
+        },
+        {
+          "synopsis": "review <project> [gate] --body [--live] [--lang zh|en] [--link-base URL] [--json]",
+          "text": [
+            "the page's markup for a client's own window, as the gate view shows it, and with --json what it shows beside it",
+            "(the decisions as cards, the marks, the errors); writes nothing (bin/vh review -h: the fields)"
+          ]
+        },
+        {
+          "synopsis": "review <project> --stage <film> [--link-base URL] [--json]",
+          "text": [
+            "a film of the project in the gate view's player, with the ruler of the project's outline and shots; writes nothing"
+          ]
+        },
+        {
+          "synopsis": "review --words [--json]",
+          "text": [
+            "no project: the words around a page, zh and en, and each stop's name"
           ]
         }
       ]

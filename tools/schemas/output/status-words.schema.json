@@ -1,0 +1,13 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/status-words.schema.json",
+ "title": "bin/vh status --words --json",
+ "description": "The words bin/vh status's now line and Studio's are made of (tools/standing.py's WORDS): a key and its [zh, en] (a command's cmd.* key: [zh, en, en as a thing]); {x} are filled in.",
+ "type": "object",
+ "required": ["version", "tool", "words"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"type": "string"},
+  "words": {"type": "object"}
+ }
+}

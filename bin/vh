@@ -1614,6 +1614,7 @@ case "${1:-}" in   # the activity log: every command that works on a project (ac
   concept) [ "${2:-}" != board ] || act_start "$@" || true ;;   # roulette only reads
   edit) case "${2:-}" in init|build) act_start "$@" || true ;; esac ;;   # check and list only read
   timeline) case " $* " in *" --resolved "*) ;; *) act_start "$@" || true ;; esac ;;   # --resolved only reads
+  review) case " $* " in *" --body "*|*" --stage "*|*" --stage="*|*" --words "*) ;; *) act_start "$@" || true ;; esac ;;   # --body, --stage and --words only read
   history) case "${2:-}" in save|restore) act_start "$@" || true ;; esac ;;   # list and diff only read
   assets) case "${2:-}" in add|remove|credits) act_start "$@" || true ;; esac ;;   # list and check only read
   cast) case "${2:-}" in add|frames) act_start "$@" || true ;; esac ;;   # list and check only read

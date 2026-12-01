@@ -49,5 +49,10 @@ projects_checks() {   # bin/vh projects and a project's identity: what bin/vh ne
   if [ $rc = 0 ] && python3 "$ROOT/tools/ci/py/projects_checks/projects_speed.py" "$a" </dev/null
   then ok "projects: 30 projects with logs of 400 lines stay quick (a bound for a slow runner, 15 s)"
   else bad "bin/vh projects on 30 projects (exit $rc): $(printf '%s' "$a" | tail -c 300)"; fi
+  # one film, or a few, named: a row each, the one projects.row makes
+  mkdir "$t/named"
+  if a=$(python3 "$ROOT/tools/ci/py/projects_checks/projects_named.py" "$VH_BASH" "$ROOT" "$t/named" </dev/null 2>&1)
+  then ok "projects <project>… --json: a row each, row()'s, in the listing's record with no roots ($a: the showcase films and the review fixtures); the order given, a folder once, --assign; no project or with --root: exit 2"
+  else bad "projects with films named: $(printf '%s' "$a" | tail -c 900)"; fi
   rm -rf "$t"
 }

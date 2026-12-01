@@ -22,7 +22,7 @@ import schemalite   # noqa: E402
 SCHEMAS = HERE / "schemas" / "output"
 ALL = ("status", "activity", "versions", "check", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
        "history-save", "history-diff", "history-restore", "gate", "new", "proxy", "thumbs", "words", "settings", "version", "studio",
-       "readcheck", "textcheck", "determinism")
+       "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage")
 PAGE_TOOLS = ("textcheck", "determinism")   # these draw in a headless Chrome: run when the page tools find one (on CI, always)
 
 
@@ -124,7 +124,12 @@ def outputs(vh, p, z, e, has_film, t, browser):
             ("artifacts-list", ["artifacts", "list", z]), ("projects", ["projects"]), ("cancel", ["cancel", p]), ("timeline", ["timeline", p, "--resolved"]), ("timeline", ["timeline", z, "--resolved"]), ("timeline", ["timeline", e, "--resolved"]), ("history", ["history", "list", p]),
             ("history-save", ["history", "save", p]), ("history-diff", ["history", "diff", p]), ("history-restore", ["history", "restore", p, "NOTES.md", "--at", "s1"]), ("gate", ["gate", z, "1", "--page"]), ("new", ["new", "math", "ci-contract-too"]),
             ("words", ["words", z]), ("words", ["words", f"{z}/SCRIPT.md", "--all"]), ("settings", ["settings"]),
-            ("version", ["version"]), ("studio", ["studio", "--where"]), ("readcheck", ["readcheck", f"{t}/texts.json"])]
+            ("version", ["version"]), ("studio", ["studio", "--where"]), ("readcheck", ["readcheck", f"{t}/texts.json"]),
+            # what a client reads of one film: its documents, the quick status, one row, a page and a film for its own window, the words
+            ("artifacts-read", ["artifacts", "read", p]), ("artifacts-read", ["artifacts", "read", z]), ("status", ["status", p, "--light"]),
+            ("status-words", ["status", "--words"]), ("projects", ["projects", p, z]), ("review-words", ["review", "--words"]),
+            ("review-body", ["review", z, "1", "--body"]), ("review-body", ["review", z, "--body", "--live", "--lang", "en", "--link-base", "/f/zh/"]),
+            ("review-stage", ["review", z, "--stage", "out/draft.mp4", "--link-base", "/f/zh/"])]
     if browser:
         runs.append(("textcheck", ["textcheck", str(ROOT / "tools" / "textcheck" / "fixture"), "--out", f"{t}/textcheck"]))
         runs.append(("determinism", ["determinism", str(ROOT / "tools" / "film" / "fixture" / "index.html"), "--samples", "1", "--out", f"{t}/determinism"]))
@@ -138,6 +143,8 @@ def outputs(vh, p, z, e, has_film, t, browser):
         if name in ("history-save", "history-diff"):   # (something for each to find)
             with open(f"{p}/NOTES.md", "a", encoding="utf-8") as f:
                 f.write(f"a line for {name}\n")
+        if name == "review-stage":   # (a film for the player: its markup takes the path, not the frames)
+            write(f"{z}/out/draft.mp4", "")
         r = vh(*args, "--json")
         said = " ".join(args).replace(str(Path(p).parent), "…")
         if r.returncode not in ((0, 1) if name in ("check", "readcheck", "textcheck", "determinism") else (0,)):
@@ -180,6 +187,10 @@ def failures(t, p, browser):
         ("history", 2, "usage", False), ("history save", 2, "usage", True), ("history save nope", 2, "no_project", True), (f"history restore {p}", 2, "usage", True), (f"history restore {p} BRIEF.md --at s99", 1, "not_found", True),
         ("peaks", 2, "usage", False), ("peaks nope", 2, "no_project", True), (f"peaks {t}/projects/e", 2, "not_found", True), (f"peaks {p} --bins 0", 2, "usage", True),
         ("words", 2, "usage", False), (f"words {plain}", 1, "not_found", True), (f"words {t}/nofile.md", 1, "not_found", True), (f"words {p}/BRIEF.md --col 旁白", 1, "invalid", True),
+        ("artifacts read", 2, "usage", True), ("artifacts read nope", 2, "no_project", True), (f"artifacts read {plain}", 2, "no_project", True),
+        (f"status --words {p}", 2, "usage", True), ("projects nope", 2, "no_project", True), (f"projects {p} --root {t}", 2, "usage", True),
+        (f"review {t}/projects/zh 9 --body", 2, "not_found", True), (f"review {broken} 1 --body", 2, "invalid", True), (f"review {t}/projects/zh 1 --live", 2, "usage", True),
+        (f"review {t}/projects/zh --stage out/nofile.mp4", 2, "not_found", True), ("review nope --body", 2, "no_project", True), (f"review --words {p}", 2, "usage", True),
     ]
 
 

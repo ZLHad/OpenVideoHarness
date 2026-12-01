@@ -2,11 +2,15 @@
 no browser, no ffprobe. Nothing is written, unless --assign asks.
 
 usage: bin/vh projects [--root DIR …] [--assign] [--json]
+       bin/vh projects <project>… [--assign] [--json]
 
 Where it looks: $OVH_PROJECTS, <repo>/projects and each --root (the first two only when they are there; a --root that is
 not a folder is a usage error, code usage, an empty one too: it would scan the current folder). A project is a folder holding BRIEF.md, at most 4 folders
 below its root; out/, node_modules, hidden folders, a project's assets/, audio/ and the like are not gone into. The same folder found twice (a link, two roots)
 is one row, under its own name when the walk finds the folder itself. A name that is not UTF-8 has its bytes as the text \\xNN (tools/activity.py).
+With projects named (a folder or a file inside it, or a name under $OVH_PROJECTS / projects/, the date prefix optional), only
+those: a row each, in the order given, named by its folder's own name; no folder is looked in ("roots" is []), and one that
+is no project is a failure (code no_project, exit 2). Not with --root.
   --assign  give each project without an id one: .ovh/project.json (tools/identity.py). bin/vh new writes it for a new
             project; an older one has none (id null) until this. Moving a folder keeps its id.
   --json    {"version": 1, "tool", "roots": [{"path", "from", "exists"}], "count", "truncated" (more than MAX_DIRS folders
@@ -233,8 +237,31 @@ def listing(given=(), assign=False):
             "assigned": [r["path"] for r in rows if r.get("assigned")], "projects": rows}
 
 
+def only(projects, assign=False):
+    """The record --json prints for the projects named (folders, each with its BRIEF.md), in that order: a row each, under its
+    folder's own name, the same folder once; no roots looked in."""
+    t0 = time.time()
+    import status as S
+    rows, seen = [], set()
+    for p in projects:
+        real = os.path.realpath(p)
+        if real not in seen:
+            seen.add(real)
+            rows.append(row(Path(real), Path(real).name, S, assign))
+    by_id = {}
+    for r in rows:
+        if r["id"]:
+            by_id.setdefault(r["id"], []).append(r)
+    for same in by_id.values():
+        for r in same:
+            r["same_id_as"] = [x["path"] for x in same if x is not r]
+    return {"version": 1, "tool": "bin/vh projects", "roots": [], "count": len(rows), "truncated": False, "seconds": round(time.time() - t0, 3),
+            "assigned": [r["path"] for r in rows if r.get("assigned")], "projects": rows}
+
+
 def show(rec):
-    print(f"{rec['count']} project{'s' * (rec['count'] != 1)} · " + " · ".join(r["path"] + ("" if r["exists"] else " (not there)") for r in rec["roots"]) + f" · {rec['seconds']:.2f} s")
+    where = " · ".join(r["path"] + ("" if r["exists"] else " (not there)") for r in rec["roots"]) or "named"
+    print(f"{rec['count']} project{'s' * (rec['count'] != 1)} · {where} · {rec['seconds']:.2f} s")
     if rec["truncated"]:
         print(f"! stopped after {MAX_DIRS} folders: a --root that wide takes a narrower one")
     w = max((len(r["name"]) for r in rec["projects"]), default=0)
@@ -256,12 +283,21 @@ def show(rec):
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="bin/vh projects", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
+    ap.add_argument("project", nargs="*", help="only these projects, a row each (a folder, or a name under the projects folder); not with --root")
     ap.add_argument("--root", action="append", default=[], metavar="DIR", help="another folder to look in (repeat it for more)")
     ap.add_argument("--assign", action="store_true", help="give each project without an id one (.ovh/project.json)")
     ap.add_argument("--json", action="store_true", help="the record, as JSON (version 1)")
     a = ap.parse_args(argv)
+    if a.project and a.root:
+        return jsonerr.fail("usage", "projects: name projects, or folders to look in with --root, not both")
+    named = []
+    for word in a.project:
+        p = jsonerr.project_arg(word, "projects")   # (no such project: said, code no_project)
+        if p is None:
+            return 2
+        named.append(p)
     try:
-        rec = activity._text(listing(a.root, a.assign))   # a raw byte in a folder's name: \\xNN, so it prints anywhere
+        rec = activity._text(only(named, a.assign) if named else listing(a.root, a.assign))   # a raw byte in a folder's name: \\xNN, so it prints anywhere
     except ValueError as e:
         return jsonerr.fail("usage", f"projects: {e}")
     if a.json:
