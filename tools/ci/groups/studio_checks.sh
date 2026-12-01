@@ -58,10 +58,5 @@ studio_checks() {   # bin/vh studio, now that Studio is installed apart from thi
   a=$(vh version --json); rc=$?; b=$(vh version)
   if [ $rc = 0 ] && python3 "$ROOT/tools/ci/py/studio_checks/version_json.py" "$a" "$ROOT" "$b" </dev/null
   then ok "version --json: the release from CITATION.cff, the project format and the command table's versions, and the table's interface (the line too)"; else bad "version --json: $a | $b"; fi
-  # the names Studio still imports from here (docs/project-format.md, 过渡期): every module on the list imports, every name is there
-  (cd "$ROOT" && python3 "$ROOT/tools/ci/py/studio_checks/listed_imports.py" > "$t/imports" 2>&1) </dev/null
-  rc=$?; a=$(cat "$t/imports")
-  grep -q '^export async function launchTab' "$ROOT/tools/textcheck/browser.mjs" || { rc=1; a="$a; tools/textcheck/browser.mjs exports no launchTab"; }
-  if [ $rc = 0 ]; then ok "the names Studio imports from here (docs/project-format.md, 过渡期): $a, each there, and browser.mjs's launchTab"; else bad "Studio's import list (docs/project-format.md, 过渡期): $a"; fi
   rm -rf "$t"
 }

@@ -22,6 +22,7 @@ OpenVideoHarness 做出来的每支片子是一个文件夹，这个文件夹就
 - **每份记录的版本**：版本字段有两种拼法，已有的不改名，新文件一律用 `version`；每种文件用哪个，`bin/vh artifacts spec --json` 的 `version_key` 写着。
 - **只加字段**：写的一方加字段不升版本；改了已有字段的意思，这类文件的版本加一。
 - **读的一方**：不认识的字段一律放过；见到比自己新的版本，只读不写，并说清是哪个文件。
+- **v0.10.0 体验版**：它 import 自己那份 `tools/`，这里改 Python 模块碰不到它；两边共享的是片子的文件夹，体验版的 Studio 用它自己的 v0.10.0 `bin/vh` 读写片子，agent 用这里的 `bin/vh` 读写同一支片子。所以改一类文件的写法之前，先想 v0.10.0 读到它会怎样（读的一方放过不认识的字段，这一条两边都守）。
 - **命令的输出**也照这个规矩：`--json` 输出各有一份 schema（`tools/schemas/output/`），只钉必需的字段和类型。`tools/ci.sh` 每次真跑这些命令对着 schema 查，少了字段、改了类型都会红。
 - **客户端握手**：客户端启动时跑一次 `bin/vh version --json`（`{"core", "commit", "format", "commands", "interface"}`），Core 比它要的旧，就照实说要更新什么，不要猜。`interface` 是 `tools/commands.json` 的一个整数：每加一条客户端可能用到的命令、子命令、开关或 `--json` 字段，它加一，只加不减（删掉什么、改了意思，是 `format` 或 `commands` 的版本的事）。客户端要几，就要求至少是几；没有这个字段的 Core 比 1 旧。1 是：读一支片子的数据的那几条（`artifacts read`、`status --light`、`--words`、`projects <项目>`、`review --body`、`--stage`、`--words`），加上写这台机器的设置、存删 API Key 的那几条（`settings set`、`settings mirror --no-chrome --json`、`settings keys`、`keys save`、`keys clear`，`settings --json` 的 `exports`）。
 - **样例**：`tools/fixtures/review/` 是几支编出来的片子，覆盖下面每一种读法和客户端写回的反馈；Core 改读法时，旧客户端写下的东西也要照样读得懂。
@@ -371,30 +372,13 @@ JSON 的格式：
 
 体验版的 `projects/` 文件夹会变成一个指向这里片子目录的链接（`--install` 时，和每次从这里打开体验版时），所以体验版的 Studio 列出的就是这里的片子，以后新做的片子不用再做什么就出现在那边。体验版里已经有自己的片子时，`projects/` 不动，`--where` 和 `bin/vh doctor` 说是哪几支、该挪到哪。`bin/vh studio --where --json` 说找到的是哪一个、图标指向哪里；`bin/vh studio --install` 装 v0.10.0 体验版，图标原来开着另一个带 Studio 的目录时不去动它。v0.10.0 的小启动器图标在这个仓库里跑 `bin/vh studio --icon open|alive|quit`，也照样交给找到的 Studio。
 
+不带 Core 拷贝的 Studio：它的 `bin/vh` 只管 `studio` 和 `desk`，别的命令交给它找到的 Core（`$OVH_CORE`，否则它记下的上一个，否则旁边的 `../OpenVideoHarness`，否则 `~/OpenVideoHarness`）；它本身在 `tools/desk/`，所以上面的找法和 v0.10.0 的图标都照样认它。它和别的客户端一样，不 import 这里的模块：读写都经片子的文件夹、`bin/vh … --json` 和 `bin/vh version`（上面的"客户端握手"）。
+
+反过来也有一处：`tools/standing.py` 的 `in_studio` 判断一个 agent 是不是 Studio 自己那一列起的。Studio 给它起的 agent 设环境变量 `OVH_STUDIO_AGENT=1`，`bin/vh` 记一次运行时把它记进那次运行的 `agent`（`"studio": true`），这里先认它。还没设这个变量的 Studio，照旧靠 agent 的父进程里有没有 `tools/desk/desk.py` 来认（这样的 Studio 要在 `tools/desk/` 下运行），这条老认法再留一个版本。
+
 ## 现在还没有的
 
 这些是故意没做的，不要指望它们：
 
 - **写入的命令**：改一句旁白、改 BRIEF 的一行，都还是直接改文件；改之前 `bin/vh history save`，出了错能退。
 - **项目锁**：两个进程同时写同一个项目没有东西拦着。各命令自己的写是原子的、记录有各自的锁，但没有项目一级的。
-
-## 过渡期
-
-v0.10.0 体验版 import 它自己那份 `tools/`，这里改 Python 模块碰不到它。两边真正共享的是**片子的文件夹**：体验版的 Studio 用它自己的 v0.10.0 `bin/vh` 读写片子，agent 用这里的 `bin/vh` 读写同一支片子。所以这一篇写下的文件格式，就是两边的接口；改一类文件的写法之前，先想 v0.10.0 读到它会怎样（读的一方放过不认识的字段，这一条两边都守）。
-
-不带 Core 拷贝的 Studio：它的 `bin/vh` 只管 `studio` 和 `desk`，别的命令交给它找到的 Core（`$OVH_CORE`，否则它记下的上一个，否则旁边的 `../OpenVideoHarness`，否则 `~/OpenVideoHarness`）；它本身在 `tools/desk/`，所以上面"把片子交给客户端"的找法和 v0.10.0 的图标都照样认它。这样的客户端还直接 import 这里的一些 Python 模块，**只限下面这张白名单**。白名单上的名字改名、改参数、改返回的形状，当成接口变更，在 `changes/` 里写一条。白名单只减不加：要新的数据，先加一条命令或一个 `--json` 字段，客户端改用它，再从表里删掉对应的名字。
-
-| 模块 | 客户端用到的名字 | 谁在用 |
-|---|---|---|
-| `activity` | `note` `event` `exiting` `agent_of` `agent_alive` `AGENT_PROGRAMS` `RUNTIMES`；私有的 `_alive` `_ps` | 反馈、agent 锁、命令行入口 |
-| `jsonerr` | `fail` `force` `guard` `mark` | 命令行入口 |
-| `keys` | `KEY_NAMES` `NotAKey` `NotKept` `clear` `save` `source` `store_kind` `stored`；测试另用 `local_way` `machine` | 设置页 |
-| `settings` | `MODES` `Newer` `STUDIO` `set_studio` `set_mirror` `env_changes`；测试另用 `save` | 设置页 |
-
-读数据的名字都已经从表上删掉，客户端改用命令：`bin/vh status <项目> --json`（`--light`）、`bin/vh projects --json`、`bin/vh projects <项目> --json`、`bin/vh timeline <项目> --resolved --json`、`bin/vh activity <项目> --json`、`bin/vh settings --json`、`bin/vh artifacts read <项目> --json`、`bin/vh review --body`、`--stage`、`--words`，以及 `bin/vh status --words --json`。表上剩下的是写入、密钥和 agent 还在不在，这几样现在还没有命令（上面"现在还没有的"）；有了命令、客户端换过去以后，这一节就没了。
-
-客户端的页面测试另外 import 这里的 `tools/textcheck/browser.mjs`（Node，`launchTab`：无头 Chrome 开一页），同样当成名单上的一项。
-
-`settings.set_studio` 这里自己不用，留着就是给客户端的。私有名字（下划线开头）是客户端先借用的，改掉之前这里不改它们的名字和意思。
-
-反过来也有一处：`tools/standing.py` 的 `in_studio` 判断一个 agent 是不是 Studio 自己那一列起的。Studio 给它起的 agent 设环境变量 `OVH_STUDIO_AGENT=1`，`bin/vh` 记一次运行时把它记进那次运行的 `agent`（`"studio": true`），这里先认它。还没设这个变量的 Studio，照旧靠 agent 的父进程里有没有 `tools/desk/desk.py` 来认（这样的 Studio 要在 `tools/desk/` 下运行），这条老认法再留一个版本。

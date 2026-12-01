@@ -1255,7 +1255,7 @@ def page_for(project, gate, link=None, live=False, lang=None):
 
 
 def stage_for(project, film, link):
-    """The project page's picture when no stop waits, for Studio (docs/project-format.md, 过渡期): the film with the ruler
+    """The project page's picture when no stop waits, for a client's own window (bin/vh review --stage): the film with the ruler
     of the project's outline and shots, in the gate view's player markup."""
     page = Page(Path(project), Path(project) / "BRIEF.md", {"summary": "·", "decisions": []}, "stage", link=link, live=True)
     page.normalize()
