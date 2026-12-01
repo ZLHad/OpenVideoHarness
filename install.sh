@@ -3,7 +3,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install.sh | bash
 #   bash install.sh [--dir ~/OpenVideoHarness] [--refs] [--no-skill] [--skill claude|codex|all] [--mirror cn|off] [--obscura] [--studio]
 # What it does, and where it puts things:
-#   1. clone the repo into --dir, newest commit only (about 200 MB on disk; a re-run moves it to the newest commit, keeping LOCAL.md and projects/)
+#   1. clone the repo into --dir, newest commit only (about 230 MB on disk; a re-run moves it to the newest commit, keeping LOCAL.md and projects/)
 #   1b. the download mirrors (tools/mirrors.txt): with neither --mirror nor a choice made before (bin/vh settings), try the official
 #      npm registry (through npm, so its own proxy setting counts), Hugging Face and Google's storage (Chrome), twice each, 5 s a try;
 #      when one does not answer and its mainland-China mirror does, use the mirrors from here on, say which and why in one line,
