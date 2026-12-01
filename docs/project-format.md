@@ -270,18 +270,18 @@ JSON 的格式：
 
 ### 一支片子的文档写了什么：`bin/vh artifacts read <项目> [--json]`
 
-上面"人写的文档怎么读"那些读法读出来的东西，客户端照它显示（`tools/project_reader.py`；`bin/vh status`、`bin/vh review` 读的也是它）。只读，不开浏览器、不跑 ffprobe，不记日志。`--json`（`version` 是 1）：`lang`（这一轮页面的语言，否则 BRIEF 的 Review language，否则 zh）、`project`（`slug`、`title`、`effort`、`paused`）、`stage`（这一轮的页面在 playbook/01 总表里是第几步，没有页面是 0）、`spec`、`concept`（BRIEF 的 Content）、`outline`（大纲表一行一段，时间是秒，写小节的按配乐的节拍换成秒）和 `outline_blank`（还是模板的行有几行）、`captions`（SCRIPT.md 的表）、`facts` 和 `fact_todo`（NOTES.md 的素材清单和待核实）、`ideas`、`packaging`（没有 PACKAGING.md 是 `null`）、`ledger` 和 `agent_decided`（DECISIONS.md）、`history`（REVIEW.md 里有原话或定了的节）、`rounds`（每一页审阅 `gate-<n>.json`：合并了 include、形状整理成一样的，按审阅的顺序，最后一页是这一轮）、`feedback`（最新的 200 份提交）、`shots`（镜头表：`shots.json`，或剪辑表解出来的段，没有是 `{}`）、`music`（节拍文件，没有是 `{}`）、`docs`（每份文档转成的 HTML）、`warnings`（读不了的地方，一句一条：一张表读不出来就当原文显示，在这里说）。每一项的形状见 `bin/vh artifacts -h` 和 `tools/schemas/output/artifacts-read.schema.json`。
+上面"人写的文档怎么读"那些读法读出来的东西，客户端照它显示（`tools/project_reader.py`；`bin/vh status`、`bin/vh review` 读的也是它）。只读，不开浏览器、不跑 ffprobe，不记日志。`--json`（`version` 是 1）：`lang`（这一轮页面的语言，否则 BRIEF 的 Review language，否则 zh）、`project`（`slug`、`title`、`effort`、`paused`）、`stage`（这一轮的页面在 playbook/01 总表里是第几步，没有页面是 0）、`spec`、`concept`（BRIEF 的 Content）、`outline`（大纲表一行一段，时间是秒，写小节的按配乐的节拍换成秒）和 `outline_blank`（还是模板的行有几行）、`captions`（SCRIPT.md 的表）、`facts` 和 `fact_todo`（NOTES.md 的素材清单和待核实）、`ideas`、`packaging`（没有 PACKAGING.md 是 `null`）、`ledger` 和 `agent_decided`（DECISIONS.md）、`history`（REVIEW.md 里有原话或定了的节）、`rounds`（每一页审阅 `gate-<n>.json`：合并了 include、形状整理成一样的，按审阅的顺序，最后一页是这一轮）、`feedback`（最新的 200 份提交）、`shots`（镜头表：`shots.json`，或剪辑表解出来的段，没有是 `{}`）、`music`（节拍文件，没有是 `{}`）、`docs`（每份文档转成的 HTML）、`warnings`（读不了的地方，一句一条：一张表读不出来就当原文显示，在这里说）。每一项的形状见 `bin/vh artifacts -h` 和 `tools/schemas/output/artifacts-read.schema.json`。一份记录的形状不对，读不下去（比如一页审阅的 `decisions` 写成了数字）：退出码 2，`code` 是 `invalid`，`bin/vh artifacts list` 说是哪个文件。
 
 ### 在自己的窗口里显示审阅页：`bin/vh review <项目> [页] --body`、`--stage <片子>`、`--words`
 
 `bin/vh review` 平常是出一页静态的审阅页。客户端要在自己的窗口里显示时用下面几个开关，它们只打印，不写文件，也不记日志：
 
 - `--body`：这一页的正文，和静态页、审阅视图同一份标记（`tools/review.py` 的 `page_for(…).body()`）。不给页名就是这一轮那一页。不是这一轮的页，找不到的文件收在一处折起来轻声说，不当成要修的错摆在最上面。`--live`：一个发出去的按钮，不是一句要复制的回复；`--lang zh|en`：页面自己的字以外，四周的字用哪种语言。加 `--json` 是一份记录：`html` 就是正文，另有 `gate`、`current`（是不是这一轮）、`this_round`、`title`、`lang`、`take_all`（照推荐回复的那一句）、`errors`、`warnings`、`summary`、`cards`（要定的事做成的小卡片，HTML）、`marks`（时间尺上的标记：`kind`、`t`、`t1`、`id`、`note`、`target`）、`not_reviewed`、`decisions`（`id`、`question`、`recommend`、`options`）。
-- `--stage <片子>`：这支片子放进审阅视图的播放器，带着项目大纲和镜头表的时间尺（`stage_for`）。`<片子>` 是项目里的一个文件，写从项目开始的路径（`out/draft.mp4`），不能带 `..`。`--json`：`{"version": 1, "tool", "film", "html"}`。
+- `--stage <片子>`：这支片子放进审阅视图的播放器，带着项目大纲和镜头表的时间尺（`stage_for`）。`<片子>` 是项目里的一个视频文件（`.mp4`、`.webm`、`.mov`、`.m4v`），写从项目开始的路径（`out/draft.mp4`），不能带 `..`。`--json`：`{"version": 1, "tool", "film", "html"}`。
 - `--link-base URL`：配 `--body` 或 `--stage`，项目里的文件链接成 URL 接上它从项目开始的路径（按 URL 的规矩转义，`/` 不转）；不给就和静态页一样，是从 `out/review/` 出发的相对路径。
 - `--words`：不带项目，打出审阅页四周的字（中英各一份）和各站的名字；`--json` 另有 `page_n`、`other_page`：页名是某一站的 id 加一个字母（`2b`），就是那一站的名字接上 `page_n`，`n` 是字母的序号（b 是 2）；别的名字（`final`）是 `other_page`，`g` 换成页名。客户端照这个拼页名，不用自己写这几句字。
 
-没有这一页、不是 JSON、还有占位没填、字段形状不对：退出码 2，stderr 说为什么（`--json` 时 `code` 是 `not_found` 或 `invalid`）；片子不在项目里：退出码 2，`not_found`。字段见 `bin/vh review -h` 和 `tools/schemas/output/review-body.schema.json`、`review-stage.schema.json`、`review-words.schema.json`（`status --words` 的是 `status-words.schema.json`）。
+没有这一页、不是 JSON、还有占位没填、字段形状不对：退出码 2，stderr 说为什么（`--json` 时 `code` 是 `not_found` 或 `invalid`）；片子不在项目里：退出码 2，`not_found`；不是视频文件：退出码 2，`usage`。这几个开关要写全，不认缩写（`bin/vh` 按写全的词决定不记日志）。字段见 `bin/vh review -h` 和 `tools/schemas/output/review-body.schema.json`、`review-stage.schema.json`、`review-words.schema.json`（`status --words` 的是 `status-words.schema.json`）。
 
 ### 活动记录：`bin/vh activity <项目> [--json] [--follow] [--limit N]`
 

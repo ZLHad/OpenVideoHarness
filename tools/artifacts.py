@@ -883,7 +883,11 @@ def cmd_read(a):
     if project is None:
         return 2
     import project_reader
-    rec = project_reader.read_project(project)
+    try:
+        rec = project_reader.read_project(project)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as e:   # a record of the wrong shape: a gate JSON's decisions as a number
+        return jsonerr.fail("invalid", f"artifacts read: a record in {project} is not of the shape it should be ({type(e).__name__}: {e}); "
+                                       "bin/vh artifacts list says which file breaks its schema")
     lines = read_lines(rec)
     if a.json:
         print(json.dumps(rec, ensure_ascii=False, indent=1, default=str))

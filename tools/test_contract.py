@@ -191,6 +191,7 @@ def failures(t, p, browser):
         (f"status --words {p}", 2, "usage", True), ("projects nope", 2, "no_project", True), (f"projects {p} --root {t}", 2, "usage", True),
         (f"review {t}/projects/zh 9 --body", 2, "not_found", True), (f"review {broken} 1 --body", 2, "invalid", True), (f"review {t}/projects/zh 1 --live", 2, "usage", True),
         (f"review {t}/projects/zh --stage out/nofile.mp4", 2, "not_found", True), ("review nope --body", 2, "no_project", True), (f"review --words {p}", 2, "usage", True),
+        (f"review {t}/projects/zh 1 --bod", 2, "usage", True),
     ]
 
 

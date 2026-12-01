@@ -81,7 +81,7 @@ for name in ("demo", "zh", "en"):
     project = Path(t, name).resolve()
     for base in (None, "/f/k%20y/"):
         html = review.stage_for(project, "out/draft.mp4", linker(base))
-        args = ["review", str(project), "--stage", "out/draft.mp4"] + (["--link-base", base] if base is not None else [])
+        args = ["review", str(project)] + (["--stage", "out/draft.mp4"] if base is None else ["--stage=out/draft.mp4", "--link-base", base])
         r, rj = vh(*args), vh(*args, "--json")
         n += 2
         if r.returncode or r.stdout != html or rj.returncode or json.loads(rj.stdout or "{}") != {"version": 1, "tool": "bin/vh review", "film": "out/draft.mp4", "html": html}:
@@ -113,7 +113,7 @@ if len(h) != len(gates) + len(review.T["zh"]) or not h[0].startswith("gate 1\t")
 with open(f"{t}/zh/out/review/gate-E1.json", "w", encoding="utf-8") as f:
     json.dump({"summary": "{填：一句话}", "decisions": []}, f, ensure_ascii=False)
 for args, code in ((["zh", "9", "--body"], "not_found"), (["zh", "E1", "--body"], "invalid"), (["zh", "--stage", "out/none.mp4"], "not_found"),
-                   (["zh", "--stage", "../zh/out/draft.mp4"], "not_found")):
+                   (["zh", "--stage", "../zh/out/draft.mp4"], "not_found"), (["zh", "--stage", "BRIEF.md"], "usage")):
     r = vh("review", f"{t}/{args[0]}", *args[1:], "--json")
     if r.returncode != 2 or json.loads(r.stdout or "{}").get("error", {}).get("code") != code or not r.stderr.strip():
         bad.append(f"review {' '.join(args)}: exit {r.returncode}, {r.stdout[:160]!r} (want 2, {code})")

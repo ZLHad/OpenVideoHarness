@@ -1,8 +1,9 @@
 """bin/vh artifacts read <project> --json is tools/project_reader.py's read_project, on the showcase films and the review fixtures;
-the view without --json names the film; a folder with no BRIEF.md is no project. Prints how many films, or what differs."""
-import json, subprocess, sys
+the view without --json names the film; a folder with no BRIEF.md is no project; a record of the wrong shape (a gate JSON whose
+decisions is a number, in a copy of a fixture under <tmp>) is invalid, exit 2, no traceback. Prints how many films, or what differs."""
+import json, shutil, subprocess, sys
 from pathlib import Path
-sh, root = sys.argv[1:3]
+sh, root, t = sys.argv[1:4]
 sys.path.insert(0, f"{root}/tools")
 import project_reader   # noqa: E402
 
@@ -30,5 +31,11 @@ for p in films:
 r = vh("artifacts", "read", f"{root}/tools", "--json")
 if r.returncode != 2 or json.loads(r.stdout or "{}").get("error", {}).get("code") != "no_project":
     bad.append(f"a folder with no BRIEF.md: exit {r.returncode}, {r.stdout[:200]!r}")
+odd = Path(t) / "odd"
+shutil.copytree(Path(root, "tools/fixtures/review/demo"), odd)
+(odd / "out/review/gate-7.json").write_text('{"summary": "x", "decisions": 5}', encoding="utf-8")
+r = vh("artifacts", "read", str(odd), "--json")
+if r.returncode != 2 or json.loads(r.stdout or "{}").get("error", {}).get("code") != "invalid" or "Traceback" in r.stderr:
+    bad.append(f"a gate JSON whose decisions is a number: exit {r.returncode}, {r.stdout[:200]!r}, {r.stderr[-200:]!r}")
 print("\n".join(bad) if bad else f"{len(films)} films")
 sys.exit(1 if bad else 0)

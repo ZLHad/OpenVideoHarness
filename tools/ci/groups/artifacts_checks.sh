@@ -83,8 +83,8 @@ artifacts_checks() {   # bin/vh artifacts (tools/artifacts.py, tools/artifacts.j
   if a=$(python3 "$ROOT/tools/ci/py/artifacts_checks/artifacts_list_states.py" "$p" </dev/null); then ok "bin/vh artifacts list: what each gate and the narration require by now, a gate JSON of the wrong shape, the BRIEF's blank once it is required; each kind of record up to date, out of date with why, and not checked; --stage"
   else bad "bin/vh artifacts list on made-up records: $(printf '%s' "$a" | tail -c 1500)"; fi
   # what the documents say, as data: artifacts read --json is project_reader.read_project
-  if a=$(python3 "$ROOT/tools/ci/py/artifacts_checks/read_same.py" "$VH_BASH" "$ROOT" </dev/null 2>&1)
-  then ok "bin/vh artifacts read --json is project_reader.read_project on $a (the showcase films and the review fixtures); a folder with no BRIEF.md is no project"
+  if a=$(python3 "$ROOT/tools/ci/py/artifacts_checks/read_same.py" "$VH_BASH" "$ROOT" "$t" </dev/null 2>&1)
+  then ok "bin/vh artifacts read --json is project_reader.read_project on $a (the showcase films and the review fixtures); a folder with no BRIEF.md is no project; a record of the wrong shape is invalid (exit 2), no traceback"
   else bad "bin/vh artifacts read: $(printf '%s' "$a" | tail -c 900)"; fi
   rm -rf "$t"
 }

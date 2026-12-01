@@ -1300,6 +1300,8 @@ def print_body(project, gate, link, live, lang, as_json):
 def print_stage(project, film, link, as_json):
     """--stage: stage_for(project, film, link), the film's player, for a film in the project (a path from it, no .. in it)."""
     import jsonerr
+    if Path(film).suffix.lower() not in VID:
+        return jsonerr.fail("usage", f"--stage takes a film ({', '.join(sorted(VID))}), not {film!r}")
     root = os.path.realpath(str(project))
     f = os.path.realpath(os.path.join(root, film)) if film and not os.path.isabs(film) and ".." not in Path(film).parts else None
     if f is None or not os.path.isfile(f) or os.path.commonpath([f, root]) != root:
@@ -1333,8 +1335,9 @@ VIEWS = """for a client that shows a page in a window of its own (these write no
             "title", "lang", "take_all", "html", "errors", "warnings", "summary", "cards" (the decisions as compact
             cards, HTML), "marks" ([{kind, t, t1, id, note, target}]), "not_reviewed", "decisions" ([{id, question,
             recommend, options}])}
-  --stage FILM  the film's player with the ruler of the project's outline and shots (FILM: a file in the
-            project, as a path from it with no .. in it); --json: {"version": 1, "tool", "film", "html"}
+  --stage FILM  the film's player with the ruler of the project's outline and shots (FILM: a video file in
+            the project, .mp4, .webm, .mov or .m4v, as a path from it with no .. in it); --json: {"version": 1,
+            "tool", "film", "html"}
   --link-base URL   with --body or --stage: a project file links as URL + its path from the project, quoted
             (urllib's quote, / kept); without it, as the static page does (relative, from out/review/)
   --words   no project: the words around a page (zh and en) and each stop's name; --json: {"version": 1,
@@ -1342,12 +1345,14 @@ VIEWS = """for a client that shows a page in a window of its own (these write no
             {zh, en}}: a page id that is a stop's id and one letter (2b) is that stop's name and page_n with n
             the letter's place (b: 2), another name (final) is other_page with g the id
 A page that is not there, not JSON, still holds placeholders or has a field of the wrong shape: exit 2 and why
-on stderr (--json: code not_found or invalid); a film not in the project: exit 2, not_found."""
+on stderr (--json: code not_found or invalid); a film not in the project: exit 2, not_found; a file that is no
+video: exit 2, usage. The options are spelled out in full (bin/vh keeps these views out of the log by them)."""
 
 
 def main():
     ap = argparse.ArgumentParser(description="Build the decision-first review page from out/review/gate-<n>.json",
-                                 epilog=VIEWS, formatter_class=argparse.RawDescriptionHelpFormatter)
+                                 epilog=VIEWS, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 allow_abbrev=False)   # bin/vh leaves --body, --stage and --words out of the log by these words, so they are spelled out
     ap.add_argument("project", nargs="?", help="project directory, or its folder name under projects/")
     ap.add_argument("gate", nargs="?", help="1 | 2 | 3 | E0–E5 | 2b … (gate-2, gate-2.json too); default: this round "
                                             "(out/review/.current, else the last page in review order)")
