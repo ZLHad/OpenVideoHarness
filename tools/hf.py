@@ -43,7 +43,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 from assets import fetch, ledger   # noqa: E402,E401
-import purity
+import platform_env, purity
 
 PROG = "bin/vh hf"
 REPO = "https://raw.githubusercontent.com/heygen-com/hyperframes"
@@ -84,7 +84,7 @@ def item_url(base, typ, name, path="registry-item.json"):
 
 
 def cache_file(version):
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ovh" / "hyperframes-registry" / f"v{version}.json"
+    return platform_env.cache_dir("ovh") / "hyperframes-registry" / f"v{version}.json"
 
 
 def partial_file(version):

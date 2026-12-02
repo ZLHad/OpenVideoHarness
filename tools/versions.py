@@ -34,8 +34,9 @@ rules (a list first; --yes to the Trash; --keep-versions N keeps the newest N of
 nothing (a render then replaces the film as it did before versions). A video outside a project gets no record.
 Exit: 0 · 1 a version that is not there or not kept, ffmpeg failed · 2 usage, no project, an unreadable record.
 """
-import fcntl, json, os, re, shutil, subprocess, sys, tempfile, time
+import json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
+import ovh_filelock, procutil
 
 import jsonerr   # noqa: E402
 
@@ -164,13 +165,19 @@ class Locked:
     def __enter__(self):
         d = store(self.project)
         d.mkdir(parents=True, exist_ok=True)
-        self.f = open(d / ".lock", "a")
-        fcntl.flock(self.f.fileno(), fcntl.LOCK_EX)
+        self.f = open(d / ".lock", "ab")
+        try:
+            ovh_filelock.acquire(self.f)
+        except BaseException:
+            self.f.close()
+            raise
         return self
 
     def __exit__(self, *exc):
-        fcntl.flock(self.f.fileno(), fcntl.LOCK_UN)
-        self.f.close()
+        try:
+            ovh_filelock.release(self.f)
+        finally:
+            self.f.close()
 
 
 def load_or_reset(project, said):
@@ -742,13 +749,7 @@ def writer_at(film):
             pid = int(Path(str(film) + suffix).read_text().strip() or 0)
         except (OSError, ValueError):
             continue
-        if pid > 0:
-            try:
-                os.kill(pid, 0)
-            except PermissionError:
-                return what, pid
-            except OSError:
-                continue
+        if procutil.alive(pid):
             return what, pid
     return None
 

@@ -1,6 +1,7 @@
 """The API keys of the outside services (tools/modules.json's needs.keys), looked up one way by every command: the
 environment first, as before, then the key the person saved in Studio's settings page, kept in this computer's own
-password store (macOS: the Keychain; Linux: the Secret Service through secret-tool, when there is one). Stdlib only.
+password store (macOS: the Keychain; Linux: the Secret Service through secret-tool, when there is one; Windows:
+Windows Credential Manager through advapi32). Stdlib only.
 
 A key never goes into a file, a log, a URL, an event or the page, and never onto a command line (where the process list
 shows it): it is written to the store through standard input. Only names in KEY_NAMES are read or written here.
@@ -40,6 +41,126 @@ ROOT = Path(__file__).resolve().parent.parent
 VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:+/=-]{7,2047}")   # what a provider's API key looks like (JWT-style ones run past 600): no space, quote or newline
 LOOKUP_S, WRITE_S = 3, 10   # seconds a store may take to answer a lookup, and a save or a clear
 _CACHE, _FOUND = {}, {}   # the store's kind; name → the saved key or None, as this process last asked the store
+_WINCRED = None           # lazily built on win32, or replaced by tests with an in-memory stand-in
+
+
+class _WinCred:
+    """Windows Credential Manager (advapi32.dll Generic Credentials, UTF-8 blob) using ctypes only."""
+    CRED_TYPE_GENERIC = 1
+    CRED_PERSIST_LOCAL_MACHINE = 2
+    CRED_MAX_CREDENTIAL_BLOB_SIZE = 2560
+    ERROR_NOT_FOUND = 1168
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+
+        class _FILETIME(ctypes.Structure):
+            _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+        class _CREDENTIALW(ctypes.Structure):
+            _fields_ = [
+                ("Flags", wintypes.DWORD),
+                ("Type", wintypes.DWORD),
+                ("TargetName", wintypes.LPWSTR),
+                ("Comment", wintypes.LPWSTR),
+                ("LastWritten", _FILETIME),
+                ("CredentialBlobSize", wintypes.DWORD),
+                ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+                ("Persist", wintypes.DWORD),
+                ("AttributeCount", wintypes.DWORD),
+                ("Attributes", ctypes.c_void_p),
+                ("TargetAlias", wintypes.LPWSTR),
+                ("UserName", wintypes.LPWSTR),
+            ]
+
+        self._ctypes = ctypes
+        self._CRED = _CREDENTIALW
+        self._PCRED = ctypes.POINTER(_CREDENTIALW)
+        dll = ctypes.WinDLL("advapi32", use_last_error=True)
+        dll.CredReadW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(self._PCRED)]
+        dll.CredReadW.restype = wintypes.BOOL
+        dll.CredWriteW.argtypes = [self._PCRED, wintypes.DWORD]
+        dll.CredWriteW.restype = wintypes.BOOL
+        dll.CredDeleteW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD]
+        dll.CredDeleteW.restype = wintypes.BOOL
+        dll.CredFree.argtypes = [ctypes.c_void_p]
+        dll.CredFree.restype = None
+        self._dll = dll
+
+    @staticmethod
+    def _decode_blob(raw):
+        if b"\x00" not in raw:
+            try:
+                return raw.decode("utf-8").strip() or None
+            except UnicodeDecodeError:
+                pass
+        if len(raw) % 2 == 0:
+            try:
+                return raw.decode("utf-16-le").rstrip("\x00").strip() or None
+            except UnicodeDecodeError:
+                pass
+        return raw.decode("utf-8", "replace").rstrip("\x00").strip() or None
+
+    def read(self, target):
+        pcred = self._PCRED()
+        if not self._dll.CredReadW(target, self.CRED_TYPE_GENERIC, 0, self._ctypes.byref(pcred)):
+            err = self._ctypes.get_last_error()
+            if err == self.ERROR_NOT_FOUND:
+                return None
+            raise NotKept(f"wincred read failed (Win32 error {err})")
+        try:
+            cred = pcred.contents
+            if not cred.CredentialBlob or cred.CredentialBlobSize <= 0:
+                return None
+            raw = self._ctypes.string_at(cred.CredentialBlob, cred.CredentialBlobSize)
+        finally:
+            self._dll.CredFree(pcred)
+        return self._decode_blob(raw)
+
+    def write(self, target, name, comment, value):
+        raw = value.encode("utf-8")
+        if len(raw) > self.CRED_MAX_CREDENTIAL_BLOB_SIZE:
+            raise NotKept(f"wincred write refused (key exceeds {self.CRED_MAX_CREDENTIAL_BLOB_SIZE}-byte limit)")
+        buf = (self._ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+        cred = self._CRED(
+            Type=self.CRED_TYPE_GENERIC,
+            TargetName=target,
+            Comment=comment,
+            CredentialBlobSize=len(raw),
+            CredentialBlob=buf,
+            Persist=self.CRED_PERSIST_LOCAL_MACHINE,
+            UserName=name,
+        )
+        if not self._dll.CredWriteW(self._ctypes.byref(cred), 0):
+            err = self._ctypes.get_last_error()
+            raise NotKept(f"wincred write failed (Win32 error {err})")
+        return True
+
+    def delete(self, target):
+        if self._dll.CredDeleteW(target, self.CRED_TYPE_GENERIC, 0):
+            return True
+        err = self._ctypes.get_last_error()
+        if err == self.ERROR_NOT_FOUND:
+            return True
+        raise NotKept(f"wincred delete failed (Win32 error {err})")
+
+
+def _wincred():
+    global _WINCRED
+    if _WINCRED is not None:
+        return _WINCRED
+    if sys.platform != "win32":
+        return None
+    try:
+        _WINCRED = _WinCred()
+    except (OSError, AttributeError):
+        return None
+    return _WINCRED
+
+
+def _win_target(name):
+    return f"{service()}:{name}"
 
 
 def key_names():
@@ -77,12 +198,14 @@ def _known(name):
 
 
 def store_kind():
-    """keychain, secret-service or none: where a key saved in Studio is kept on this computer."""
+    """keychain, secret-service, wincred or none: where a key saved in Studio is kept on this computer."""
     if "kind" in _CACHE:
         return _CACHE["kind"]
     kind = "none"
     if os.environ.get("OVH_KEYSTORE") != "none":
-        if sys.platform == "darwin" and shutil.which("security"):
+        if _WINCRED is not None:
+            kind = "wincred"
+        elif sys.platform == "darwin" and shutil.which("security"):
             kind = "keychain"
         elif sys.platform.startswith("linux") and _secret_tool():
             try:   # a lookup of nothing: exit 1 when the Secret Service answers, an error message when there is none to answer
@@ -91,6 +214,8 @@ def store_kind():
                 kind = "secret-service" if r.returncode in (0, 1) and not r.stderr.strip() else "none"
             except (OSError, subprocess.SubprocessError):
                 kind = "none"
+        elif sys.platform == "win32" and _wincred() is not None:
+            kind = "wincred"
     _CACHE["kind"] = kind
     return kind
 
@@ -129,12 +254,24 @@ def forget(name=None):
         _FOUND.pop(name, None)
 
 
-def _lookup(name):
+def _lookup(name, *, strict=False):
     kind = store_kind()
     if kind == "keychain":
         r = _run(["security", "find-generic-password", "-s", service(), "-a", name, "-w", *_keychain()])
     elif kind == "secret-service":
         r = _run([_secret_tool(), "lookup", "service", service(), "key", name])
+    elif kind == "wincred":
+        wc = _wincred()
+        if wc is None:
+            if strict:
+                raise NotKept("wincred store is not available")
+            return None
+        try:
+            return wc.read(_win_target(name))
+        except NotKept:
+            if strict:
+                raise
+            return None
     else:
         return None
     v = r.stdout.strip() if r is not None and r.returncode == 0 else ""
@@ -160,14 +297,22 @@ def save(name, value):
     if not isinstance(value, str) or not VALUE.fullmatch(value):
         raise NotAKey(f"{name}: that is not an API key (8 to 2048 letters, digits and . _ : + / = -, starting with a letter or digit)")
     kind = store_kind()
+    ok = False
     if kind == "keychain":   # security's own prompt reads the line on stdin: the key never is an argument of a process
         r = _run(["security", "-i"], timeout=WRITE_S, stdin=f'add-generic-password -U -s "{service()}" -a {name} -l "{service()} {name}" -w {value} {" ".join(chr(34) + k + chr(34) for k in _keychain())}\n')
+        ok = r is not None and r.returncode == 0
     elif kind == "secret-service":
         r = _run([_secret_tool(), "store", f"--label={service()} {name}", "service", service(), "key", name], stdin=value, timeout=WRITE_S)
+        ok = r is not None and r.returncode == 0
+    elif kind == "wincred":
+        wc = _wincred()
+        if wc is None:
+            raise NotKept("wincred store is not available")
+        ok = bool(wc.write(_win_target(name), name, f"{service()} {name}", value))
     else:
         raise NotKept("this computer has no password store: the key can only come from the environment")
-    _FOUND[name] = _lookup(name)   # what the store holds now, asked afresh
-    if r is None or r.returncode != 0 or _FOUND[name] != value:
+    _FOUND[name] = _lookup(name, strict=True)   # what the store holds now, asked afresh
+    if not ok or _FOUND[name] != value:
         raise NotKept(f"{name} was not saved ({kind} did not take it)")
 
 
@@ -179,7 +324,13 @@ def clear(name):
         _run(["security", "delete-generic-password", "-s", service(), "-a", name, *_keychain()], timeout=WRITE_S)
     elif kind == "secret-service":
         _run([_secret_tool(), "clear", "service", service(), "key", name], timeout=WRITE_S)
-    _FOUND[name] = _lookup(name)
+    elif kind == "wincred":
+        wc = _wincred()
+        if wc is None:
+            raise NotKept("wincred store is not available")
+        if not wc.delete(_win_target(name)):
+            raise NotKept(f"{name} was not cleared ({kind} did not take it out)")
+    _FOUND[name] = _lookup(name, strict=True)
     if _FOUND[name]:
         raise NotKept(f"{name} is still saved ({kind} did not take it out)")
 
@@ -233,7 +384,11 @@ def machine():
 
 
 def has_codex():
-    return shutil.which("codex") is not None   # as bin/vh doctor finds it (tools/modules.json's codex: the program on PATH)
+    try:
+        import platform_env
+        return platform_env.which("codex") is not None   # as bin/vh doctor finds it (tools/modules.json's codex: the program on PATH)
+    except ImportError:
+        return shutil.which("codex") is not None
 
 
 def local_way(need, align="--align local", size=None):
@@ -280,7 +435,11 @@ def wanted(names):
     return [] if any(get(n) for n in names) else names
 
 
-STORES = {"keychain": "this computer's Keychain", "secret-service": "this computer's Secret Service"}   # as bin/vh settings keys says them
+STORES = {
+    "keychain": "this computer's Keychain",
+    "secret-service": "this computer's Secret Service",
+    "wincred": "Windows Credential Manager",
+}   # as bin/vh settings keys says them
 
 
 def _read_key(name):

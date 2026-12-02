@@ -46,7 +46,7 @@ usage: bin/vh settings [--json]                         what they are now, and w
     change. The words a person reads go to stderr then, and stdout holds the record alone. After mirror, the variables are
     those of a bin/vh started from this run; a fresh bin/vh settings --json says the same, but for a variable the person set
     to a mirror's own address, which only it keeps: so the process that follows them reads that one after a change.
-  bin/vh settings keys: {"version", "tool", "store" (keychain, secret-service or none: with none a key can only come from the
+  bin/vh settings keys: {"version", "tool", "store" (keychain, secret-service, wincred or none: with none a key can only come from the
     environment), "keys": [{"name", "source" (env, studio or null: where a command would find it), "saved" (one is in the
     store, also when the environment's comes first)}], "services": [{"module", "keys" (its key names), "cost", "key_url",
     "probe" (whether bin/vh doctor --probe can try it)}] (tools/modules.json's services that take a key, in its order)}.
@@ -84,9 +84,9 @@ set in an .npmrc (the person's, the project's, the global one) or uv's default i
 pyproject.toml, when it names a source other than the official one and the mirror: bin/vh then does not export that
 one, and bin/vh settings says so.
 """
-import contextlib, datetime, fcntl, json, os, re, shlex, shutil, sys, tempfile
+import contextlib, datetime, json, os, re, shlex, shutil, sys, tempfile
 from pathlib import Path
-import jsonerr
+import jsonerr, ovh_filelock, platform_env
 
 ROOT = Path(__file__).resolve().parent.parent
 MODES = ("cn", "off", "auto")
@@ -99,8 +99,7 @@ class Newer(Exception):
 
 
 def path():
-    x = os.environ.get("XDG_CONFIG_HOME") or ""
-    return Path(x if os.path.isabs(x) else Path.home() / ".config") / "ovh" / "settings.json"
+    return platform_env.config_dir("ovh") / "settings.json"
 
 
 def _read():
@@ -127,13 +126,8 @@ def load():
 def locked():
     """The settings file's lock (settings.json.lock beside it, never removed: another process may hold the old one): held
     by every write, so Studio and a terminal writing at once both land."""
-    p = path(); p.parent.mkdir(parents=True, exist_ok=True)
-    with open(str(p) + ".lock", "a+") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+    with ovh_filelock.hold(str(path()) + ".lock", mode="a+b"):
+        yield
 
 
 def _write(d):

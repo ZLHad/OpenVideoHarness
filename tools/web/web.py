@@ -51,6 +51,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
     sys.path[0] = str(Path(__file__).resolve().parents[1])
+import platform_env   # noqa: E402
 
 PROG = "bin/vh web"
 FOLDER = Path("research") / "web"
@@ -89,24 +90,21 @@ def browser():
     """The obscura to run, or a Failed that says how to get one."""
     env = os.environ.get("OVH_OBSCURA")
     if env:
-        if not shutil.which(env):
+        hit = platform_env.which(env)
+        if not hit:
             raise Failed(f"OVH_OBSCURA={env} is not a program")
-        return shutil.which(env)
+        return hit
     pins = json.loads((HERE / "pins.json").read_text(encoding="utf-8"))
-    for c in (shutil.which("obscura"), Path.home() / ".local" / "bin" / "obscura", share() / pins["tag"] / "obscura"):
+    for c in (platform_env.which("obscura"), Path.home() / ".local" / "bin" / "obscura", share() / pins["tag"] / "obscura"):
         if c and os.access(c, os.X_OK):
             return str(c)
     raise Failed("obscura not found: bin/vh web install (or set OVH_OBSCURA)")
 
 
 def chrome():
-    given = os.environ.get("CHROME_PATH")
-    choices = [given] if given else [shutil.which(n) for n in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")]
-    if not given:
-        choices.append("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-    for exe in choices:
-        if exe and os.access(exe, os.X_OK):
-            return str(exe)
+    exe = platform_env.find_chrome()
+    if exe:
+        return exe
     raise Failed("needs a headless Chrome: install Chrome or Chromium, or set CHROME_PATH (Obscura is only --provider obscura)")
 
 
@@ -131,7 +129,7 @@ def browser_env(home):
 def version_of(exe):
     try:
         with tempfile.TemporaryDirectory(prefix="vh-web-home-") as home:
-            r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20, env=browser_env(home))
+            r = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, env=browser_env(home))
     except (OSError, subprocess.TimeoutExpired):
         return None
     m = re.search(r"(\d+\.\d+\.\d+)", r.stdout)
@@ -250,7 +248,7 @@ def chrome_budget(a):
 
 
 def run_chrome(exe, a, dump, shot):
-    node = shutil.which("node")
+    node = platform_env.which("node")
     if not node:
         raise Failed("Chrome web capture needs Node 22: bin/vh doctor")
     config = {"browser": exe, "url": a.url, "dump": dump, "shot": str(shot) if shot else None,
@@ -260,7 +258,7 @@ def run_chrome(exe, a, dump, shot):
     try:
         with tempfile.TemporaryDirectory(prefix="vh-web-home-") as home:
             with subprocess.Popen([node, str(HERE / "chrome.mjs")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True, env=browser_env(home)) as proc:
+                                  stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=browser_env(home)) as proc:
                 try:
                     stdout, stderr = proc.communicate(json.dumps(config), timeout=budget)
                 except subprocess.TimeoutExpired:
@@ -470,7 +468,7 @@ def cmd_install(a):
     if not a.force:
         where = bindir / "obscura"
         if not os.access(where, os.X_OK) and not a.bin:   # no --bin: the one on PATH counts too
-            where = shutil.which("obscura") or where
+            where = platform_env.which("obscura") or where
         v = version_of(str(where)) if os.access(where, os.X_OK) else None
         if v == pins["tag"].lstrip("v"):
             say(f"✓ obscura {v} is there already ({os.path.realpath(where)}): left as it is (--force: this install instead)")

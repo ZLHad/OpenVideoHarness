@@ -17,11 +17,12 @@ A collection is one of:
 A record's path is relative to its collection's base: the project folder for the project's ledger and the clips' (as
 their output.file always was), the library's folder for a library's.
 """
-import difflib, fcntl, hashlib, json, os, re, tempfile, time
+import difflib, hashlib, json, os, re, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 from assets import fetch, licenses   # noqa: E402,E401
+import ovh_filelock   # noqa: E402
 
 LEDGER = Path("assets") / "ledger.json"
 LOCK = Path("assets") / ".ledger.lock"
@@ -422,13 +423,19 @@ class Locked:
 
     def __enter__(self):
         self.f.parent.mkdir(parents=True, exist_ok=True)
-        self.h = open(self.f, "a")
-        fcntl.flock(self.h.fileno(), fcntl.LOCK_EX)
+        self.h = open(self.f, "ab")
+        try:
+            ovh_filelock.acquire(self.h)
+        except BaseException:
+            self.h.close()
+            raise
         return self
 
     def __exit__(self, *exc):
-        fcntl.flock(self.h.fileno(), fcntl.LOCK_UN)
-        self.h.close()
+        try:
+            ovh_filelock.release(self.h)
+        finally:
+            self.h.close()
 
 
 def slug(name):

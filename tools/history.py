@@ -29,8 +29,9 @@ not hand on, and the note goes through the log's filter (tools/activity.py's scr
 bin/vh clean leaves .ovh alone. Nothing here ever prunes: a snapshot of a project's text is small.
 Exit: 0 · 1 no such snapshot, no snapshot of that file, an object that is not what it was stored as, or a restore refused · 2 usage, no project.
 """
-import argparse, difflib, errno, fcntl, hashlib, json, os, re, shlex, stat, sys, time
+import argparse, difflib, errno, hashlib, json, os, re, shlex, stat, sys, time
 from pathlib import Path
+import ovh_filelock
 
 import activity, jsonerr   # noqa: E402,E401
 
@@ -141,22 +142,21 @@ class Lock:
         self.fd, self.wait = os.open(d / ".lock", os.O_WRONLY | os.O_CREAT, 0o644), wait
 
     def __enter__(self):
-        if self.wait is None:
-            fcntl.flock(self.fd, fcntl.LOCK_EX)
+        try:
+            ovh_filelock.acquire_wait(self.fd, timeout=self.wait, poll=0.1)
             return self
-        deadline = time.monotonic() + self.wait
-        while True:
-            try:
-                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return self
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    os.close(self.fd)
-                    raise Busy(f"another command has held the history's lock for {self.wait:g} s") from None
-                time.sleep(0.1)
+        except TimeoutError:
+            os.close(self.fd)
+            raise Busy(f"another command has held the history's lock for {self.wait:g} s") from None
+        except BaseException:
+            os.close(self.fd)
+            raise
 
     def __exit__(self, *a):
-        os.close(self.fd)
+        try:
+            ovh_filelock.release(self.fd)
+        finally:
+            os.close(self.fd)
 
 
 def put(project, sha, data):

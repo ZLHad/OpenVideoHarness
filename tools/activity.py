@@ -43,6 +43,7 @@ the machine restarted). bin/vh cancel stops a running one and sees that its end 
 """
 import json, os, re, subprocess, sys, threading, time
 from pathlib import Path
+import platform_env, procutil
 
 MAX_LINE = 3800              # bytes: one line, one write, well under 4 KiB
 TAIL = 4 << 20               # the reader reads this much of the end of the log
@@ -407,13 +408,7 @@ def read(project, tail=TAIL):
 def _alive(pid, since=None):
     """Is process pid there, and (since: when the record of it was written) is it the one that was? A pid that a process
     started later has taken is not (its start, to the second, after since)."""
-    try:
-        if int(pid) <= 0:   # (to kill(2), a process group)
-            return False
-        os.kill(int(pid), 0)
-    except PermissionError:
-        pass
-    except (OSError, ValueError, TypeError, OverflowError):
+    if not procutil.alive(pid):
         return False
     if since:
         t0 = started(pid)
@@ -426,30 +421,18 @@ def _alive(pid, since=None):
 
 
 def started(pid):
-    """When process pid started, as epoch seconds (now less ps's etime: no time zone in it), or None when that cannot be told."""
-    try:
-        out = subprocess.run(["ps", "-o", "etime=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5,
-                             env=dict(os.environ, LC_ALL="C", LANG="C")).stdout.strip()
-        return elapsed_start(out)
-    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
-        return None
+    """When process pid started, as epoch seconds, or None when that cannot be told."""
+    return procutil.start_time(pid)
 
 
 def elapsed_start(etime, now=None):
     """ps's etime ([[dd-]hh:]mm:ss) as the epoch second the process started, or None."""
-    m = re.fullmatch(r"(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)", (etime or "").strip())
-    if not m:
-        return None
-    d, h, mi, s = (int(x or 0) for x in m.groups())
-    return float(int((time.time() if now is None else now) - (((d * 24 + h) * 60 + mi) * 60 + s)))
+    return procutil.elapsed_start(etime, now=now)
 
 
 def lstart(text):
     """ps's lstart ("Thu Nov 19 21:14:32 2026") as epoch seconds, or None."""
-    try:
-        return time.mktime(time.strptime(" ".join(str(text).split()), "%a %b %d %H:%M:%S %Y")) if text else None
-    except (ValueError, OverflowError):
-        return None
+    return procutil.lstart(text)
 
 
 AGENT_PROGRAMS = re.compile(r"^(claude|codex|dsh|opencode|gemini|aider|cursor-agent|goose|amp|qwen)$")   # agentlock's list: whole names (lower case: not a desktop app)
@@ -457,35 +440,20 @@ RUNTIMES = ("node", "bun", "deno", "python", "python3")
 
 
 def _ps(pid, fields):
-    try:
-        return subprocess.run(["ps", "-o", fields, "-p", str(pid)], capture_output=True, text=True, timeout=5,
-                              env=dict(os.environ, LC_ALL="C", LANG="C")).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    return procutil._ps_text(pid, fields)
 
 
 def agent_of(pid):
     """The nearest ancestor of process pid that is an agent program (claude, codex …, or a runtime running one): {pid,
-    start} with ps's lstart, and "studio": True under OVH_STUDIO_AGENT=1 (Studio starts its column's agents with it), or None
-    (none, no ps, or OVH_ACTIVITY_AGENT=0). What bin/vh's act_agent records for a run, done from Python."""
+    start} with epoch seconds, and "studio": True under OVH_STUDIO_AGENT=1 (Studio starts its column's agents with it), or None
+    (none, no process table, or OVH_ACTIVITY_AGENT=0). What bin/vh's act_agent records for a run, done from Python."""
     if os.environ.get("OVH_ACTIVITY_AGENT") == "0":
         return None
-    try:
-        p, steps = int(pid), 0
-    except (TypeError, ValueError):
+    p = procutil.find_ancestor(pid, lambda name: bool(AGENT_PROGRAMS.match(name)), runtimes=RUNTIMES)
+    if p is None:
         return None
-    while p > 1 and steps < 16:
-        out = _ps(p, "ppid=,comm=").split(None, 1)   # comm: the program's path, which may hold spaces
-        if len(out) < 2 or not out[0].isdigit():
-            return None
-        name = os.path.basename(out[1])
-        if name in RUNTIMES:
-            name = next((os.path.basename(w) for w in _ps(p, "command=").split() if AGENT_PROGRAMS.match(os.path.basename(w))), name)
-        if steps and AGENT_PROGRAMS.match(name):
-            t = started(p)
-            return {"pid": p, "start": int(t) if t is not None else None, **({"studio": True} if os.environ.get("OVH_STUDIO_AGENT") == "1" else {})}
-        p, steps = int(out[0]), steps + 1
-    return None
+    t = started(p)
+    return {"pid": p, "start": int(t) if t is not None else None, **({"studio": True} if os.environ.get("OVH_STUDIO_AGENT") == "1" else {})}
 
 
 def agent_alive(agent):
@@ -503,10 +471,22 @@ def agent_work(agent):
     """The film an agent program last ran a bin/vh command on ({XDG_CACHE_HOME}/ovh/agent-work/<pid>.json, written by bin/vh
     with the start time it knows the agent by), or None."""
     try:
-        d = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ovh" / "agent-work"
-        j = json.loads((d / f"{int(agent['pid'])}.json").read_text(encoding="utf-8"))
-        if abs(float(j.get("start")) - float(agent.get("start"))) <= 3:
-            return j.get("project")
+        pid = int(agent["pid"])
+        want = float(agent.get("start"))
+        dirs = [platform_env.cache_dir("ovh") / "agent-work"]
+        raw = os.environ.get("XDG_CACHE_HOME") or ""
+        if raw and not platform_env.is_abs(raw):   # legacy fallback: relative or Windows drive-relative XDG_CACHE_HOME
+            dirs.append(Path(raw) / "ovh" / "agent-work")
+        for d in dirs:
+            f = d / f"{pid}.json"
+            try:
+                if not f.is_file():
+                    continue
+                j = json.loads(f.read_text(encoding="utf-8"))
+                if abs(float(j.get("start")) - want) <= 3:
+                    return j.get("project")
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                continue
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         pass
     return None

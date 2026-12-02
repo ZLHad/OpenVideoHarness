@@ -5,7 +5,6 @@ evidence that the latest attempt succeeded. mux holds the same lock while checki
 and reading a tracked mix. Legacy/external audio has no record and is not attested.
 """
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -13,6 +12,7 @@ from pathlib import Path
 import tempfile
 
 from audio import time_refs
+import ovh_filelock
 
 
 class InvalidMix(ValueError):
@@ -67,14 +67,14 @@ def locked(out, shared=False):
     p = Path(str(Path(out).resolve()) + ".mix.lock")
     with p.open("a+b") as f:
         try:
-            fcntl.flock(f, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
+            ovh_filelock.acquire(f, shared=shared, blocking=False)
         except BlockingIOError as e:
             raise InvalidMix(f"{out}: " + ("a mix is writing this audio" if shared else "another mix or mux is using this audio")
                              + "; wait for it to finish") from e
         try:
             yield
         finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+            ovh_filelock.release(f)
 
 
 def dependencies(kv, directory):
