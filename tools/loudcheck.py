@@ -15,6 +15,7 @@ Exit 0 (the words say how it went); 2 a usage error, or ffmpeg could not measure
 """
 import argparse, json, re, subprocess, sys
 from pathlib import Path
+import platform_env
 
 LOUDNESS_LINE = re.compile(r"^[ \t]*[-*][ \t]*(?:\*\*)?(?:Loudness|响度)(?:\*\*)?[ \t]*[:：][ \t]*(-?\d+(?:\.\d+)?)[ \t]*LUFS", re.M | re.I)
 
@@ -50,11 +51,13 @@ def target_of(project):
 
 def measure(video):
     """{"integrated", "true_peak", "lra"} of the first audio stream, or None when there is none."""
-    has = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", video],
+    ffprobe = platform_env.resolve_exe("ffprobe", "OVH_FFPROBE")
+    ffmpeg = platform_env.resolve_exe("ffmpeg", "OVH_FFMPEG")
+    has = subprocess.run([ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", video],
                          capture_output=True, text=True).stdout.strip()
     if not has:
         return None
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", video, "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
+    r = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-i", video, "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
                        capture_output=True, text=True, errors="replace")
     summary = r.stderr[r.stderr.rfind("Summary:"):] if "Summary:" in r.stderr else ""
     def num(pat):

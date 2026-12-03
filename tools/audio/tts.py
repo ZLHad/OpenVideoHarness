@@ -104,13 +104,13 @@ Billed per use (elevenlabs, dashscope, and minimax with MINIMAX_API_KEY alone): 
        Token Plan key are used as before.
 
 Providers (an API key: the environment's, else the one saved in Studio's settings, tools/keys.py; never a file):
-  qwen        DEFAULT. Local open-source Qwen3-TTS (Apache-2.0) on Apple Silicon via mlx-audio, offline and free.
+  qwen        DEFAULT on Apple Silicon. Local open-source Qwen3-TTS (Apache-2.0) via mlx-audio, offline and free.
               Model: QWEN_TTS_MODEL (default mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit, ~2 GB download
               on first use). Voices — zh: Serena (warm female, default), Vivian, Uncle_Fu, Dylan (Beijing),
               Eric (Sichuan); en: Aiden (default), Ryan (slower, and the 0.6B model often runs on or mumbles
               for seconds with it). --instruct needs a 1.7B CustomVoice model.
   say         macOS built-in, offline, free, draft quality. zh: Tingting (default) … en: Samantha.
-  edge        Microsoft Edge online voices via the unofficial edge-tts package (free; may break).
+  edge        DEFAULT on Linux, Windows and Intel Mac. Microsoft Edge online voices via the unofficial edge-tts package (free; may break).
   dashscope   Cloud Qwen3-TTS on Alibaba Cloud Model Studio (阿里云百炼): DASHSCOPE_API_KEY,
               DASHSCOPE_TTS_MODEL (default qwen3-tts-flash), voice e.g. Cherry, DASHSCOPE_BASE_URL (intl).
               Billed per use: needs the film's budget (below).
@@ -153,7 +153,7 @@ Providers (an API key: the environment's, else the one saved in Studio's setting
               pronunciation_dict.tone. text_normalization is on: "1953 年" is read 一千九百五十三年, so write years
               as 一九五三年 in the spoken text.
 """
-import argparse, base64, contextlib, difflib, hashlib, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time, unicodedata
+import argparse, base64, contextlib, difflib, hashlib, json, os, platform, re, shutil, signal, socket, subprocess, sys, tempfile, time, unicodedata
 import urllib.error, urllib.parse, urllib.request, wave
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -342,7 +342,8 @@ def hf_cached(model_id):
     return os.path.isdir(os.path.join(constants.HF_HUB_CACHE, "models--" + model_id.replace("/", "--"), "snapshots"))
 
 # The provider bin/vh tts uses when none is named: the one place to change it (bin/vh asks: tts.py --default-provider).
-DEFAULT_PROVIDER = "qwen"
+# Local Qwen3-TTS via mlx-audio runs on Apple Silicon; elsewhere default to free online edge-tts.
+DEFAULT_PROVIDER = "qwen" if (sys.platform == "darwin" and platform.machine().lower() in ("arm64", "aarch64")) else "edge"
 QWEN_MODEL = firstuse.KINDS["qwen"]["model"]   # its size, and the line said before a first download: tools/audio/firstuse.py
 
 _QWEN = {}
@@ -1296,7 +1297,35 @@ def main():
         return voices_main(sys.argv[2:])
     if sys.argv[1:] == ["--default-provider"]:   # for bin/vh tts, which picks the provider's packages before this runs
         print(DEFAULT_PROVIDER); return
-    ap = argparse.ArgumentParser()
+    if len(sys.argv) == 3 and sys.argv[1] == "--provider-deps":   # for tools/cli.py, which avoids reading API keys directly
+        prov = sys.argv[2]
+        deps = {"qwen": "mlx-audio", "edge": "edge-tts"}.get(prov, "")
+        if prov == "dashscope" and keys.get("DASHSCOPE_API_KEY"):
+            deps = "dashscope"
+        if deps:
+            print(deps)
+        return
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--resume-provider":   # for bin/vh and tools/cli.py on --resume without provider
+        proj = Path(sys.argv[2]).resolve()
+        lang = sys.argv[3] if len(sys.argv) == 4 and sys.argv[3] in ("zh", "en") else None
+        script = proj / "audio" / "script.txt"
+        if lang is None and script.is_file():
+            try:
+                segs, _, _ = parse_script(script)
+                lang = "en" if any(s["en"] for s in segs) and not any(s["zh"] for s in segs) else "zh"
+            except Exception:
+                lang = "zh"
+        lang = lang or "zh"
+        prov = ""
+        try:
+            p = json.loads((proj / "audio" / "vo" / lang / "_run.json").read_text(encoding="utf-8")).get("provider")
+            if isinstance(p, str) and p in PROVIDERS:
+                prov = p
+        except (OSError, ValueError):
+            pass
+        print(prov or DEFAULT_PROVIDER)
+        return
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("project"); ap.add_argument("--provider", choices=PROVIDERS, help=f"default {DEFAULT_PROVIDER} (with --resume: the run's provider)")
     ap.add_argument("--voice"); ap.add_argument("--lang", choices=["zh", "en"], help="spoken side (default zh; en for an English-only script)")
     ap.add_argument("--gap", type=float, default=0.25); ap.add_argument("--instruct")

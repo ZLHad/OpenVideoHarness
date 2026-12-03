@@ -13,7 +13,7 @@
       "commands": ["frames", "render", "patch", "determinism", "cues", "fonts", "textcheck", "readcheck", "storyboard", "rhythm", "thumbs", "new", "hf-init", "style", "setup", "web"],
       "required": true,
       "check": {"program": "node", "version": ["node", "-v"], "pattern": "v(\\d+(?:\\.\\d+)*)"},
-      "install": {"macos": "brew install node (or nvm install 22)", "linux": "nvm install 22, or NodeSource's packages"}
+      "install": {"macos": "brew install node (or nvm install 22)", "linux": "nvm install 22, or NodeSource's packages", "windows": "winget install OpenJS.NodeJS.LTS"}
     },
     {
       "name": "ffmpeg",
@@ -28,7 +28,7 @@
       "check": {"program": "ffmpeg", "version": ["ffmpeg", "-version"], "pattern": "ffmpeg version n?(\\d+(?:\\.\\d+)*)", "also": ["ffprobe"],
                 "features": [{"argv": ["ffmpeg", "-hide_banner", "-encoders"], "contains": "libx264",
                               "missing": "no libx264 encoder: render, patch, deliver and proxy encode with it (a GPL build has it: Homebrew's, the distribution's)"}]},
-      "install": {"macos": "brew install ffmpeg", "linux": "sudo apt install ffmpeg, or your package manager"}
+      "install": {"macos": "brew install ffmpeg", "linux": "sudo apt install ffmpeg, or your package manager", "windows": "winget install Gyan.FFmpeg"}
     },
     {
       "name": "python3",
@@ -41,7 +41,7 @@
       "commands": ["new", "status", "activity", "review", "gate", "check", "deliver", "clean", "versions", "proxy", "commands", "doctor"],
       "required": true,
       "check": {"program": "python3", "version": ["python3", "--version"], "pattern": "Python (\\d+(?:\\.\\d+)*)"},
-      "install": {"macos": "brew install python (or the Xcode command line tools)", "linux": "sudo apt install python3"}
+      "install": {"macos": "brew install python (or the Xcode command line tools)", "linux": "sudo apt install python3", "windows": "winget install Python.Python.3.12"}
     },
     {
       "name": "uv",
@@ -54,7 +54,7 @@
       "commands": ["tts", "pace", "voices", "beats", "music", "sfx", "mix", "qa", "sheet", "storyboard", "rhythm", "cover-preview", "fonts", "check", "captions", "style", "breakdown"],
       "required": true,
       "check": {"program": "uv", "version": ["uv", "--version"], "pattern": "uv (\\d+(?:\\.\\d+)*)"},
-      "install": {"macos": "brew install uv", "linux": "curl -LsSf https://astral.sh/uv/install.sh | sh"}
+      "install": {"macos": "brew install uv", "linux": "curl -LsSf https://astral.sh/uv/install.sh | sh", "windows": "winget install astral-sh.uv"}
     },
     {
       "name": "git",
@@ -67,7 +67,7 @@
       "commands": ["setup"],
       "required": true,
       "check": {"program": "git", "version": ["git", "--version"], "pattern": "git version (\\d+(?:\\.\\d+)*)"},
-      "install": {"macos": "xcode-select --install, or brew install git", "linux": "sudo apt install git"}
+      "install": {"macos": "xcode-select --install, or brew install git", "linux": "sudo apt install git", "windows": "winget install Git.Git"}
     },
     {
       "name": "chrome",
@@ -80,7 +80,7 @@
       "commands": ["frames", "render", "patch", "determinism", "cues", "fonts", "textcheck", "readcheck", "storyboard", "rhythm", "thumbs", "doctor", "web"],
       "required": false,
       "check": {"finder": "chrome"},
-      "install": {"macos": "install Google Chrome, or set CHROME_PATH", "linux": "sudo apt install chromium (Debian; Ubuntu's is a snap that needs snapd), or npx @puppeteer/browsers install chrome-headless-shell --path ~/.cache/puppeteer (arm64 too), or set CHROME_PATH"}
+      "install": {"macos": "install Google Chrome, or set CHROME_PATH", "linux": "sudo apt install chromium (Debian; Ubuntu's is a snap that needs snapd), or npx @puppeteer/browsers install chrome-headless-shell --path ~/.cache/puppeteer (arm64 too), or set CHROME_PATH", "windows": "install Google Chrome or Microsoft Edge, or set CHROME_PATH"}
     },
     {
       "name": "chrome-headless-shell",
@@ -94,7 +94,7 @@
       "required": false,
       "check": {"finder": "hf-chrome"},
       "first_run": "Chrome 0.2 GB",
-      "install": {"macos": "the first HyperFrames render downloads it (about 200 MB), or now: cd styles/_swatch && npx hyperframes browser ensure", "linux": "the first HyperFrames render downloads it (about 200 MB), or now: cd styles/_swatch && npx hyperframes browser ensure; not on arm64, where it has none (engines/README.md, Linux：渲染前要先备好的三样)"}
+      "install": {"macos": "the first HyperFrames render downloads it (about 200 MB), or now: cd styles/_swatch && npx hyperframes browser ensure", "linux": "the first HyperFrames render downloads it (about 200 MB), or now: cd styles/_swatch && npx hyperframes browser ensure; not on arm64, where it has none (engines/README.md, Linux：渲染前要先备好的三样)", "windows": "the first HyperFrames render downloads it (about 200 MB), or now: cd styles\\_swatch && npx hyperframes browser ensure"}
     },
     {
       "name": "hyperframes",
@@ -107,7 +107,7 @@
       "commands": ["new", "hf-init", "hf", "style"],
       "required": false,
       "check": {"npm": {"package": "hyperframes", "in": "styles/_swatch"}},
-      "install": {"macos": "cd styles/_swatch && npm ci (each project gets its own through bin/vh new or hf-init)", "linux": "cd styles/_swatch && npm ci (each project gets its own through bin/vh new or hf-init)"}
+      "install": {"macos": "cd styles/_swatch && npm ci (each project gets its own through bin/vh new or hf-init)", "linux": "cd styles/_swatch && npm ci (each project gets its own through bin/vh new or hf-init)", "windows": "cd styles\\_swatch && npm ci (each project gets its own through bin\\ovh.cmd new or hf-init)"}
     },
     {
       "name": "hyperframes-registry",
@@ -148,7 +148,7 @@
       "commands": ["setup", "doctor", "new"],
       "required": false,
       "check": {"npm": {"package": "puppeteer-core", "in": "engines/ClaudeAnimationBase"}},
-      "install": {"macos": "bin/vh setup", "linux": "bin/vh setup"}
+      "install": {"macos": "bin/vh setup", "linux": "bin/vh setup", "windows": "bin\\ovh.cmd setup"}
     },
     {
       "name": "three",

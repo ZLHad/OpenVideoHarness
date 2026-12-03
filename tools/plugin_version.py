@@ -18,8 +18,13 @@ RECORD = PLUG / "skills.sha256"
 
 def skills_hash():
     h = hashlib.sha256()
-    for f in sorted(q for q in (PLUG / "skills").rglob("*") if q.is_file()):
-        h.update(f.relative_to(PLUG / "skills").as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+    files = [q for q in (PLUG / "skills").rglob("*") if q.is_file()]
+    for f in sorted(files, key=lambda q: q.relative_to(PLUG / "skills").parts):
+        raw = f.read_bytes()
+        # Normalize CRLF -> LF on text files so Windows git autocrlf checkouts match the canonical LF hash.
+        if b"\0" not in raw:
+            raw = raw.replace(b"\r\n", b"\n")
+        h.update(f.relative_to(PLUG / "skills").as_posix().encode() + b"\0" + raw + b"\0")
     return h.hexdigest()
 
 
@@ -34,24 +39,26 @@ def set_version(v):
             text = re.sub(r'(?m)^  "version": "[^"]*",$', f'  "version": "{v}",', text)
         else:
             text = re.sub(r'(?m)^(  "name": "[^"]*",)$', rf'\1\n  "version": "{v}",', text, count=1)
-        m.write_text(text, encoding="utf-8")
+        with open(m, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
 
 
 def main(argv):
     if argv == ["--write"]:
         now, vs = skills_hash(), versions()
         v = vs[0] or "1.0.0"
-        if (RECORD.read_text().strip() if RECORD.exists() else None) != now:
+        if (RECORD.read_text(encoding="utf-8").strip() if RECORD.exists() else None) != now:
             if RECORD.exists():   # the skills changed since the version was set: the next one
                 a, b, c = (int(x) for x in v.split("."))
                 v = f"{a}.{b}.{c + 1}"
-            RECORD.write_text(now + "\n")
+            with open(RECORD, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(now + "\n")
         if vs != [v, v]:
             set_version(v)
         print(v); return 0
     if argv == ["--check"]:
         bad, vs = [], versions()
-        if not RECORD.exists() or RECORD.read_text().strip() != skills_hash():
+        if not RECORD.exists() or RECORD.read_text(encoding="utf-8").strip() != skills_hash():
             bad.append("plugins/open-video-harness/skills.sha256 is not the hash of the plugin's skills: bin/vh sync-agents")
         if len(set(vs)) != 1 or not all(isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v) for v in vs):
             bad.append(f"the two manifests' versions are not one N.N.N: {vs}")

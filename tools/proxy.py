@@ -30,7 +30,7 @@ import concurrent.futures as cf, json, math, os, re, shutil, signal, subprocess,
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-import activity, jsonerr, versions as V   # noqa: E402,E401
+import activity, jsonerr, platform_env, versions as V   # noqa: E402,E401
 from timegrid import frame_at, frame_from   # noqa: E402  (seconds to frames, the one way)
 
 VIDEO = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
@@ -47,7 +47,17 @@ class Usage(Exception):
         self.code = code
 
 
+def _resolve_tool(cmd0):
+    if cmd0 == "ffmpeg":
+        return platform_env.resolve_exe("ffmpeg", "OVH_FFMPEG")
+    if cmd0 == "ffprobe":
+        return platform_env.resolve_exe("ffprobe", "OVH_FFPROBE")
+    return cmd0
+
+
 def run(args, **kw):
+    if args:
+        args = [_resolve_tool(args[0]), *args[1:]]
     return subprocess.run(args, capture_output=True, text=True, **kw)
 
 
@@ -232,7 +242,7 @@ def make_proxy(film, info, o, dst):
     tick = activity.Progress(info["frames"], "frames")
     tick(0)
     try:
-        rc, err = activity.follow_ffmpeg(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(film), "-map", "0:v:0", "-map", "0:a:0?", "-vf", vf, *x264(o),
+        rc, err = activity.follow_ffmpeg([_resolve_tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", str(film), "-map", "0:v:0", "-map", "0:a:0?", "-vf", vf, *x264(o),
                                           "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(tmp)], lambda f, _: f is not None and tick(min(f, info["frames"] - 1)))
     except BaseException:   # a Ctrl-C: the proxy there is as it was
         tmp.unlink(missing_ok=True)
@@ -281,7 +291,7 @@ def refresh_proxy(film, info, o, dst, wins):
                 parts.append(pieces.get(bounds[i]) or (segs[i], bounds[i + 1] - bounds[i]))
         else:
             parts.append(pieces[0])
-        (w / "list.txt").write_text("".join(f"file '{p.name}'\nduration {k / fps:.9f}\n" for p, k in parts))
+        (w / "list.txt").write_text("".join(f"file '{p.name}'\nduration {k / fps:.9f}\n" for p, k in parts), encoding="utf-8")
         video, joined = w / "video.mp4", w / "joined.mp4"
         r = run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "concat", "-safe", "0", "-i", str(w / "list.txt"), "-map", "0:v", "-c", "copy", str(video)])
         if r.returncode:
@@ -606,14 +616,16 @@ def also_here(project, films):
 
 def main_film(project):
     """bin/vh check <project>: the film's path on stdout, which one and why on stderr; none yet: says to render first, exit 2."""
+    import activity
     project = Path(project).resolve()
     film, also = film_of(project)
     if film is None:
-        print(f"bin/vh check: {project.name} has no film yet in out/, media/ or renders/: render one first (bin/vh status {project} says how)", file=sys.stderr)
+        print(f"bin/vh check: {activity._text(project.name)} has no film yet in out/, media/ or renders/: render one first (bin/vh status {activity._text(str(project))} says how)", file=sys.stderr)
         return 2
-    which = f"the final in {project.name}; also here: {also_here(project, also)}" if also else f"the newest film in {project.name}"
-    print(f"bin/vh check: {V.rel(project, film)}, {which} (to check another, give its path)", file=sys.stderr)
-    print(film)
+    which = f"the final in {activity._text(project.name)}; also here: {activity._text(also_here(project, also))}" if also else f"the newest film in {activity._text(project.name)}"
+    print(f"bin/vh check: {activity._text(V.rel(project, film))}, {which} (to check another, give its path)", file=sys.stderr)
+    sys.stdout.buffer.write(os.fsencode(str(film)) + b"\n")
+    sys.stdout.buffer.flush()
     return 0
 
 
@@ -633,8 +645,8 @@ def main(argv):
         return 0
     try:
         a = parse(argv[1:], cmd)
-        for tool in ("ffmpeg", "ffprobe"):
-            if not shutil.which(tool):
+        for tool, env_var in (("ffmpeg", "OVH_FFMPEG"), ("ffprobe", "OVH_FFPROBE")):
+            if not platform_env.resolve_exe(tool, env_var, fallback_bare=False):
                 return jsonerr.fail("missing_tool", f"{cmd}: {tool} is not installed", "bin/vh doctor says how to get it", rc=1)
         return (cmd_proxy if cmd == "proxy" else cmd_thumbs)(a)
     except Usage as e:

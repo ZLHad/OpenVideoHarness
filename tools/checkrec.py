@@ -71,8 +71,10 @@ def finding(kind, severity, message, t=None, t1=None, frame=None, frames=None, e
 
 
 def probe(video):
+    import platform_env
+    ffprobe = platform_env.resolve_exe("ffprobe", "OVH_FFPROBE")
     try:
-        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration,size:stream=codec_type,codec_name,width,height,"
+        r = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration,size:stream=codec_type,codec_name,width,height,"
                             "r_frame_rate,pix_fmt,channels,sample_rate", "-of", "json", str(video)], capture_output=True, text=True, timeout=60)
         j = json.loads(r.stdout or "{}")
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -309,6 +311,17 @@ def film_changed(rec, st):
     return None
 
 
+def _sanitize(obj):
+    import activity
+    if isinstance(obj, str):
+        return activity._text(obj)
+    if isinstance(obj, list):
+        return [_sanitize(x) for x in obj]
+    if isinstance(obj, dict):
+        return {_sanitize(k) if isinstance(k, str) else k: _sanitize(v) for k, v in obj.items()}
+    return obj
+
+
 def main():
     ap = argparse.ArgumentParser(prog="checkrec.py")
     ap.add_argument("video"); ap.add_argument("--dir", required=True); ap.add_argument("--exit", type=int, required=True)
@@ -377,12 +390,13 @@ def main():
             size, ns = st.st_size, st.st_mtime_ns
         except OSError:
             pass
-    rec = {"version": 1, "tool": "bin/vh check", "video": shown(video), "project": str(project) if project else None,
-           "record": shown(rec_path) if rec_path else None, "t": round(now, 3), "at": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now)),
-           "size": size, "mtime_ns": ns,
-           "args": {"allow": a.allow or None, "against": shown(Path(a.against).resolve()) if a.against else None},
-           "exit": a.exit, "verdict": "pass" if a.exit == 0 else "fail", "counts": counts, "probe": probe(video), "motion": motion,
-           "findings": findings, "skipped": skipped}
+    import activity
+    rec = _sanitize({"version": 1, "tool": "bin/vh check", "video": shown(video), "project": str(project) if project else None,
+                     "record": shown(rec_path) if rec_path else None, "t": round(now, 3), "at": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now)),
+                     "size": size, "mtime_ns": ns,
+                     "args": {"allow": a.allow or None, "against": shown(Path(a.against).resolve()) if a.against else None},
+                     "exit": a.exit, "verdict": "pass" if a.exit == 0 else "fail", "counts": counts, "probe": probe(video), "motion": motion,
+                     "findings": findings, "skipped": skipped})
     if rec_path:
         try:
             rec_path.parent.mkdir(parents=True, exist_ok=True)
@@ -390,11 +404,10 @@ def main():
             tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             os.replace(tmp, rec_path)
         except OSError as e:
-            print(f"check: could not save the record {rec_path} ({e.strerror or e})", file=sys.stderr)
+            print(f"check: could not save the record {activity._text(str(rec_path))} ({e.strerror or e})", file=sys.stderr)
             rec["record"] = None
     if a.print:
         print(json.dumps(rec, ensure_ascii=False, indent=1))
-    import activity   # tools/activity.py: the verdict and the record in the project's log, when bin/vh ran us
     activity.note(f"{rec['video']}: {rec['verdict']} · {counts['fail']} fail, {counts['warn']} warn", [rec_path] if rec["record"] else [])
     return 0
 

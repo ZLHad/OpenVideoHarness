@@ -1331,9 +1331,14 @@ cmd_check() {
     1:*) fail=1; printf '%s\n' "$ed" | sed "1s/^/$c_no /" ;;
     *) echo "$c_wa edit list check failed: $ed"; ck_note skipped.txt $'edit\tthe edit list check failed' ;;
   esac
-  local hits; hits=$(ffmpeg -i "$v" -vf "blackdetect=d=0.3,freezedetect=d=3" -af silencedetect=d=3 -f null - 2>&1 | grep -E "black_|freeze_|silence_" | sed 's/.*\] //' || true)
+  local det_out drc=0 hits
+  det_out=$(ffmpeg -xerror -err_detect explode -i "$v" -map 0:v? -map 0:a? -vf "blackdetect=d=0.3,freezedetect=d=3" -af silencedetect=d=3 -f null - 2>&1) || drc=$?
+  hits=$(printf '%s\n' "$det_out" | grep -E "black_|freeze_|silence_" | sed 's/.*\] //' || true)
   [ -z "$J" ] || printf '%s\n' "$hits" > "$J/detect.txt"
-  if [ -z "$hits" ]; then echo "$c_ok no black/freeze/silence segments over threshold"
+  if [ "$drc" != 0 ]; then
+    fail=1; echo "$c_no ffmpeg could not decode $v (exit $drc)"
+    ck_note errors.txt "$(printf 'check.decode\tfail\tffmpeg could not decode the video (exit %s)' "$drc")"
+  elif [ -z "$hits" ]; then echo "$c_ok no black/freeze/silence segments over threshold"
   else   # one line a span, as the record words it (tools/checkrec.py); ffmpeg's own lines if that cannot be read
     local spans; spans=$(printf '%s\n' "$hits" | python3 "$ROOT/tools/checkrec.py" --detect-lines 2>/dev/null) && [ -n "$spans" ] || spans=$hits
     printf '%s\n' "$spans" | sed "s/^/$c_wa /"
@@ -1451,16 +1456,24 @@ cmd_tts() {
   [ -d "$proj" ] || { echo "$c_no bin/vh tts: no such project: $proj" >&2; exit 2; }   # before uv builds an environment; tts.py would make the folder
   shift
   while [ $# -gt 0 ] && [ ${#pos[@]} -lt 4 ] && [[ "$1" != --* ]]; do pos+=("$1"); shift; done   # positionals stop at the first --flag
-  local prov=${pos[0]:-} voice=${pos[1]:-} lang=${pos[2]:-} instruct=${pos[3]:-} a prev="" np="" kinds=()
-  [ -n "$prov" ] || prov=$(python3 "$ROOT/tools/audio/tts.py" --default-provider)   # tts.py's DEFAULT_PROVIDER, the one place it is set
+  local pos_prov=${pos[0]:-} voice=${pos[1]:-} lang=${pos[2]:-} instruct=${pos[3]:-} prov="" flag_prov="" flag_lang="" resume="" a prev="" np="" kinds=()
   for a in "$@"; do   # tts.py's own --provider X / --provider=X picks the dependencies too; the last one wins, as in argparse
-    [ "$prev" = --provider ] && prov=$a
-    case "$a" in --provider=*) prov=${a#--provider=} ;; --candidates|--candidates=*) np="--with numpy" ;; --align=local) np="$np --with mlx-whisper"; kinds+=(whisper) ;; esac   # the takes are measured with numpy
+    [ "$prev" = --provider ] && flag_prov=$a
+    [ "$prev" = --lang ] && flag_lang=$a
+    case "$a" in --provider=*) flag_prov=${a#--provider=} ;; --lang=*) flag_lang=${a#--lang=} ;; --resume) resume=1 ;; --candidates|--candidates=*) np="--with numpy" ;; --align=local) np="$np --with mlx-whisper"; kinds+=(whisper) ;; esac   # the takes are measured with numpy
     [ "$prev|$a" = "--align|local" ] && { np="$np --with mlx-whisper"; kinds+=(whisper); }   # a local Whisper for the word times
     prev=$a
   done
   # everything from the first --flag on goes straight to tts.py (--beats, --snap, --lead, --gap, --min-gap, --align, --join, --candidates, --min-sim, --vocab, --resume)
   [ "$voice" = "-" ] && voice=""; [ "$lang" = "-" ] && lang=""; [ "$instruct" = "-" ] && instruct=""   # no lang: tts.py picks zh, or en for an English-only script
+  prov=${flag_prov:-$pos_prov}
+  if [ -z "$prov" ]; then
+    if [ -n "$resume" ]; then
+      prov=$(python3 "$ROOT/tools/audio/tts.py" --resume-provider "$proj" "${flag_lang:-$lang}")
+    else
+      prov=$(python3 "$ROOT/tools/audio/tts.py" --default-provider)   # tts.py's DEFAULT_PROVIDER, the one place it is set
+    fi
+  fi
   case "$prov" in qwen) deps="--with mlx-audio" ;; edge) deps="--with edge-tts" ;;
     dashscope) python3 "$ROOT/tools/keys.py" has DASHSCOPE_API_KEY && deps="--with dashscope" ;; esac   # no key (environment or Studio): tts.py says so, with no package fetched first
   deps="$deps${np:+ $np}"
@@ -1468,7 +1481,7 @@ cmd_tts() {
   [ -f "$proj/audio/script.txt" ] || exec python3 "$ROOT/tools/audio/tts.py" "$proj" --provider "$prov"
   [ "$prov" != qwen ] || kinds+=(qwen)
   first_use ${kinds[@]+"${kinds[@]}"}
-  on_ctrl_c uv run $uvq --no-project $deps python "$ROOT/tools/audio/tts.py" "$proj" --provider "$prov" ${lang:+--lang "$lang"} ${voice:+--voice "$voice"} ${instruct:+--instruct "$instruct"} "$@"
+  on_ctrl_c uv run $uvq --no-project $deps python "$ROOT/tools/audio/tts.py" "$proj" ${pos_prov:+--provider "$pos_prov"} ${lang:+--lang "$lang"} ${voice:+--voice "$voice"} ${instruct:+--instruct "$instruct"} "$@"
 }
 first_use() { # first_use [kind…]: before a command that can start one of the big first downloads (qwen: the local voice; whisper:
   # the local Whisper), say it in one line (tools/audio/firstuse.py: how much, how long, the way around it, its sizes in one

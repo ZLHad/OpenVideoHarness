@@ -95,8 +95,7 @@ def free_bytes(d):
         except ValueError:
             pass
     try:
-        s = os.statvfs(d)
-        return s.f_bavail * s.f_frsize
+        return shutil.disk_usage(d).free
     except OSError:
         return float("inf")
 
@@ -457,11 +456,29 @@ def by_identity(project, r, expect):
     return None
 
 
+def _kept_fallback(project, e):
+    """If a commit died between moving an earlier film into out/versions/<id>/ and writing versions.json, locate it."""
+    if not e.get("id") or not e.get("film") or e.get("file") != e.get("film"):
+        return None
+    q = store(project) / e["id"] / Path(e["film"]).name
+    return q if os.path.lexists(q) and same(e, q) else None
+
+
 def reconcile(project, r):
     """The next id past every folder in out/versions too: an id is never given twice, even after a run that stopped
-    between moving a film there and writing the record."""
+    between moving a film there and writing the record. Also heals entries already moved into out/versions/<id>/."""
     ids = [int(p.name[1:]) for p in store(project).glob("v*") if re.fullmatch(r"v\d+", p.name)] if store(project).is_dir() else []
     r["next"] = max(r["next"], 1 + max(ids or [0]), 1 + max([e.get("n") or 0 for e in r["versions"]] or [0]))
+    for e in r["versions"]:
+        if e.get("file") == e.get("film"):
+            cur = absolute(project, e["file"])
+            if not os.path.lexists(cur) or not same(e, cur):
+                q = _kept_fallback(project, e)
+                if q is not None:
+                    e["file"] = rel(project, q)
+                    e["state"] = "kept"
+                    qs = sidecar_of(q)
+                    e["sidecar"] = rel(project, qs) if qs.is_file() else None
 
 
 def commit(job, moved=None):
@@ -507,6 +524,7 @@ def commit(job, moved=None):
                 write(project, r)
                 raise OSError(f"the film at {film_rel} could not be kept or moved to the Trash")
             moved["away"] = True
+            write(project, r)   # persist prev's new location before moving the new film into place
         os.replace(new, film)
         if side:
             os.replace(side, sidecar_of(film))
@@ -564,16 +582,23 @@ def entry_view(project, e):
     out = {k: e.get(k) for k in ("id", "n", "t", "at", "film", "file", "sidecar", "made_by", "from", "note", "changed", "size",
                                  "frames", "fps", "pixels", "span", "edit", "problems", "gone")}
     out["state"] = st
+    if st in ("gone", "changed"):
+        q = _kept_fallback(project, e)
+        if q is not None:
+            st = out["state"] = "kept"
+            out["file"] = rel(project, q)
+            qs = sidecar_of(q)
+            out["sidecar"] = rel(project, qs) if qs.is_file() else None
     if st not in ("current", "kept"):
         out["file"] = out["sidecar"] = None
     chk = None
     if st == "current":
-        chk = check_record(project, absolute(project, e["file"]))
+        chk = check_record(project, absolute(project, out["file"]))
     elif st == "kept" and e.get("check") and absolute(project, e["check"]).is_file():
         chk = absolute(project, e["check"])
         j = load_json(chk)
         try:
-            if j and film_changed(j, os.stat(absolute(project, e["file"]))):   # a record that kept the film's size and mtime_ns, and they differ
+            if j and film_changed(j, os.stat(absolute(project, out["file"]))):   # a record that kept the film's size and mtime_ns, and they differ
                 chk = None
         except OSError:
             chk = None
@@ -843,7 +868,11 @@ def main(argv):
     import activity
     if argv and argv[0] == "_commit":   # render and patch: the job as JSON on stdin, the outcome as JSON on stdout
         import signal
-        signal.signal(signal.SIGINT, signal.SIG_IGN)   # a Ctrl-C reaches render first, once the film is in place
+        # Shield the short atomic commit from render/patch cancel signals so the ledger never splits from disk.
+        for sname in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
+            sig = getattr(signal, sname, None)
+            if sig is not None:
+                signal.signal(sig, signal.SIG_IGN)
         job, moved = json.loads(sys.stdin.read()), {}
         try:
             print(json.dumps(commit(job, moved), ensure_ascii=False))

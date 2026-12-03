@@ -73,7 +73,7 @@ from collections import deque
 from fractions import Fraction
 from pathlib import Path
 import numpy as np
-import confirm   # tools/confirm.py
+import confirm, platform_env   # tools/confirm.py, tools/platform_env.py
 
 STEP, CHANGED = 12, 0.01      # a pixel differs from a neighbour by more than STEP grey levels; frame differs: share > CHANGED
 STEP_PN, MAX_PN = 6, 0.25     # the neighbours agree: their share over STEP_PN is under MAX_PN x the smaller of the two above
@@ -95,7 +95,8 @@ def die(msg):
 def probe(video):
     """→ (width, height, rate) of the first video stream; rate is the string ffmpeg would pick (r_frame_rate, or
     avg_frame_rate when r_frame_rate is a timebase rather than a frame rate), or None when neither is usable."""
-    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+    ffprobe = platform_env.resolve_exe("ffprobe", "OVH_FFPROBE")
+    out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
                           "stream=width,height,avg_frame_rate,r_frame_rate", "-of", "json", video],
                          capture_output=True, text=True)
     st = (json.loads(out.stdout or "{}").get("streams") or [None])[0]
@@ -110,7 +111,8 @@ def probe(video):
 def frames(video, w, h, rate):
     """Decoded frames as int16 arrays, one at a time. The output is resampled to `rate` (a no-op for a constant-rate
     file), so frame i is at i / rate."""
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-map", "0:v:0", "-vf", f"scale={w}:{h},format=gray"]
+    ffmpeg = platform_env.resolve_exe("ffmpeg", "OVH_FFMPEG")
+    cmd = [ffmpeg, "-nostdin", "-v", "error", "-xerror", "-err_detect", "explode", "-i", video, "-map", "0:v:0", "-vf", f"scale={w}:{h},format=gray"]
     p = subprocess.Popen(cmd + (["-r", rate] if rate else []) + ["-f", "rawvideo", "-"], stdout=subprocess.PIPE)
     while len(buf := p.stdout.read(w * h)) == w * h:
         yield np.frombuffer(buf, np.uint8).reshape(h, w).astype(np.int16)

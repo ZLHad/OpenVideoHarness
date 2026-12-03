@@ -14,6 +14,7 @@ Prints one line per source, and the short entries (the 12 shortest). Exit: 0 non
 """
 import json, re, subprocess, sys
 from pathlib import Path
+import platform_env
 from readcheck import subtitle_check
 
 def ts(x):
@@ -33,12 +34,14 @@ def parse(srt):
     return out
 
 def tracks(video):
-    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "s", "-show_entries", "stream=index:stream_tags=language", "-of", "csv=p=0", str(video)],
+    ffprobe = platform_env.resolve_exe("ffprobe", "OVH_FFPROBE")
+    ffmpeg = platform_env.resolve_exe("ffmpeg", "OVH_FFMPEG")
+    r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "s", "-show_entries", "stream=index:stream_tags=language", "-of", "csv=p=0", str(video)],
                        capture_output=True, text=True)
     out = []
     for k, line in enumerate(l for l in r.stdout.splitlines() if l.strip()):
         lang = (line.split(",") + [""])[1] or "und"
-        x = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(video), "-map", f"0:s:{k}", "-f", "srt", "-"], capture_output=True, text=True)
+        x = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(video), "-map", f"0:s:{k}", "-f", "srt", "-"], capture_output=True, text=True)
         if x.returncode == 0: out.append((f"track {k + 1} ({lang})", parse(x.stdout)))
     return out
 

@@ -477,7 +477,7 @@ exit 2"
   else bad "settings keys: $(printf '%s' "$a" | tail -c 900)"; fi
   # the help prints the whole header; a project made under cn records the mirror in its own lockfile, so no committed one may
   x=$(bash install.sh -h); lk=$(git ls-files '*package-lock.json' | xargs grep -l 'npmmirror\|tuna.tsinghua\|hf-mirror' 2>/dev/null)
-  if case "$x" in *"--mirror cn|off"*"the first bin/vh tts with the default qwen provider"*"every bin/vh new short, promo, data or meme"*"Getting Started"*) true ;; *) false ;; esac && [ -z "$lk" ]
+  if case "$x" in *"--mirror cn|off"*"the first bin/vh tts with the default qwen provider on Apple Silicon (Linux/Windows default to edge"*"every bin/vh new short, promo, data or meme"*"Getting Started"*) true ;; *) false ;; esac && [ -z "$lk" ]
   then ok "install.sh -h prints its whole header; no committed lockfile names a mirror"
   else bad "install.sh -h or a lockfile with a mirror in it: $(printf '%s' "$x" | tail -2) | $lk"; fi
   rm -rf "$mt"
