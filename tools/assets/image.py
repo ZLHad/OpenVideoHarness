@@ -254,6 +254,7 @@ def codex_picture(prompt, aspect, alpha, timeout, refs=()):
     exe = platform_env.which("codex")
     if not exe:
         raise Usage("the codex CLI is not installed (npm install -g @openai/codex, then codex login with ChatGPT): or --provider gemini")
+    exe = os.path.abspath(exe)   # keep a POSIX relative-PATH binary runnable after switching cwd to the temp dir
     token = f"ovh-{os.getpid()}-{int(time.time() * 1000)}"
     what = ("create exactly one image" if not refs else "edit the attached image, creating exactly one image" if len(refs) == 1
             else f"edit the {len(refs)} attached images, numbered in the order attached, into exactly one image")
@@ -796,7 +797,7 @@ def main(argv):
     if getattr(a, "json", False):
         out = sys.stderr
         A.out = sys.stderr
-    if a.cmd in ("gen", "cutout") and not (platform_env.which("ffmpeg") and platform_env.which("ffprobe")):
+    if a.cmd in ("gen", "cutout") and not platform_env.which("ffmpeg"):
         print(f"{PROG} {a.cmd}: needs ffmpeg and ffprobe (bin/vh doctor)", file=sys.stderr)
         return 2
     try:

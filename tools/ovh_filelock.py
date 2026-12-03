@@ -30,6 +30,7 @@ if sys.platform == "win32":
 
     _GENERIC_WRITE = 0x40000000
     _GENERIC_READ = 0x80000000
+    _FILE_LIST_DIRECTORY = 0x0001
     _FILE_READ_ATTRIBUTES = 0x0080
     _DELETE = 0x00010000
     _FILE_SHARE_READ = 0x00000001
@@ -45,6 +46,8 @@ if sys.platform == "win32":
     _FILE_BEGIN = 0
     _VOLUME_NAME_DOS = 0x0
     _FILE_DISPOSITION_INFO_CLASS = 4
+    _FILE_ATTRIBUTE_TAG_INFO_CLASS = 9
+    _REPARSE_TAG_NAME_SURROGATE = 0x20000000   # IsReparseTagNameSurrogate: symlinks and junctions, not OneDrive cloud tags
 
     class _OVERLAPPED(ctypes.Structure):
         _fields_ = [
@@ -75,6 +78,9 @@ if sys.platform == "win32":
     class _FILE_DISPOSITION_INFO(ctypes.Structure):
         _fields_ = [("DeleteFile", ctypes.c_ubyte)]
 
+    class _FILE_ATTRIBUTE_TAG_INFO(ctypes.Structure):
+        _fields_ = [("FileAttributes", wintypes.DWORD), ("ReparseTag", wintypes.DWORD)]
+
     _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _kernel32.LockFileEx.argtypes = [
         ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32,
@@ -99,6 +105,12 @@ if sys.platform == "win32":
     _kernel32.CreateFileW.restype = ctypes.c_void_p
     _kernel32.GetFileInformationByHandle.argtypes = [ctypes.c_void_p, ctypes.POINTER(_BY_HANDLE_FILE_INFORMATION)]
     _kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+    _kernel32.GetFileInformationByHandleEx.argtypes = [
+        ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+    ]
+    _kernel32.GetFileInformationByHandleEx.restype = wintypes.BOOL
+    _kernel32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    _kernel32.CreateEventW.restype = ctypes.c_void_p
     _kernel32.GetFinalPathNameByHandleW.argtypes = [
         ctypes.c_void_p, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD,
     ]
@@ -135,11 +147,17 @@ def acquire(file_or_fd, *, shared=False, blocking=True):
                 _kernel32.CancelIoEx(handle, ctypes.byref(ov))
                 done = ctypes.c_uint32()
                 if _kernel32.GetOverlappedResult(handle, ctypes.byref(ov), ctypes.byref(done), 1):
-                    # Lock completed before CancelIoEx took effect; release and wait if async so ov_un outlives I/O.
-                    ov_un = _OVERLAPPED()
-                    if not _kernel32.UnlockFileEx(handle, 0, 1, 0, ctypes.byref(ov_un)):
-                        if ctypes.get_last_error() == ERROR_IO_PENDING:
-                            _kernel32.GetOverlappedResult(handle, ctypes.byref(ov_un), ctypes.byref(done), 1)
+                    # Lock completed before CancelIoEx took effect; use a dedicated event so concurrent I/O on the same
+                    # handle cannot wake GetOverlappedResult before UnlockFileEx finishes.
+                    ev = _kernel32.CreateEventW(None, 1, 0, None)
+                    try:
+                        ov_un = _OVERLAPPED(hEvent=ev or None)
+                        if not _kernel32.UnlockFileEx(handle, 0, 1, 0, ctypes.byref(ov_un)):
+                            if ctypes.get_last_error() == ERROR_IO_PENDING:
+                                _kernel32.GetOverlappedResult(handle, ctypes.byref(ov_un), ctypes.byref(done), 1)
+                    finally:
+                        if ev:
+                            _kernel32.CloseHandle(ev)
                 raise OSError(errno.EINVAL, "ovh_filelock requires a synchronous file handle")
             if not blocking and err == ERROR_LOCK_VIOLATION:
                 raise BlockingIOError(errno.EAGAIN, "file is locked")
@@ -289,13 +307,14 @@ def _win_inside_root(final_path, root_final):
 
 @contextlib.contextmanager
 def _win_pin_parents(root_real, parent_parts):
-    """Pin root_real and each parent directory without FILE_SHARE_DELETE so no concurrent junction swap can occur
-    while creating, opening, or unlinking the leaf entry inside it."""
+    """Pin root_real and each parent directory with FILE_LIST_DIRECTORY (participates in MS-FSA share checks) and
+    without FILE_SHARE_DELETE so no concurrent junction swap/rename can occur while operating on the leaf entry."""
+    dir_access = _FILE_LIST_DIRECTORY | _FILE_READ_ATTRIBUTES
     share_dir = _FILE_SHARE_READ | _FILE_SHARE_WRITE
     dir_flags = _FILE_FLAG_BACKUP_SEMANTICS | _FILE_FLAG_OPEN_REPARSE_POINT
     handles = []
     try:
-        rh = _kernel32.CreateFileW(str(root_real), _FILE_READ_ATTRIBUTES, share_dir, None,
+        rh = _kernel32.CreateFileW(str(root_real), dir_access, share_dir, None,
                                    _OPEN_EXISTING, _FILE_FLAG_BACKUP_SEMANTICS, None)
         if rh is None or rh == _INVALID_HANDLE_VALUE:
             raise ctypes.WinError(ctypes.get_last_error())
@@ -304,7 +323,7 @@ def _win_pin_parents(root_real, parent_parts):
         cur = root_real
         for seg in parent_parts:
             cur = cur / seg
-            dh = _kernel32.CreateFileW(str(cur), _FILE_READ_ATTRIBUTES, share_dir, None,
+            dh = _kernel32.CreateFileW(str(cur), dir_access, share_dir, None,
                                        _OPEN_EXISTING, dir_flags, None)
             if dh is None or dh == _INVALID_HANDLE_VALUE:
                 raise ctypes.WinError(ctypes.get_last_error())
@@ -418,8 +437,16 @@ def unlink_nofollow(path, *, root=None):
                 if not _kernel32.GetFileInformationByHandle(h, ctypes.byref(info)):
                     raise ctypes.WinError(ctypes.get_last_error())
                 attrs = info.dwFileAttributes
-                if (attrs & _FILE_ATTRIBUTE_DIRECTORY) and not (attrs & _FILE_ATTRIBUTE_REPARSE_POINT):
-                    raise OSError(errno.EISDIR, "refusing to unlink directory", str(path))
+                if attrs & _FILE_ATTRIBUTE_DIRECTORY:
+                    # Allow unlinking only name-surrogate directory symlinks/junctions, never real or cloud directories.
+                    is_surrogate = False
+                    if attrs & _FILE_ATTRIBUTE_REPARSE_POINT:
+                        tag_info = _FILE_ATTRIBUTE_TAG_INFO()
+                        if _kernel32.GetFileInformationByHandleEx(h, _FILE_ATTRIBUTE_TAG_INFO_CLASS,
+                                                                  ctypes.byref(tag_info), ctypes.sizeof(tag_info)):
+                            is_surrogate = bool(tag_info.ReparseTag & _REPARSE_TAG_NAME_SURROGATE)
+                    if not is_surrogate:
+                        raise OSError(errno.EISDIR, "refusing to unlink directory", str(path))
                 if root_final is not None and not _win_inside_root(_win_final_path(h), root_final):
                     raise OSError(errno.ELOOP, "path escapes root via reparse point", str(path))
                 disp = _FILE_DISPOSITION_INFO(1)

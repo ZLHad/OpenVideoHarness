@@ -447,9 +447,32 @@ def has_ancestor_cmd(pid, pattern, limit=16):
                 created[p] = float(t) if isinstance(t, (int, float)) and not isinstance(t, bool) else None
         if n not in table:
             return None
-        for _, _, _, cmdline in walk_ancestors(table, n, limit=limit, created=created):
+        os_roots = {"system", "system idle process", "smss.exe", "csrss.exe", "wininit.exe", "services.exe", "lsass.exe", "winlogon.exe"}
+        seen_ids = set()
+        p = n
+        for _ in range(limit):
+            if p <= 1 or p in seen_ids:
+                return False
+            row = table.get(p)
+            if not row:
+                return False
+            seen_ids.add(p)
+            ppid, name, cmdline = row
+            if name.lower() in os_roots:
+                return False
+            if not cmdline:
+                return None   # unreadable CommandLine on a non-OS ancestor: cannot rule out match
             if rx.search(cmdline):
                 return True
+            nxt = _valid_pid(ppid)
+            if nxt is None or nxt <= 1 or nxt not in table:
+                return False
+            tn, tp = created.get(nxt), created.get(p)
+            if tn is None or tp is None:
+                return None
+            if tn > tp + 0.05:
+                return False   # original parent already exited and its PID was reused
+            p = nxt
         return False
     p = n
     for _ in range(limit):
