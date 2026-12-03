@@ -91,6 +91,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
 import { openFilm } from "./host.mjs";
 import { HOOK, check as checkGlyphs, collectDom, merge as mergeGlyphs, report as glyphReport } from "./glyphs.mjs";
@@ -103,7 +104,7 @@ import { CACHE, ChunkCache } from "./cache.mjs";                                
 import { MAX_SAMPLES, blurs, meanFilter, offsets, pageBounds, runBounds } from "./blur.mjs";   // --motion-blur's sub-frames
 
 process.stdout.on("error", (e) => { if (e.code !== "EPIPE") throw e; });
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HELP = fs.readFileSync(new URL(import.meta.url), "utf8").split("\nimport ")[0].replace(/^\/\/ ?/gm, "");
 const argv = process.argv.slice(2);
 if (!argv.length || argv.includes("-h") || argv.includes("--help")) { process.stdout.write(HELP.trimEnd() + "\n"); process.exit(argv.length ? 0 : 2); }
@@ -309,7 +310,7 @@ const keepFinished = () => {
   return k;
 };
 const keptSay = (k) => `${k} of ${plan.length} chunks are kept in ${rel(parts)}: the same command again draws only the rest (a changed page starts over)`;
-for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.once(sig, () => {   // the lock goes on exit; the browsers and their profiles too (tools/textcheck/browser.mjs)
+for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143], ...(process.platform === "win32" ? [["SIGBREAK", 143]] : [])]) process.once(sig, () => {   // the lock goes on exit; the browsers and their profiles too (tools/textcheck/browser.mjs)
   for (const ff of encoders) ff.kill("SIGKILL");
   const k = keepFinished();
   console.error(`render: stopped (${sig}); ` + (k ? keptSay(k) : "the chunks so far are deleted"));

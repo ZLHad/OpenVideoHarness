@@ -1569,9 +1569,17 @@ cmd_scout() { [ $# -gt 0 ] || { cmd_usage scout >&2; exit 2; }; python3 "$ROOT/t
 cmd_ref() { [ $# -gt 0 ] || { cmd_usage ref >&2; exit 2; }; python3 "$ROOT/tools/scout/refs.py" "$@"; }        # stdlib; the look as scout's
 cmd_web() { # stdlib + the existing Chrome CDP transport; Obscura is an explicit optional provider
   [ $# -gt 0 ] || { cmd_usage web >&2; exit 2; }
-  local b=""
+  local b="" pid=0 rc=0
   case "$1" in fetch|shot) b=$(film_browser web "${2:-}" 2>/dev/null) || b="" ;; esac
-  CHROME_PATH="${b:-${CHROME_PATH:-}}" python3 "$ROOT/tools/web/web.py" "$@"
+  # Forward INT/TERM/HUP to web.py and wait for it to clean up Node, Chrome, its profile and any unfinished capture dir.
+  CHROME_PATH="${b:-${CHROME_PATH:-}}" python3 "$ROOT/tools/web/web.py" "$@" & pid=$!
+  trap 'kill -TERM "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; if [ -n "$ACT_RUN" ]; then ctrl_c_exit; else trap - INT EXIT; kill -INT $$; fi' INT
+  trap 'kill -TERM "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; trap - TERM EXIT; kill -TERM $$' TERM
+  trap 'kill -HUP "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; trap - HUP EXIT; kill -HUP $$' HUP
+  wait "$pid" || rc=$?
+  trap - TERM HUP
+  if [ -n "$ACT_RUN" ] && [ "${BASH_SUBSHELL:-0}" = 0 ]; then trap ctrl_c_exit INT; else trap - INT; fi
+  return "$rc"
 }
 cmd_hf() { [ $# -gt 0 ] || { cmd_usage hf >&2; exit 2; }   # stdlib; add runs HyperFrames' own add
   case "${1:-}" in -h|--help) ;; *) hf_chrome_mirror "$(arg_dir "${@:2}")" || true ;; esac   # with the mirror on: its Chrome first, from there
