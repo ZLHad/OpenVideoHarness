@@ -7,9 +7,10 @@
 // under a name nothing has (<stem>.new.mp4, <stem>.new-2.mp4 …) and the caller says so and exits 1.
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PY = path.join(HERE, "..", "versions.py");
 export const there = (f) => { try { fs.lstatSync(f); return true; } catch { return false; } };   // a dangling link is there too
 

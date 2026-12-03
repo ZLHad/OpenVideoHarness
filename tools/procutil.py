@@ -256,7 +256,8 @@ def start_time(pid):
     if sys.platform == "win32":
         live, st = _win_handle_state(n)
         return st if live else None
-    return elapsed_start(_ps_text(n, "etime="))
+    t = lstart(_ps_text(n, "lstart="))
+    return t if t is not None else elapsed_start(_ps_text(n, "etime="))
 
 
 def process_info(pid):
@@ -313,10 +314,10 @@ def can_inspect():
     return bool(ps("-o", "pid=", "-p", str(os.getpid())))
 
 
-def walk_descendants(pairs, pid, created=None):
+def walk_descendants(pairs, pid, created=None, *, tol=0.05):
     """Given iterable of (child_pid, parent_pid), return all descendant pids of pid.
     When created ({pid: epoch}) is supplied, edges without valid parent/child timestamps or where parent started
-    after child (>0.05 s) are ignored (reused PPID)."""
+    after child (>tol s) are ignored (reused PPID)."""
     root = int(pid)
     root_t = None
     if created is not None:
@@ -328,7 +329,7 @@ def walk_descendants(pairs, pid, created=None):
         c, p = int(child), int(parent)
         if created is not None:
             tp, tc = created.get(p), created.get(c)
-            if tp is None or tc is None or tp > tc + 0.05 or tc < root_t - 0.05:
+            if tp is None or tc is None or tp > tc + tol or tc < root_t - tol:
                 continue
         kids.setdefault(p, []).append(c)
     out, todo, seen = [], list(kids.get(root, [])), {root}
@@ -364,15 +365,24 @@ def descendants_info(pid, *, expected_start=None):
             if rt is None or abs(rt - float(expected_start)) > 0.005:
                 return []
         return [(c, created.get(c)) for c in walk_descendants(pairs, n, created=created)]
-    rows = ps("-A", "-o", "pid=", "-o", "ppid=")
+    rows = ps("-A", "-o", "pid=", "-o", "ppid=", "-o", "lstart=")
     if not rows:
         return None
-    pairs = []
+    pairs, created = [], {}
     for row in rows:
-        a = row.split()
-        if len(a) == 2 and a[0].isdigit() and a[1].isdigit():
-            pairs.append((int(a[0]), int(a[1])))
-    return [(c, None) for c in walk_descendants(pairs, n)]
+        m = re.match(r"\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s*$", row)
+        if not m:
+            continue
+        c, p, ts = int(m.group(1)), int(m.group(2)), lstart(m.group(3))
+        pairs.append((c, p))
+        if ts is not None:
+            created[c] = ts
+    if expected_start is not None:
+        rt = created.get(n)
+        if rt is None or abs(rt - float(expected_start)) > 0.001:
+            return []
+    # POSIX reparents orphaned children to PID 1 on parent exit, so live ps -A pairs need no DST-sensitive tp <= tc filter.
+    return [(c, created.get(c)) for c in walk_descendants(pairs, n)]
 
 
 def descendants(pid):
@@ -629,6 +639,55 @@ def send_signal(pid, sig, *, expected_start=None):
         return True
     except OSError:
         return False
+
+
+def kill_process_group(pid, *, expected_start=None):
+    """Force-terminate pid (and its POSIX process group when distinct from our own), checking expected_start if given."""
+    n = _valid_pid(pid)
+    if n is None:
+        return False
+    if sys.platform == "win32":
+        return send_signal(n, signal.SIGTERM, expected_start=expected_start)
+    if expected_start is not None:
+        cur = lstart(_ps_text(n, "lstart="))
+        if cur is None or abs(cur - float(expected_start)) > 0.001:
+            return False
+    try:
+        pgid = os.getpgid(n)
+        if pgid > 1 and pgid != os.getpgrp():
+            os.killpg(pgid, signal.SIGKILL)
+            return True
+    except OSError:
+        pass
+    return send_signal(n, signal.SIGKILL)
+
+
+def kill_win_matching_cmdline(*needles, min_start=None):
+    """Windows fallback: terminate live processes whose CommandLine contains every needle (case-insensitive)."""
+    if sys.platform != "win32":
+        return 0
+    terms = [str(x).lower() for x in needles if x]
+    if not terms:
+        return 0
+    rows = _win_cim_processes()
+    if not rows:
+        return 0
+    me = os.getpid()
+    killed = 0
+    for r in rows:
+        pid = _valid_pid(r.get("ProcessId"))
+        if pid is None or pid == me:
+            continue
+        cmd = str(r.get("CommandLine") or "").lower()
+        if not cmd or not all(t in cmd for t in terms):
+            continue
+        created = r.get("Created")
+        ct = float(created) if isinstance(created, (int, float)) and not isinstance(created, bool) else None
+        if min_start is not None and ct is not None and ct < float(min_start) - 1.0:
+            continue
+        if send_signal(pid, signal.SIGTERM, expected_start=ct):
+            killed += 1
+    return killed
 
 
 def kill_tree(proc):

@@ -6,9 +6,10 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { launchTab } from "../textcheck/browser.mjs";
+import { fileURLToPath } from "node:url";
+import { insideDir, launchTab } from "../textcheck/browser.mjs";
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HARNESS = path.resolve(HERE, "..", "..");
 const RUNTIME = path.join("node_modules", "hyperframes", "dist", "hyperframe.runtime.iife.js");
 export const PAGES = ["film.html", "index.html", "studio.html"];   // what a project folder offers, in this order
@@ -80,9 +81,11 @@ function serve(root, pageUrl, pageFile, inject, extra, served, sent = new Map())
       note(extra[rel.slice(6)]);
       return fs.createReadStream(extra[rel.slice(6)]).pipe(res);
     }
-    const f = path.join(root, rel);
+    if (rel.includes("\0")) { res.writeHead(400); return res.end(); }
+    if (process.platform === "win32" && (rel.includes("\\") || /^\/+[A-Za-z]:/.test(rel))) { res.writeHead(404); return res.end(); }
+    const f = path.resolve(root, "." + rel);
     let ok = false;
-    try { ok = f.startsWith(root + path.sep) && fs.statSync(f).isFile(); } catch { /* missing */ }
+    try { ok = insideDir(f, root) && fs.statSync(f).isFile(); } catch { /* missing */ }
     if (!ok) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { "content-type": TYPES[path.extname(f).toLowerCase()] || "application/octet-stream", "cache-control": "no-store" });
     note(f);
@@ -154,7 +157,7 @@ export async function openFilm(target, o = {}) {
   const page = findPage(target);
   const real = path.join(fs.realpathSync(path.dirname(page)), path.basename(page));   // its folder's real path (a linked page stays the link)
   const root = o.root ? fs.realpathSync(o.root) : path.dirname(real);
-  const inRoot = real.startsWith(root + path.sep);
+  const inRoot = insideDir(real, root);
   const pageRel = inRoot ? path.relative(root, real).split(path.sep).join("/") : path.basename(page);
   const pageUrl = inRoot ? pageRel : `__vh/page/${pageRel}`;
   const info = readPage(page);

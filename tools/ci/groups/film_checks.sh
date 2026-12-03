@@ -91,6 +91,10 @@ for (const exe of process.argv.slice(1)) {
   else bad "browser start, once more: $a"; fi
   a=$(vh frames tools/film/fixture --at 5 --out "$t/e" 2>&1); rc=$?
   case "$rc:$a" in 2:*"outside the film"*) ok "frames: a time outside the film exits 2" ;; *) bad "frames outside the film: exit $rc: $(printf '%s' "$a" | tail -c 600)" ;; esac
+  # WebSocket CDP transport (--remote-debugging-port=0, default on Windows): real headless browser draws the same frame
+  a=$(OVH_CDP_TRANSPORT=ws vh frames tools/film/fixture --at 0.5 --out "$t/ws" 2>&1); rc=$?
+  if [ "$rc" = 0 ] && [ -s "$t/ws/index-t0000.500.png" ]; then ok "browser (ws): headless Chrome draws a frame over loopback WebSocket CDP"
+  else bad "browser (ws) frame (exit $rc): $(printf '%s' "$a" | tail -c 400)"; fi
   if command -v ffmpeg >/dev/null; then
     a=$(vh frames tools/film/fixture --strip 1:1.5 --fps 10 --out "$t/f" 2>&1); rc=$?
     if [ $rc = 0 ] && [ -s "$t/f/index-strip-1-1.5.jpg" ] && [ "$(ls "$t/f/index-strip-1-1.5" | wc -l | tr -d ' ')" = 5 ]; then ok "frames --strip: every frame of a span and one picture of them"

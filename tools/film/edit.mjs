@@ -17,11 +17,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
 import { openFilm, HostError } from "./host.mjs";
 import { frameAt, frameFrom, rateOf } from "./timegrid.mjs";
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const EDIT = "edit.json";
 export const PAGES_DIR = path.join(HERE, "pages");
 export class EditError extends Error { constructor(msg, code = 2) { super(msg); this.code = code; } }
@@ -399,7 +400,7 @@ export async function allFacts(project, doc, o, only = null) {
   return out;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
   const [cmd, target, flag, browser] = process.argv.slice(2);
   if (cmd !== "facts" || !target || flag !== "--browser" || !browser) { console.error("usage: node tools/film/edit.mjs facts <project> --browser <chrome>"); process.exit(2); }
   const project = editProject(target);

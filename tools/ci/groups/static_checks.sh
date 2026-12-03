@@ -94,4 +94,6 @@ AWK
   # cross-platform primitives: fcntl / O_NOFOLLOW only in tools/ovh_filelock.py, killpg / getpgid only in tools/procutil.py,
   # plus behavioral tests for ovh_filelock, procutil, platform_env and keys' wincred backend
   if out=$(python3 "$ROOT/tools/ci/py/static_checks/portable_primitives.py" 2>&1 </dev/null); then ok "portable primitives: $out"; else echo "$out"; bad "portable primitives"; fi
+  # cross-platform browser CDP transport & Node path hygiene (WebSocket CDP stub, 12 MB frame, stuck kill, fileURLToPath guard)
+  if out=$(python3 "$ROOT/tools/ci/py/static_checks/browser_portable.py" 2>&1 </dev/null); then ok "browser portable: $out"; else echo "$out"; bad "browser portable"; fi
 }

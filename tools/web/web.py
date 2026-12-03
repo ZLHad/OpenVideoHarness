@@ -45,13 +45,13 @@ browser targets are not covered, and DNS rebinding is not contained. Obscura use
 grep: "hits"; list: "captures"; install: "install"), the lines on stderr. Exit: 0 ·
 1 the page could not be opened or the install failed · 2 usage.
 """
-import argparse, datetime, hashlib, html, json, os, platform, re, shutil, subprocess, sys, tarfile, tempfile
+import argparse, datetime, hashlib, html, json, os, platform, re, shutil, signal, subprocess, sys, tarfile, tempfile, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
     sys.path[0] = str(Path(__file__).resolve().parents[1])
-import platform_env   # noqa: E402
+import platform_env, procutil   # noqa: E402
 
 PROG = "bin/vh web"
 FOLDER = Path("research") / "web"
@@ -67,6 +67,12 @@ class Usage(Exception):
 
 class Failed(Exception):
     """The page or the install failed: exit 1."""
+
+
+class _SignalExit(BaseException):
+    """Caught SIGTERM/SIGHUP during Chrome capture; re-delivered after temp/capture cleanup."""
+    def __init__(self, signum):
+        self.signum = signum
 
 
 def say(*a):
@@ -111,7 +117,7 @@ def chrome():
 def browser_env(home):
     # Node options, provider keys, GitHub tokens and authentication helpers are deliberately not inherited.
     names = ("PATH", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE", "SYSTEMROOT", "WINDIR", "DISPLAY", "WAYLAND_DISPLAY",
-             "OVH_PAGE_TIMEOUT")   # the page tools' own allowance for a slow machine (tools/textcheck/browser.mjs launchTab)
+             "OVH_PAGE_TIMEOUT", "OVH_CDP_TRANSPORT")   # page timeout + optional POSIX WebSocket CDP transport override
     env = {k: os.environ[k] for k in names if k in os.environ}
     env.update(XDG_CONFIG_HOME=str(Path(home) / "config"), XDG_CACHE_HOME=str(Path(home) / "cache"))
     # The isolation boundary is the throwaway --user-data-dir, not $HOME. On macOS the Security
@@ -123,6 +129,11 @@ def browser_env(home):
         env["USERPROFILE"] = env["HOME"]
     else:
         env.update(HOME=home, USERPROFILE=home)
+        if sys.platform == "win32":
+            # Keep Chrome's os.tmpdir() profile inside home so even a hard Job Object timeout leaves no temp profile behind.
+            wtmp = Path(home) / "tmp"
+            wtmp.mkdir(parents=True, exist_ok=True)
+            env.update(TMP=str(wtmp), TEMP=str(wtmp))
     return env
 
 
@@ -255,20 +266,135 @@ def run_chrome(exe, a, dump, shot):
               "timeout": a.timeout, "wait": a.wait, "selector": getattr(a, "selector", None),
               "allowPrivate": a.allow_private_network, "budget": chrome_budget(a)}
     budget = config["budget"] + 30   # chrome.mjs ends itself at its own budget, and says where it was; this is the backstop
-    try:
-        with tempfile.TemporaryDirectory(prefix="vh-web-home-") as home:
-            with subprocess.Popen([node, str(HERE / "chrome.mjs")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=browser_env(home)) as proc:
+    def _extract_profiles(kids, home_dir):
+        allowed_parents = {Path(tempfile.gettempdir()).resolve(), (Path(home_dir) / "tmp").resolve()}
+        found = []
+        for k, _ in kids:
+            info = procutil.process_info(k)
+            if not isinstance(info, tuple):
+                continue
+            for m in re.finditer(r'--user-data-dir=(?:"([^"]+)"|(.+?)(?=\s+--|$))', info[2]):
+                p = (m.group(1) or m.group(2) or "").strip()
+                if not p or os.path.islink(p):
+                    continue
+                pp = Path(p)
                 try:
-                    stdout, stderr = proc.communicate(json.dumps(config), timeout=budget)
-                except subprocess.TimeoutExpired:
-                    proc.terminate()   # browser.mjs cleans its browser group and temporary profile on SIGTERM
+                    if pp.name.startswith("vh-textcheck-") and pp.parent.resolve() in allowed_parents and pp.is_dir():
+                        found.append(str(pp))
+                except OSError:
+                    pass
+        return found
+
+    def _hard_kill(proc, guard, home_dir, proc_start):
+        kids = procutil.descendants_info(proc.pid, expected_start=proc_start) or []
+        profiles = _extract_profiles(kids, home_dir) if sys.platform != "win32" else []
+        guard.kill()
+        for k, k_start in kids:
+            # On POSIX browser.mjs launches Chrome in its own detached session (pgid == k), so kill_tree on node alone
+            # does not reach Chrome when node was paused/unresponsive; terminate surviving descendants and their groups.
+            procutil.kill_process_group(k, expected_start=k_start)
+        if sys.platform == "win32" and not guard.attached:
+            # Nested Job Object assignment can be rejected by an incompatible parent job; sweep any Chrome helpers
+            # launched under this invocation's unique home/tmp directory even if node already exited.
+            procutil.kill_win_matching_cmdline("--user-data-dir", str(Path(home_dir) / "tmp"), min_start=proc_start)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and any(procutil.alive(k) for k, _ in kids):
+            time.sleep(0.05)
+        for p in profiles:
+            shutil.rmtree(p, ignore_errors=True)
+
+    def _stop_child(proc, guard, home_dir, proc_start, sig, wait_s):
+        if sys.platform == "win32":
+            _hard_kill(proc, guard, home_dir, proc_start)
+            return
+        try:
+            proc.send_signal(sig)
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=wait_s)
+        except subprocess.TimeoutExpired:
+            _hard_kill(proc, guard, home_dir, proc_start)
+
+    caught_signal = None
+    cleaning = False
+    installed = []
+    if sys.platform != "win32" and threading.current_thread() is threading.main_thread():
+        def _on_sig(signum, _frame):
+            nonlocal caught_signal
+            if caught_signal is None:
+                caught_signal = signum
+            if not cleaning:
+                raise _SignalExit(signum)
+        for sname in ("SIGTERM", "SIGHUP"):
+            sig = getattr(signal, sname, None)
+            if sig is not None and signal.getsignal(sig) == signal.SIG_DFL:
+                signal.signal(sig, _on_sig)
+                installed.append((sig, signal.SIG_DFL))
+
+    try:
+        try:
+            with tempfile.TemporaryDirectory(prefix="vh-web-home-") as home:
+                home_dir = str(Path(home).resolve())
+                # Keep stdin as a pipe so chrome.mjs blocks on readFileSync(0) until ProcessTreeGuard attaches the Win32
+                # Job Object (when allowed by the parent job; otherwise _hard_kill/finally also sweeps home/tmp helpers),
+                # while stdout/stderr use TemporaryFile to avoid Windows BufferedReader pipe-lock deadlocks.
+                with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
+                    proc = subprocess.Popen([node, str(HERE / "chrome.mjs")], stdin=subprocess.PIPE, stdout=out_f, stderr=err_f,
+                                            env=browser_env(home_dir), **procutil.popen_group_kwargs())
+                    proc_start = procutil.start_time(proc.pid)
+                    attached = False
                     try:
-                        proc.communicate(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        proc.communicate()
-                    raise Failed(f"Chrome did not finish in {budget:.0f} s")
+                        with procutil.ProcessTreeGuard(proc) as guard:
+                            attached = guard.attached
+                            try:
+                                try:
+                                    proc.stdin.write(json.dumps(config).encode("utf-8"))
+                                    proc.stdin.close()
+                                except OSError:
+                                    pass
+                                proc.wait(timeout=budget)
+                            except KeyboardInterrupt:
+                                cleaning = True
+                                _stop_child(proc, guard, home_dir, proc_start, signal.SIGINT, 5)
+                                raise
+                            except _SignalExit as exc:
+                                cleaning = True
+                                caught_signal = exc.signum
+                                _stop_child(proc, guard, home_dir, proc_start, signal.SIGTERM, 5)
+                            except subprocess.TimeoutExpired:
+                                cleaning = True
+                                _stop_child(proc, guard, home_dir, proc_start, signal.SIGTERM, 10)
+                                raise Failed(f"Chrome did not finish in {budget:.0f} s")
+                            except BaseException:
+                                cleaning = True
+                                _stop_child(proc, guard, home_dir, proc_start, signal.SIGTERM, 5)
+                                raise
+                    finally:
+                        if sys.platform == "win32" and not attached:
+                            wtmp = Path(home_dir) / "tmp"
+                            if proc.returncode != 0 or (wtmp.is_dir() and any(wtmp.iterdir())):
+                                procutil.kill_win_matching_cmdline("--user-data-dir", str(wtmp), min_start=proc_start)
+                                time.sleep(0.2)
+                    if caught_signal is None:
+                        out_f.seek(0)
+                        err_f.seek(0)
+                        stdout = out_f.read().decode("utf-8", "replace")
+                        stderr = err_f.read().decode("utf-8", "replace")
+        except _SignalExit as exc:
+            caught_signal = exc.signum
+        finally:
+            for sig, prev in installed:
+                try:
+                    signal.signal(sig, prev)
+                except (OSError, ValueError):
+                    pass
+        if caught_signal is not None:
+            raise _SignalExit(caught_signal)
         if proc.returncode:
             raise Failed(f"Chrome could not capture the page: {stderr.strip()[-1000:] or 'no message'}")
         info = json.loads(stdout)
@@ -361,7 +487,7 @@ def capture(a, kind):
             raw, info = run(exe, a.url, dump=dump, a=a)
         else:
             raw, info = run(exe, a.url, dump=dump, a=a)
-    except Failed:
+    except BaseException:
         shutil.rmtree(d, ignore_errors=True)
         raise
     page = d / DUMPS[dump]
@@ -606,6 +732,9 @@ def main(argv):
     except Failed as e:
         print(f"✗ {e}", file=sys.stderr)
         return 1
+    except _SignalExit as e:
+        procutil.send_signal(os.getpid(), e.signum)
+        return 128 + e.signum
     if a.json:
         print(json.dumps(r, ensure_ascii=False, indent=2))
     return 0
