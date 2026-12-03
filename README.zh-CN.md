@@ -30,17 +30,25 @@
 
 <p align="center"><sub>动手前可以先看一遍。5 分 17 秒的介绍片，中文配音和字幕：v0.10.0 的安装和用法，一支 33 分钟的真片怎么一步步做出来，在 Studio 里怎么审。点图到官网带声音看，或下载 <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-1080p-3750c1a5.mp4">1080p</a>（164 MB）/ <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-4k-1cf1059a.mp4">4K</a>（740 MB）。这支片子也是用它做的。</sub></p>
 
-需要 macOS 或 Linux、Git、Node.js ≥ 22、Chrome、FFmpeg、Python 3 和 [uv](https://github.com/astral-sh/uv)，以及已登录的 Claude Code 或 Codex。[完整要求](#要求成本和限制)
+需要 Git、Node.js ≥ 22、Chrome、FFmpeg、Python 3.9 及以上版本和 [uv](https://github.com/astral-sh/uv)，以及已登录的 Claude Code 或 Codex。[完整要求](#要求成本和限制)
+
+**macOS 或 Linux**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install.sh | bash
+```
+
+**Windows PowerShell 5.1 或 PowerShell 7 及以上版本**
+
+```powershell
+irm https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install.ps1 | iex
 ```
 
 > 想体验 Studio App，也可以安装 [Studio v0.10.0](#打开-studio)。
 
 装好后，在 Claude Code 或 Codex 里开始做片。
 
-- **终端**。在默认安装目录运行 `cd ~/OpenVideoHarness && codex` 或 `cd ~/OpenVideoHarness && claude`，再发送需求。
+- **终端**。运行 `cd ~/OpenVideoHarness` 进入默认安装目录，启动 `codex` 或 `claude`，再发送需求。
 - **Claude Code 或 Codex 的桌面 App**。把安装目录（默认 `~/OpenVideoHarness`）当作项目打开，直接发送需求。
 - **在别的文件夹里**。安装时已经给 Claude Code 和 Codex 各注册了一个叫 `open-video-harness` 的 skill。所以不管开着哪个项目，说一句"做一支视频……"，agent 都会找到工作台照着做。片子默认建在工作台的 `projects/` 下，想放在别处就说一声。只想装这个 skill，见[安装选项](#安装更新和国内网络)。
 
@@ -407,10 +415,10 @@ AI 听不见，所以声音尽量做成能计算、能测量的。
 
 | 需要 | 用来做什么 |
 |---|---|
-| macOS 或 Linux、git | 基础（Windows 没有测过） |
+| macOS、Linux 或 Windows，Git | 核心命令行（Windows 用 `bin\ovh.cmd`） |
 | Node.js ≥ 22、Google Chrome | 在浏览器里画帧 |
 | FFmpeg | 编码、混音、检查 |
-| Python 3 + [uv](https://github.com/astral-sh/uv) | 声音工具、联系表、Manim；依赖第一次用时装进 uv 的缓存 |
+| Python 3.9 及以上版本和 [uv](https://github.com/astral-sh/uv) | 声音工具、联系表、Manim，依赖第一次用时装进 uv 的缓存 |
 | Apple Silicon | 本地 Qwen3-TTS 配音和本地逐字对时（换云端配音就不需要） |
 | LaTeX | Manim 里的公式 |
 | Blender 5.2 | 只有路径追踪的镜头和整理 3D 模型才要；沙箱目前只在 macOS 上有 |
@@ -441,7 +449,9 @@ bash install.sh --studio                          # 安装 Skills 和 Studio 体
 bash install.sh --no-skill                       # 不注册全局 skill
 ```
 
-- 安装结束时会说明这台机器能否制作第一支片子、缺什么以及怎么补。完整报告可运行 `bin/vh doctor`。
+在 Windows 上运行 `.\install.ps1 -Help` 可查看对应的 PowerShell 选项，运行 `.\install.ps1 -DryRun` 可检查依赖并预览安装步骤。
+
+- 安装结束时会说明这台机器能否制作第一支片子、缺什么以及怎么补。完整报告可运行 `bin/vh doctor`，Windows 上用 `bin\ovh.cmd doctor`。
 - 安装脚本只拉最新的一个提交，仓库本身下载约 110 MB、占约 230 MB 磁盘，依赖和参考仓库另算；想参与贡献或翻历史，就正常 `git clone`，再运行 `bin/vh setup`。
 - 更新：用同样的参数再运行一次安装命令（或者 `git pull`）；`LOCAL.md` 和 `projects/` 不动，要覆盖你改过的文件时会先停下来。装出去的 skill 是指回克隆里 `skills/` 的短桩，跟着一起更新；少数要重装的时候（`bin/vh install-skill`），`bin/vh doctor` 会说。
 - 样片的视频不在 git 里，要在本地复现样片时运行 `tools/fetch_media.sh`，它从 Release 下载到脚本要的位置。

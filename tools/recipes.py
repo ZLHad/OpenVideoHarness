@@ -30,7 +30,7 @@ check  No file: every recipe, sequence and shot-grammar card under recipes/, plu
        With files: those files, cross-checked against the library. A sketch (a ```js block that defines renderAt) is
        syntax-checked with node when node is installed.
 sample The recipe's sketch (the first ```js block of its 实现 that defines renderAt) rendered by the style swatch
-       renderer (styles/_swatch/render.sh: 5 s, 1920×1080), and its contact sheet (1600 px wide, at the recipe's qa
+       renderer (tools/swatch_render.py: 5 s, 1920×1080), and its contact sheet (1600 px wide, at the recipe's qa
        frames and between them) kept as recipes/<family>/media/<id>.jpg, the sketch's sha256 (12 hex digits) written
        into its frontmatter as sketch_sha: what the move looks like, for an agent to read. A sketch unchanged since
        its sheet is not rendered again (--force does). --style PRESET: another skin, its sheet beside the video, not
@@ -53,6 +53,8 @@ Exit: 0 fine · 1 check found problems · 2 bad usage (unknown flag or vocabular
 """
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile, unicodedata
 from pathlib import Path
+
+from platform_env import resolve_exe
 
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "recipes"
@@ -570,7 +572,7 @@ def check_file(path, lib=None):
 def check_sketches(body):
     """Every ```js block that defines renderAt (an ES module): hard rule 1 (tools/purity.py), and its syntax with node
     when node is installed."""
-    node, probs = shutil.which("node"), []
+    node, probs = resolve_exe("node", fallback_bare=False), []
     for i, block in enumerate(re.findall(r"```js\n(.*?)```", body, re.S)):
         if "renderAt" not in block:
             continue
@@ -578,7 +580,8 @@ def check_sketches(body):
                   for what, n, _ in purity.scan(block)]
         if not node:
             continue
-        r = subprocess.run([node, "--input-type=module", "--check"], input=block, capture_output=True, text=True, timeout=30)
+        r = subprocess.run([node, "--input-type=module", "--check"], input=block, capture_output=True, text=True,
+                           encoding="utf-8", timeout=30)
         if r.returncode:
             err = next((ln for ln in r.stderr.splitlines() if "Error" in ln), r.stderr.strip()[:200])
             probs.append(f"sketch {i + 1} does not parse: {err}")
@@ -1049,15 +1052,17 @@ def cmd_sample(args):
         scene.mkdir()
         (scene / "swatch.js").write_text(sketch, encoding="utf-8")
         shutil.copy2(tokens, scene / "tokens.json")
-        r = subprocess.run([str(ROOT / "styles" / "_swatch" / "render.sh"), str(scene)] + (["--draft"] if draft else []))
+        r = subprocess.run([sys.executable, str(ROOT / "tools" / "swatch_render.py"), str(scene)] + (["--draft"] if draft else []))
         if r.returncode != 0:
             return 1
         hf = ROOT / "styles" / "_swatch" / "out" / scene.name / "hf.mp4"
         out.parent.mkdir(exist_ok=True)
         png = tmp / "sheet.png"
-        subprocess.run(["uv", "run", "-q", "--no-project", "--with", "pillow", "python", str(ROOT / "tools" / "sheet.py"), str(hf), str(png), "5", "2",
+        uv = resolve_exe("uv")
+        ffmpeg = resolve_exe("ffmpeg", "OVH_FFMPEG")
+        subprocess.run([uv, "run", "-q", "--no-project", "--with", "pillow", "python", str(ROOT / "tools" / "sheet.py"), str(hf), str(png), "5", "2",
                         str(SHEET_W // 5)], env=dict(os.environ, VH_SHEET_AT=",".join(str(x) for x in sample_times(fm))), check=True)
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(png), "-vf", f"scale='min({SHEET_W},iw)':-2", "-q:v", "4", str(out)], check=True)
+        subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(png), "-vf", f"scale='min({SHEET_W},iw)':-2", "-q:v", "4", str(out)], check=True)
         if default:   # the sheet in git: record what it was rendered from
             set_sketch_sha(path, sha)
         print(f"bin/vh recipes sample: {rel(out)} ({out.stat().st_size // 1024} kB; the video: {rel(hf)}, not in git)")

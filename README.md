@@ -30,17 +30,25 @@ Plenty of tools can turn a sentence or two into a video. The hard part is doing 
 
 <p align="center"><sub>Watch it before you start. A 5-minute 17-second walk-through, narrated and subtitled in Chinese: installing and opening v0.10.0, how a real 33-minute film was made step by step, and how it was reviewed in Studio. Click the poster to watch it on the website with sound, or download it in <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-1080p-3750c1a5.mp4">1080p</a> (164 MB) or <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-4k-1cf1059a.mp4">4K</a> (740 MB). It was made with the harness too.</sub></p>
 
-You need macOS or Linux, Git, Node.js 22+, Chrome, FFmpeg, Python 3 with [uv](https://github.com/astral-sh/uv), and a signed-in Claude Code or Codex installation. [Requirements and limits](#requirements-cost-and-limits)
+You need Git, Node.js 22+, Chrome, FFmpeg, Python 3.9+ with [uv](https://github.com/astral-sh/uv), and a signed-in Claude Code or Codex installation. [Requirements and limits](#requirements-cost-and-limits)
+
+**macOS or Linux**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install.sh | bash
+```
+
+**Windows PowerShell 5.1 or PowerShell 7+**
+
+```powershell
+irm https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install.ps1 | iex
 ```
 
 > To try the Studio app, install the [Studio v0.10.0 preview](#open-studio).
 
 Start a film from Claude Code or Codex.
 
-- **Terminal.** In the default install folder, run `cd ~/OpenVideoHarness && codex` or `cd ~/OpenVideoHarness && claude`, then send your request.
+- **Terminal.** Change to the default install folder with `cd ~/OpenVideoHarness`, start `codex` or `claude`, then send your request.
 - **The Claude Code or Codex desktop app.** Open the install folder (`~/OpenVideoHarness` by default) as the project and send your request.
 - **From any other folder.** The installer registers a skill named `open-video-harness` with Claude Code and with Codex. So whichever project is open, ask for a video and the agent finds the workbench and follows it. Films go under the workbench's `projects/` unless you name another place. To install the skill alone, see [install options](#install-options-and-updates).
 
@@ -407,10 +415,10 @@ Name the decisions you want to make yourself, such as the hook, voice, script, s
 
 | Needs | For |
 |---|---|
-| macOS or Linux, git | everything (Windows is untested) |
+| macOS, Linux or Windows, Git | the core CLI (`bin\ovh.cmd` on Windows) |
 | Node.js 22+, Google Chrome | drawing frames in the browser |
 | FFmpeg | encoding, mixing, checks |
-| Python 3 + [uv](https://github.com/astral-sh/uv) | the sound tools, contact sheets, Manim; their packages install into uv's cache on first use |
+| Python 3.9+ and [uv](https://github.com/astral-sh/uv) | the sound tools, contact sheets, Manim; their packages install into uv's cache on first use |
 | Apple Silicon | the local Qwen3-TTS voice and local word timing (not needed with a cloud voice) |
 | LaTeX | formulas in Manim |
 | Blender 5.2 | only for path-traced shots and preparing 3D models; its sandbox is macOS-only for now |
@@ -441,7 +449,9 @@ bash install.sh --studio                          # install Skills and the Studi
 bash install.sh --no-skill                       # don't register the global skill
 ```
 
-- The installer reports whether the machine can make its first film and how to address missing dependencies. Run `bin/vh doctor` for the full report.
+On Windows, use `.\install.ps1 -Help` for the equivalent PowerShell options or `.\install.ps1 -DryRun` to check prerequisites and preview the installation.
+
+- The installer reports whether the machine can make its first film and how to address missing dependencies. For the full report, run `bin/vh doctor` or `bin\ovh.cmd doctor` on Windows.
 - The installer fetches only the newest commit: the repo itself is about 110 MB to download and 230 MB on disk, before its packages and the reference repos. To contribute or browse the history, `git clone` normally and run `bin/vh setup`.
 - To update, run the installer again with the same options (or `git pull`); `LOCAL.md` and `projects/` are left alone, and it stops before overwriting files you changed. The installed skills are short stubs that read `skills/` in the clone, so they follow the update; `bin/vh doctor` says in the rare case one needs `bin/vh install-skill` again.
 - The showcase videos aren't in git; to rebuild a showcase locally, `tools/fetch_media.sh` downloads them from the release to where its scripts expect them.
