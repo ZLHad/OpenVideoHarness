@@ -33,6 +33,8 @@ import "./jsonout.mjs";   // first: with --json, the lines a person reads go to 
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+
+const FFMPEG = process.env.OVH_FFMPEG || "ffmpeg";
 import { openFilm } from "./host.mjs";
 import { build as buildEdit, clipIndex, clipRaw, clipSums, editProject, openEdit } from "./edit.mjs";   // an edit list's film (engines/EDIT.md)
 import { frameAt } from "./timegrid.mjs";
@@ -138,7 +140,7 @@ const D = await open({ realClock: true }); const d = await pass(D, "D", rev); aw
 function compare(x, y) {
   if (!x || !y) return null;
   if (Buffer.compare(fs.readFileSync(x), fs.readFileSync(y)) === 0) return Infinity;
-  const r = spawnSync("ffmpeg", ["-v", "info", "-nostats", "-i", x, "-i", y, "-lavfi", "[0]format=rgb24[p];[1]format=rgb24[q];[p][q]psnr", "-f", "null", "-"], { encoding: "utf8" });
+  const r = spawnSync(FFMPEG, ["-v", "info", "-nostats", "-i", x, "-i", y, "-lavfi", "[0]format=rgb24[p];[1]format=rgb24[q];[p][q]psnr", "-f", "null", "-"], { encoding: "utf8" });
   const m = (r.stderr || "").match(/average:(inf|[\d.]+)/);
   return m ? (m[1] === "inf" ? Infinity : +m[1]) : NaN;
 }

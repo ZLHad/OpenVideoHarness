@@ -45,7 +45,7 @@ minimum, not the pin, or older than max_age_days) · incomplete (found, a part i
 """
 import contextlib, datetime, glob, hashlib, http.client, json, os, platform, re, shutil, subprocess, sys, tempfile, time
 import urllib.error, urllib.parse, urllib.request
-import keys   # noqa: E402  (tools/keys.py: a key from the environment, else saved in Studio's settings)
+import keys, platform_env   # noqa: E402  (tools/keys.py: a key from the environment, else saved in Studio's settings)
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -90,7 +90,9 @@ def bytes_of(p):
     for d, _, fs in os.walk(p, followlinks=True):
         for f in fs:
             try:
-                n += os.stat(os.path.join(d, f)).st_blocks * 512
+                st = os.stat(os.path.join(d, f))
+                blk = getattr(st, "st_blocks", None)
+                n += blk * 512 if blk is not None else st.st_size
             except OSError:
                 pass
     return n
@@ -215,7 +217,8 @@ def first_film(mods, checks, plat, found_by=None, env=os.environ, libs=None):
 
 def this_platform():
     m = platform.machine().lower()
-    return f"{sys.platform}-{'arm64' if m in ('arm64', 'aarch64') else m}"
+    arch = "arm64" if m in ("arm64", "aarch64") else "x86_64" if m == "amd64" else m
+    return f"{sys.platform}-{arch}"
 
 
 def platform_ok(want):
@@ -224,9 +227,10 @@ def platform_ok(want):
 
 def uv_has(pkgs):
     """Whether uv can run these packages from its cache, offline (what bin/vh's uv run would use)."""
-    if not shutil.which("uv"):
+    uv = platform_env.which("uv")
+    if not uv:
         return None
-    argv = ["uv", "run", "-q", "--no-project", "--offline"] + [x for p in pkgs for x in ("--with", p)] + ["python", "-c", ""]
+    argv = [uv, "run", "-q", "--no-project", "--offline"] + [x for p in pkgs for x in ("--with", p)] + ["python", "-c", ""]
     rc, _ = run(argv, timeout=120)
     return rc == 0
 
@@ -255,24 +259,35 @@ def check_module(m, found_by, today):
         r.update(state="per_project", note=f"each project has its own: {ck['per_project']}")
         return r
     if ck.get("program"):
-        # as the tool that runs it looks: its environment variable, PATH, then the places it installs to (check's env, paths)
-        at = os.environ.get(ck["env"]) if ck.get("env") else None
-        path = at or shutil.which(ck["program"])
+        # as the tool that runs it looks: its environment variable, trusted PATH (never Windows CWD), then known install paths
+        path = platform_env.resolve_exe(ck["program"], env_var=ck.get("env"), fallback_bare=False)
+        if sys.platform == "win32" and ck["program"] == "python3":
+            if not path or "\\windowsapps\\" in path.lower():
+                path = sys.executable
         if not path:
-            at = path = next((p for p in map(os.path.expanduser, ck.get("paths", [])) if os.access(p, os.X_OK)), None)
+            path = next((p for p in map(os.path.expanduser, ck.get("paths", [])) if os.access(p, os.X_OK)), None)
         if not path:
             r.update(state="missing", note=f"{ck['program']} not found")
             return r
         r["found"] = path
         if ck.get("version"):
-            _, out = run([path] + ck["version"][1:] if at else ck["version"])
+            _, out = run([path] + ck["version"][1:])
             mm = re.search(ck.get("pattern", r"(\d+(?:\.\d+)+)"), out or "")
             r["version"] = mm.group(1) if mm else None
         for other in ck.get("also", []):
-            if not shutil.which(other) and not (at and os.path.exists(os.path.join(os.path.dirname(path), other))):
+            beside = os.path.join(os.path.dirname(path), other)
+            beside_exe = beside + ".exe" if sys.platform == "win32" else beside
+            if not platform_env.which(other) and not (os.path.exists(beside) or os.path.exists(beside_exe)):
                 r["state"] = "incomplete"; notes.append(f"no {other} beside it")
         for f in ck.get("features", []):
-            _, out = run(f["argv"])
+            fav = list(f["argv"])
+            if fav and fav[0] == ck["program"]:
+                fav[0] = path
+            elif fav:
+                resolved = platform_env.which(fav[0])
+                if resolved:
+                    fav[0] = resolved
+            _, out = run(fav)
             if f["contains"] not in (out or ""):
                 r["state"] = "incomplete"; notes.append(f["missing"])
     elif ck.get("finder"):
@@ -282,7 +297,7 @@ def check_module(m, found_by, today):
             return r
         r["found"] = p
         if ck["finder"] == "hf-chrome":
-            mm = re.search(r"-(\d+(?:\.\d+)+)$", p.rstrip("/"))
+            mm = re.search(r"-(\d+(?:\.\d+)+)$", p.rstrip("/\\"))
             r["version"] = mm.group(1) if mm else None
             pin = found_by.get("hf-pin")
             if pin and r["version"] and r["version"] != pin:
@@ -290,7 +305,7 @@ def check_module(m, found_by, today):
             elif pin and r["version"] == pin:
                 notes.append("the version HyperFrames pins")
             if os.path.isdir(p):
-                notes += [size_of(p), shown(os.path.dirname(p.rstrip("/")))]
+                notes += [size_of(p), shown(os.path.dirname(p.rstrip("/\\")))]
     elif ck.get("npm"):
         pj = ROOT / ck["npm"]["in"] / "node_modules" / ck["npm"]["package"] / "package.json"
         try:
@@ -640,11 +655,11 @@ def cache_homes(has_chrome=False):
     has_chrome: the chrome-headless-shell HyperFrames renders with is already there, so only its fonts are still to come."""
     env = os.environ.get
     uv = env("UV_CACHE_DIR")
-    if not uv and shutil.which("uv"):
-        rc, said = run(["uv", "cache", "dir"])
+    uv_exe = platform_env.which("uv") if not uv else None
+    if not uv and uv_exe:
+        rc, said = run([uv_exe, "cache", "dir"])
         uv = said.strip().splitlines()[-1] if rc == 0 and said.strip() else ""
         uv = uv if os.path.isabs(uv) else ""   # a uv that answers something else (a stand-in, an old one): its default below
-    xdg = env("XDG_CACHE_HOME") or str(home("~/.cache"))
     return [
         ("uv", uv or str(home("~/.cache/uv")), "the Python packages of beats, music, qa, tts and the other uv tools", "UV_CACHE_DIR=<folder>"),
         ("npm", env("npm_config_cache") or env("NPM_CONFIG_CACHE") or str(home("~/.npm")), "bin/vh new's npm install and every npx hyperframes", "NPM_CONFIG_CACHE=<folder>"),
@@ -654,7 +669,7 @@ def cache_homes(has_chrome=False):
         ("HyperFrames", str(home("~/.cache/hyperframes")), "its Chrome on a first snapshot or render, about 200 MB, and its fonts",
          "no setting moves it: let the sandbox write it, or fetch the Chrome once outside the sandbox (" + ("bin/vh settings chrome" if os.environ.get("OVH_MIRROR") == "cn" else "npx hyperframes browser ensure") + ") "
          "and give the fonts HYPERFRAMES_FONT_CACHE_DIR=<folder>"),
-        ("bin/vh", os.path.join(xdg, "ovh"), "the font index of fonts and textcheck, HyperFrames' registry list", "XDG_CACHE_HOME=<folder>"),
+        ("bin/vh", str(platform_env.cache_dir("ovh")), "the font index of fonts and textcheck, HyperFrames' registry list", "XDG_CACHE_HOME=<folder>"),
     ]
 
 
@@ -760,17 +775,33 @@ def hardware():
         chip = out.strip() if rc == 0 else ""
         rc, out = run(["sysctl", "-n", "hw.memsize"])
         mem = out.strip() if rc == 0 else ""
+    elif sys.platform == "win32":
+        chip = platform.processor() or os.environ.get("PROCESSOR_IDENTIFIER", "")
+        try:
+            import ctypes
+            class _MEM(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_uint32), ("dwMemoryLoad", ctypes.c_uint32),
+                            ("ullTotalPhys", ctypes.c_uint64), ("ullAvailPhys", ctypes.c_uint64),
+                            ("ullTotalPageFile", ctypes.c_uint64), ("ullAvailPageFile", ctypes.c_uint64),
+                            ("ullTotalVirtual", ctypes.c_uint64), ("ullAvailVirtual", ctypes.c_uint64),
+                            ("ullAvailExtendedVirtual", ctypes.c_uint64)]
+            ms = _MEM(dwLength=ctypes.sizeof(_MEM))
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+                mem = str(ms.ullTotalPhys)
+        except Exception:
+            pass
     else:
         try:
-            mm = re.search(r"^(?:model name|Hardware|Model)\s*:\s*(.+)$", Path("/proc/cpuinfo").read_text(errors="replace"), re.M)
+            mm = re.search(r"^(?:model name|Hardware|Model)\s*:\s*(.+)$", Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace"), re.M)
             chip = mm.group(1).strip() if mm else ""
-            mm = re.search(r"^MemTotal:\s*(\d+)\s*kB", Path("/proc/meminfo").read_text(errors="replace"), re.M)
+            mm = re.search(r"^MemTotal:\s*(\d+)\s*kB", Path("/proc/meminfo").read_text(encoding="utf-8", errors="replace"), re.M)
             mem = str(int(mm.group(1)) * 1024) if mm else ""
         except OSError:
             pass
-        if shutil.which("nvidia-smi"):
-            rc, out = run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"])
-            gpu = " + ".join(x.strip() for x in out.splitlines() if x.strip()) if rc == 0 else ""
+    nv = platform_env.which("nvidia-smi") if sys.platform != "darwin" else None
+    if nv:
+        rc, out = run([nv, "--query-gpu=name", "--format=csv,noheader"])
+        gpu = " + ".join(x.strip() for x in out.splitlines() if x.strip()) if rc == 0 else ""
     return " · ".join([chip or platform.machine()] + ([f"GPU {gpu}"] if gpu else []) + ([f"{round(int(mem) / 2 ** 30)} GB 内存"] if mem.isdigit() else []))
 
 
@@ -986,8 +1017,11 @@ def main(argv):
     mods = apply_needs(t["modules"], [check_module(m, found_by, today) for m in t["modules"]])
     for i, (m, r) in enumerate(zip(t["modules"], mods)):
         pr = probe(m, a["offline"], recs) if a["probe"] and (only is None or m["name"] in only) else None
+        inst = m.get("install") or {}
+        inst_key = "macos" if sys.platform == "darwin" else "windows" if sys.platform == "win32" else "linux"
+        hint = inst.get("windows") if sys.platform == "win32" else (inst.get(inst_key) or inst.get("linux"))
         mods[i] = {"name": m["name"], "kind": m["kind"], "status": m.get("status", "used"), "required": m["required"], **r,
-                   "install": (m.get("install") or {}).get("macos" if sys.platform == "darwin" else "linux"), "probe": pr}
+                   "install": hint, "probe": pr}
     if a["fill-local"]:   # before the checks, so the LOCAL.md line says what is there now (--first: written, not said)
         said = fill_local(mods)
         if not a["first"]:

@@ -93,6 +93,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
+
+const FFMPEG = process.env.OVH_FFMPEG || "ffmpeg";
+const FFPROBE = process.env.OVH_FFPROBE || "ffprobe";
 import { openFilm } from "./host.mjs";
 import { HOOK, check as checkGlyphs, collectDom, merge as mergeGlyphs, report as glyphReport } from "./glyphs.mjs";
 import { error as activityError, note as activityNote, progress as activityProgress } from "./activity.mjs";   // the project's activity log (bin/vh activity)
@@ -229,7 +232,7 @@ if (alpha) { try { await clearBackground(first); } catch (e) { await first.close
 try { fs.mkdirSync(path.dirname(outFile), { recursive: true }); } catch (e) { await first.close(); die(`cannot make ${rel(path.dirname(outFile))}: ${e.message}`); }
 // a relative --out is from the current folder; one that lands outside the project (bin/vh run from the harness with
 // --out out/x.mp4) is said in full, as the short form would read as the project's own out/
-const inside = (f, dir) => (f + path.sep).startsWith(dir + path.sep);
+const inside = (f, dir) => { const p = dir.endsWith(path.sep) ? dir : dir + path.sep; return f === dir || f.startsWith(p); };
 const outside = !!out && !path.isAbsolute(out) && !inside(fs.realpathSync(path.dirname(outFile)), first.root);
 const shown = outside ? outFile : rel(outFile);
 {   // a project's out/versions holds the earlier versions of its films (bin/vh versions): nothing is rendered over them
@@ -330,7 +333,7 @@ const X264 = () => ["-c:v", "libx264", "-preset", o.preset, "-crf", String(o.crf
 const vf = png ? `${EVEN},scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,${OUT}`
   : `${EVEN},scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,${OUT}`;
 // sub: the sub-frames that make one frame (--motion-blur): their mean (tools/film/blur.mjs meanFilter) goes first
-const x264 = (file, sub = 1) => spawn("ffmpeg", ["-v", "error", "-y", "-f", "image2pipe", "-framerate", String(fps * sub), "-c:v", png ? "png" : "mjpeg", "-i", "-",
+const x264 = (file, sub = 1) => spawn(FFMPEG, ["-v", "error", "-y", "-f", "image2pipe", "-framerate", String(fps * sub), "-c:v", png ? "png" : "mjpeg", "-i", "-",
   "-vf", sub > 1 ? `${meanFilter(sub, fps)},${vf}` : vf, ...X264(), file], { stdio: ["pipe", "ignore", "pipe"] });
 const capture = png ? { format: "png" } : { format: "jpeg", quality: o.quality };
 // --alpha: PNG frames with their alpha into ProRes 4444 (every frame a keyframe; the chunks stay a GOP long for the
@@ -340,14 +343,14 @@ const capture = png ? { format: "png" } : { format: "jpeg", quality: o.quality }
 // half a level of 255. Together they make a real film's file 2.5 times smaller, its composites about 56 dB from before
 const PRORES_Q = 6, PRORES_ALPHA_BITS = 8;
 const VFA = `${EVEN},scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuva444p10le,setparams=${COLOR}`;
-const prores = (file, sub = 1) => spawn("ffmpeg", ["-v", "error", "-y", "-f", "image2pipe", "-framerate", String(fps * sub), "-c:v", "png", "-i", "-",
+const prores = (file, sub = 1) => spawn(FFMPEG, ["-v", "error", "-y", "-f", "image2pipe", "-framerate", String(fps * sub), "-c:v", "png", "-i", "-",
   "-vf", sub > 1 ? `${meanFilter(sub, fps, true)},${VFA}` : VFA, "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-qscale:v", String(PRORES_Q), "-alpha_bits", String(PRORES_ALPHA_BITS), "-vendor", "apl0",
   "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-r", String(fps), file], { stdio: ["pipe", "ignore", "pipe"] });
 const encoder = alpha ? prores : x264;
 // an edit list's footage: raw RGB from ffmpeg's decoder into an x264 with the same output end (OUT, X264: the same SPS/PPS
 // as the pages' chunks, checked before the join), read as RGB as a PNG frame is
 const VFRGB = `${EVEN},scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,${OUT}`;
-const rawX264 = (file) => spawn("ffmpeg", ["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${px[0]}x${px[1]}`, "-framerate", String(fps), "-i", "-",
+const rawX264 = (file) => spawn(FFMPEG, ["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${px[0]}x${px[1]}`, "-framerate", String(fps), "-i", "-",
   "-vf", VFRGB, ...X264(), file], { stdio: ["pipe", "ignore", "pipe"] });
 
 // ---- what the chunks are made from: a resume takes the finished ones only while all of it is the same ----
@@ -361,7 +364,7 @@ const recipe = {
   page: fs.realpathSync(first.page), kind: first.kind, width: first.width, height: first.height, dpr: o.dpr, fps, frames: [k0, k1], gop,
   capture: png ? "png" : `jpeg q${o.quality}`, ...(alpha ? { vf: VFA, alpha: true } : { crf: o.crf, preset: o.preset, vf }),   // what applies: x264 keeps its old keys
   real_clock: !!o.realClock, soft_gl: !!o.softGl, browser: first.version,
-  ffmpeg: (spawnSync("ffmpeg", ["-version"], { encoding: "utf8" }).stdout || "").split("\n")[0],
+  ffmpeg: (spawnSync(FFMPEG, ["-version"], { encoding: "utf8" }).stdout || "").split("\n")[0],
   tools: crypto.createHash("sha256").update(["render.mjs", "host.mjs", "clock.js", "glyphs.mjs", "../textcheck/browser.mjs",
     ...(editRoot ? ["edit.mjs", "timegrid.mjs", "pages/still.html", "pages/slate.html", "pages/color.html", "../edit.py"] : [])].map((f) => sha(path.join(HERE, f))).join()).digest("hex"),
   ...(editRoot ? { edit: crypto.createHash("sha256").update(JSON.stringify(doc.runs)).digest("hex") } : {}),   // what each frame is drawn from
@@ -373,8 +376,8 @@ const cache = editRoot && !alpha && o.cacheMax > 0 ? new ChunkCache(path.join(ed
 // what ffmpeg and x264 are, in full: ffmpeg's whole -version (its build, its libraries) and x264's own version, which a
 // one-frame encode writes (an x264 upgraded under the same ffmpeg changes the bytes), and the platform
 const encoderBuild = () => {
-  const v = spawnSync("ffmpeg", ["-version"], { encoding: "utf8" }).stdout || "";
-  const one = spawnSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=0.04", "-frames:v", "1", "-c:v", "libx264", "-f", "h264", "-"], { maxBuffer: 1 << 22 });
+  const v = spawnSync(FFMPEG, ["-version"], { encoding: "utf8" }).stdout || "";
+  const one = spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=0.04", "-frames:v", "1", "-c:v", "libx264", "-f", "h264", "-"], { maxBuffer: 1 << 22 });
   const x = (one.stdout || Buffer.alloc(0)).toString("latin1").match(/x264 - core \d+( r\d+ [0-9a-f]+)?/);
   return `${crypto.createHash("sha256").update(v).digest("hex")} ${x ? x[0] : "x264 ?"}`;
 };
@@ -503,7 +506,7 @@ if (drawn.length && (o.estimate === "on" || (o.estimate === "auto" && toDraw > 6
     ff.stdin.end();
     ff.on("close", (code) => {
       encoders.delete(ff);
-      const p = code === 0 ? spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=size", "-of", "csv=p=0", f], { encoding: "utf8" }) : null;
+      const p = code === 0 ? spawnSync(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=size", "-of", "csv=p=0", f], { encoding: "utf8" }) : null;
       fs.rmSync(f, { force: true });
       const b = p && p.status === 0 ? p.stdout.split(/\s+/).filter(Boolean).map(Number) : [];
       ok(b.length ? (b[0] + (gop - 1) * (b.length > 1 ? b.slice(1).reduce((x, y) => x + y, 0) / (b.length - 1) : b[0] / 4)) / gop : null);   // bytes a frame: the keyframe once a GOP, the others like those after it
@@ -601,7 +604,7 @@ async function clipChunk(i) {
   const exited = new Promise((ok) => ff.once("exit", () => { gone = true; encoders.delete(ff); ok(); }));
   ff.stdin.on("error", () => { /* the encoder is gone: exited says so */ });
   const js = Array.from({ length: b - a }, (_, x) => clipIndex(run, a + x, fps));
-  const dec = spawn("ffmpeg", decodeArgs(run, editRoot, js[0], js[js.length - 1] - js[0] + 1, px[0], px[1]), { stdio: ["ignore", "pipe", "pipe"] });
+  const dec = spawn(FFMPEG, decodeArgs(run, editRoot, js[0], js[js.length - 1] - js[0] + 1, px[0], px[1]), { stdio: ["ignore", "pipe", "pipe"] });
   encoders.add(dec);
   dec.stderr.on("data", (d) => { decErr = (decErr + d).slice(-2000); });
   const decoded = new Promise((ok) => dec.on("close", (code) => { encoders.delete(dec); ok(code); }));
@@ -670,7 +673,7 @@ if (editRoot) {   // an edit list's chunks came from pages and from footage: one
   const FIELDS = ["profile", "level", "pix_fmt", "width", "height", "sample_aspect_ratio", "color_range", "color_space", "color_primaries", "color_transfer",
     "chroma_location", "field_order", "has_b_frames", "refs"];
   const facts = plan.map((_, i) => {
-    const r = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_streams", "-show_data_hash", "sha256", "-of", "json", fileOf[i]], { encoding: "utf8" });
+    const r = spawnSync(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-show_streams", "-show_data_hash", "sha256", "-of", "json", fileOf[i]], { encoding: "utf8" });
     return (JSON.parse(r.stdout || "{}").streams || [])[0] || {};
   });
   const odd = plan.map((_, i) => i).filter((i) => facts[i].extradata_hash !== facts[0].extradata_hash || FIELDS.some((f) => facts[i][f] !== facts[0][f]));
@@ -690,7 +693,7 @@ const joined = path.join(parts, `joined${path.extname(outFile)}`);
 const join = concatChunks(path.join(parts, "list.txt"), joined, fps, ["-movflags", "+faststart"]);
 if (join.status !== 0) fail(`joining the chunks failed: ${(join.stderr || join.signal || "").toString().trim()}`);
 // the frame count the MP4 records (counting by decoding would take minutes on a long 4K film)
-const probe = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries",
+const probe = spawnSync(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-show_entries",
   "stream=nb_frames,width,height,pix_fmt,color_range,color_space,color_primaries,color_transfer", "-of", "json", joined], { encoding: "utf8" });
 const st = JSON.parse(probe.stdout || "{}").streams?.[0] || {};
 const secs = (Date.now() - T0) / 1000;
@@ -700,7 +703,7 @@ const sidecar = {
   // from the video's folder when the video is in the project (it moves with it), else where the page is
   page: (() => {   // first.root is a real path (host.mjs), so the video's folder is compared as one too (macOS /tmp is /private/tmp)
     const dir = fs.realpathSync(path.dirname(outFile)), page = path.join(first.root, path.basename(first.page));
-    return inside(dir, first.root) ? path.relative(dir, page) : first.page;
+    return inside(dir, first.root) ? path.relative(dir, page).split(path.sep).join("/") : first.page;
   })(),
   kind: first.kind, width: first.width, height: first.height, dpr: o.dpr, pixels: [st.width, st.height], fps, frames: n,
   span: [+(k0 / fps).toFixed(6), +(k1 / fps).toFixed(6)], first_frame: k0, capture: png ? "png" : `jpeg q${o.quality}`,
@@ -745,7 +748,7 @@ let clear = null;
 if (alpha && okCount) {
   clear = 0;
   for (const k of [...new Set([0, Math.floor(n / 2), n - 1])]) {
-    const r = spawnSync("ffmpeg", ["-v", "error", "-i", joined, "-vf", `select=eq(n\\,${k})`, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { maxBuffer: 1 << 30 });
+    const r = spawnSync(FFMPEG, ["-v", "error", "-i", joined, "-vf", `select=eq(n\\,${k})`, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { maxBuffer: 1 << 30 });
     if (r.status === 0) for (let i = 3; i < r.stdout.length; i += 4) if (r.stdout[i] < 250) { clear++; break; }
   }
 }

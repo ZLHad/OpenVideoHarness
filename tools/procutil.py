@@ -690,8 +690,79 @@ def kill_win_matching_cmdline(*needles, min_start=None):
     return killed
 
 
+def child_pgid(pid):
+    """POSIX process group id of pid when distinct from our own group, else None."""
+    if sys.platform == "win32":
+        return None
+    n = _valid_pid(pid)
+    if n is None:
+        return None
+    try:
+        pgid = os.getpgid(n)
+        return pgid if pgid > 1 and pgid != os.getpgrp() else None
+    except OSError:
+        return None
+
+
+def pgrp_alive(pgid):
+    """True when a POSIX process group still has at least one live member."""
+    if sys.platform == "win32" or not pgid or pgid <= 1:
+        return False
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def signal_pgrp(pgid, sig):
+    """Send sig to a distinct POSIX process group (never our own group)."""
+    if sys.platform == "win32" or not pgid or pgid <= 1 or pgid == os.getpgrp():
+        return False
+    try:
+        os.killpg(pgid, sig)
+        return True
+    except OSError:
+        return False
+
+
+def signal_tree(proc, sig):
+    """Send sig to a subprocess.Popen child (and its own POSIX process group if distinct from ours; never our own group)."""
+    if proc.poll() is not None:
+        return False
+    if sys.platform == "win32":
+        brk = getattr(signal, "CTRL_BREAK_EVENT", None)
+        if brk is not None and sig in (signal.SIGINT, brk):
+            try:
+                os.kill(proc.pid, brk)
+                return True
+            except OSError:
+                return False
+        kill_tree(proc)
+        return True
+    try:
+        pgid = os.getpgid(proc.pid)
+        if pgid > 1 and pgid != os.getpgrp():
+            os.killpg(pgid, sig)
+            return True
+    except OSError:
+        pass
+    kids = descendants_info(proc.pid) or []
+    sent = False
+    for k, k_start in kids:
+        sent = send_signal(k, sig, expected_start=k_start) or sent
+    try:
+        proc.send_signal(sig)
+        sent = True
+    except OSError:
+        pass
+    return sent
+
+
 def kill_tree(proc):
-    """Force-terminate a subprocess.Popen process and its process group/tree."""
+    """Force-terminate a subprocess.Popen process and its process group/tree (never killing our own process group)."""
     if sys.platform == "win32":
         tk = win_system_exe("taskkill.exe")
         if os.path.isfile(tk):
@@ -707,9 +778,15 @@ def kill_tree(proc):
             pass
         return
     try:
-        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        pgid = os.getpgid(proc.pid)
+        if pgid > 1 and pgid != os.getpgrp():
+            os.killpg(pgid, signal.SIGKILL)
+            return
     except (ProcessLookupError, PermissionError, OSError):
-        try:
-            proc.kill()
-        except OSError:
-            pass
+        pass
+    for k, k_start in (descendants_info(proc.pid) or []):
+        send_signal(k, signal.SIGKILL, expected_start=k_start)
+    try:
+        proc.kill()
+    except OSError:
+        pass

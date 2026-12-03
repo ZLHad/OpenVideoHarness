@@ -23,6 +23,7 @@ render: 11 stretches of 0.5 s or more under 18 dB). The thresholds come from tha
 the comparison image, not proof of a bug.
 """
 import argparse, json, subprocess, sys
+import platform_env
 from itertools import zip_longest
 from fractions import Fraction
 from pathlib import Path
@@ -35,7 +36,8 @@ def die(msg, code=2):
     print(f"scalecheck: {msg}", file=sys.stderr); sys.exit(code)
 
 def probe(v):
-    out = subprocess.run(["ffprobe", "-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries",
+    ffprobe = platform_env.resolve_exe("ffprobe", "OVH_FFPROBE")
+    out = subprocess.run([ffprobe, "-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries",
                           "stream=width,height,r_frame_rate,nb_read_packets", "-of", "json", v], capture_output=True, text=True)
     st = (json.loads(out.stdout or "{}").get("streams") or [None])[0]
     if out.returncode or not st:
@@ -43,7 +45,8 @@ def probe(v):
     return st["width"], st["height"], Fraction(st["r_frame_rate"]), int(st.get("nb_read_packets") or 0)
 
 def frames(v, w, h):
-    p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-i", v, "-map", "0:v:0",
+    ffmpeg = platform_env.resolve_exe("ffmpeg", "OVH_FFMPEG")
+    p = subprocess.Popen([ffmpeg, "-nostdin", "-v", "error", "-i", v, "-map", "0:v:0",
                           "-vf", f"scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
     n = w * h
     while len(b := p.stdout.read(n)) == n:
@@ -124,7 +127,8 @@ def main():
             ts = f"{i * 1000 // rfps / 1000:.3f}"   # floored to the ms, so -ss lands on frame i and not the next
             f = out / f"scale-{name}-{ts}s.png"
             images[(name, r[0])] = str(f)
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", ts, "-i", a.reference, "-ss", ts, "-i", a.video, "-frames:v", "1", "-filter_complex",
+            ffmpeg = platform_env.resolve_exe("ffmpeg", "OVH_FFMPEG")
+            subprocess.run([ffmpeg, "-v", "error", "-y", "-ss", ts, "-i", a.reference, "-ss", ts, "-i", a.video, "-frames:v", "1", "-filter_complex",
                             "[0:v]scale=640:-2,format=rgb24,split[a][a2];[1:v]scale=640:-2:flags=area,format=rgb24,split[b][b2];"
                             "[a2]format=gray[ag];[b2]format=gray[bg];[ag][bg]blend=all_mode=difference,lutyuv=y='min(255,val*6)',format=rgb24[d];"
                             "[a][b][d]hstack=3", str(f)], check=False)

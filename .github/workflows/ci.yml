@@ -127,20 +127,49 @@ jobs:
   windows-primitives:
     name: windows primitives (windows-latest)
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - name: Check whether Windows E2E paths changed
+        id: scope
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -ne "pull_request") {
+            "run_e2e=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            exit 0
+          }
+          git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
+          $changed = git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}" HEAD
+          $hit = $changed | Where-Object { $_ -match '^(bin/|tools/|engines/page/|templates/|styles/|skills/|plugins/|\.github/workflows/ci\.yml$)' }
+          if ($hit) {
+            "run_e2e=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "run_e2e=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.4.0
+        if: steps.scope.outputs.run_e2e == 'true'
+        with:
+          version: "0.12.21"
+      - name: Ensure FFmpeg on PATH
+        if: steps.scope.outputs.run_e2e == 'true'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+          }
+          ffmpeg -version | Select-Object -First 1
       - name: Compile modified Python and JS modules
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python -m py_compile tools/ovh_filelock.py tools/procutil.py tools/platform_env.py tools/keys.py tools/settings.py tools/history.py tools/versions.py tools/clean.py tools/activity.py tools/standing.py tools/cancel.py tools/fonts.py tools/hf.py tools/assets/budget.py tools/assets/ledger.py tools/assets/image.py tools/audio/mixstate.py tools/scout/refs.py tools/web/web.py
+          python -m py_compile tools/cli.py tools/plugin_version.py tools/doctor.py tools/readpath.py tools/proxy.py tools/audio/tts.py tools/ovh_filelock.py tools/procutil.py tools/platform_env.py tools/keys.py tools/settings.py tools/history.py tools/versions.py tools/clean.py tools/activity.py tools/standing.py tools/cancel.py tools/fonts.py tools/hf.py tools/assets/budget.py tools/assets/ledger.py tools/assets/image.py tools/audio/mixstate.py tools/scout/refs.py tools/web/web.py
           node --check tools/textcheck/browser.mjs
           node --check tools/web/chrome.mjs
           node --check tools/film/host.mjs
@@ -148,13 +177,21 @@ jobs:
           node --check tools/film/patch.mjs
           node --check tools/film/render.mjs
           node --check tools/film/versions.mjs
+          node --check tools/film/activity.mjs
       - name: Run native Win64 cross-platform primitive checks
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           python tools/ci/py/static_checks/portable_primitives.py
       - name: Run native Win64 WebSocket CDP and headless Chrome/Edge checks
+        if: steps.scope.outputs.run_e2e == 'true'
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           python tools/ci/py/static_checks/browser_portable.py --with-browser
+      - name: Run native Win64 ovh CLI end-to-end film pipeline
+        if: steps.scope.outputs.run_e2e == 'true'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python tools/ci/py/static_checks/cli_portable.py --with-e2e

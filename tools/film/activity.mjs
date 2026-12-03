@@ -34,7 +34,7 @@ function rel(p) {   // relative to the project when inside it, else absolute
     let a = path.resolve(String(p));
     try { a = path.join(fs.realpathSync(path.dirname(a)), path.basename(a)); } catch { /* not there yet */ }
     const r = path.relative(proj, a);
-    return r && !r.startsWith("..") && !path.isAbsolute(r) ? r : a;
+    return r && !r.startsWith("..") && !path.isAbsolute(r) ? r.split(path.sep).join("/") : a;
   } catch { return String(p); }
 }
 

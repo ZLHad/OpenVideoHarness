@@ -35,10 +35,20 @@ export function moveBeside(file, film, tag = "new") {
   }
 }
 
+const PYTHON = process.env.OVH_PYTHON || (process.platform === "win32" ? "python" : "python3");
+
 // job: { film, new, new_sidecar, made_by, source?, expect?, changed?, note?, problems? } → { id, from, lines, placed, error? }
 // placed: where the new film is now (the film's path, or a free name beside it)
 export function commit(job) {
-  const r = spawnSync("python3", [PY, "_commit"], { input: JSON.stringify(job), encoding: "utf8", maxBuffer: 1 << 24 });
+  const r = spawnSync(PYTHON, [PY, "_commit"], {
+    input: JSON.stringify(job),
+    encoding: "utf8",
+    maxBuffer: 1 << 24,
+    // Isolate the atomic commit in its own process group so cancel signals aimed at render/patch do not abort it mid-startup.
+    detached: true,
+    windowsHide: true,
+    env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
+  });
   let res = null;
   try { res = JSON.parse((r.stdout || "").trim().split("\n").pop() || "null"); } catch { /* none */ }
   if (r.status === 0 && res && !res.error) return { ...res, placed: job.film };

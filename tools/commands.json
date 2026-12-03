@@ -1643,7 +1643,7 @@
     },
     {
       "name": "tts",
-      "summary": "A voiceover from audio/script.txt: local Qwen3-TTS by default or a cloud provider, the timeline, word timestamps with --align.",
+      "summary": "A voiceover from audio/script.txt: local Qwen3-TTS (Apple Silicon default), Edge online voices (Linux/Windows/Intel Mac default), or a cloud provider, with timeline and word timestamps (--align).",
       "when": "once the script is set, and again for a new take",
       "stages": ["4"],
       "reads": [
@@ -1666,7 +1666,7 @@
             "--candidates N: N takes a block, the one nearest the narration's median voice kept (N × the synthesis);",
             "warns of a line far off the take's seconds per character, and (with --align) of a phrase heard twice;",
             "--resume: continue the last run after a failed synthesis or transcription, same script and command)",
-            "providers: qwen (default, local open-source Qwen3-TTS; its first use downloads about 2.6 GB, said first, with the progress) | say | edge | dashscope | elevenlabs | gemini | gemini-lite | minimax;",
+            "providers: qwen (default on Apple Silicon, local open-source Qwen3-TTS; its first use downloads about 2.6 GB, said first, with the progress) | edge (default on Linux and Windows, free online) | say | dashscope | elevenlabs | gemini | gemini-lite | minimax;",
             "billed per use (dashscope, elevenlabs, minimax with MINIMAX_API_KEY alone): not called without the film's budget, the run's estimate checked first (prices: python3 tools/audio/speechcost.py)"
           ]
         }

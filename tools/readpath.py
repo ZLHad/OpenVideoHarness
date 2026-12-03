@@ -33,7 +33,7 @@ page      the last row: no engine (bin/vh new … --engine page, any type), the 
 tools/ci.sh prints this table as a baseline. It never fails on the numbers; it fails when a file or a section it
 counts is missing, so the table cannot quietly shrink.
 """
-import json, re, subprocess, sys
+import json, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -102,12 +102,42 @@ def body(rel):
         if keep: out.append(line)
     return "".join(out)
 
-def effort(level):
-    """What bin/vh effort <level> prints: that level's column of playbook/01's effort table, the review caps (not for quick)
+def effort(level=""):
+    """What bin/vh effort [level] prints: that level's column of playbook/01's effort table, the review caps (not for quick)
     and the floors, from CLAUDE.md. CLAUDE.md step 2 has the agent run it once the project is made."""
-    r = subprocess.run(["bash", str(ROOT / "bin" / "vh"), "effort", level], capture_output=True, text=True)
-    if r.returncode or not r.stdout.strip(): sys.exit(f"readpath: bin/vh effort {level} printed nothing ({r.stderr.strip()[:200]})")
-    return r.stdout
+    rules = sections("CLAUDE.md", "努力程度").rstrip("\n")
+    tbl = sections("playbook/01-pipeline.md", "努力程度").rstrip("\n")
+    if not level:
+        return rules + "\n\n" + tbl + "\n"
+    if level not in ("quick", "standard", "studio"):
+        sys.exit(f"readpath: unknown effort level: {level}")
+    col = {"quick": 2, "standard": 3, "studio": 4}[level]
+    rows = [ln for ln in tbl.splitlines() if ln.startswith("| ") and not ln.startswith("|---") and not ln.startswith("| 旋钮")]
+    if not rows:
+        sys.exit("readpath: no table under ## 努力程度 in playbook/01-pipeline.md")
+    lines = []
+    for ln in rows:
+        c = [x.strip() for x in ln.strip("|").split("|")]
+        v = c[col - 1]
+        if v.startswith("同左"):
+            rest = v[2:].lstrip("，,；; ")
+            v = c[2] + ((" " if rest.startswith("+") else "；") + rest if rest else "")
+        lines.append(f"  {c[0]:<10} {v}")
+    floors = False
+    for ln in rules.splitlines():
+        if ln.startswith("- **评审有上限") and level != "quick":
+            lines.append("\n" + ln[2:])
+        elif ln.startswith("**任何档位都不降"):
+            lines.append("\n" + ln)
+            floors = True
+        elif floors and ln.startswith("- "):
+            lines.append("  " + ln)
+        elif floors and not ln.strip():
+            floors = False
+    out = "\n".join(lines) + "\n"
+    if not out.strip():
+        sys.exit(f"readpath: bin/vh effort {level} printed nothing")
+    return out
 
 def routed(rel):
     """The sections of a playbook file that a stop's next: names (tools/status.py's READS), each section's text once, by

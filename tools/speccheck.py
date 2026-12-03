@@ -23,6 +23,7 @@ The length is then the stream's own: its duration, a Matroska track's DURATION t
 """
 import argparse, json, re, subprocess, sys
 from fractions import Fraction
+import platform_env
 from pathlib import Path
 
 def find_brief(video):
@@ -85,8 +86,9 @@ def seconds(v):
 def packet_span(video):
     """The video stream's length from its packets, the first one's time to the last one's end (a Matroska file written
     through a pipe has no duration and no DURATION tag); 0 when they carry no times."""
+    ffprobe = platform_env.resolve_exe("ffprobe", "OVH_FFPROBE")
     try:
-        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time",
+        out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time",
                               "-of", "json", video], capture_output=True, text=True)
         packets = json.loads(out.stdout or "{}").get("packets") or []
     except (OSError, ValueError):
@@ -99,8 +101,9 @@ def main():
     ap = argparse.ArgumentParser(prog="speccheck.py", usage="python3 tools/speccheck.py <video> [--brief BRIEF.md] [--json f]")
     ap.add_argument("video"); ap.add_argument("--brief"); ap.add_argument("--json")
     a = ap.parse_args()
+    ffprobe = platform_env.resolve_exe("ffprobe", "OVH_FFPROBE")
     try:
-        out = subprocess.run(["ffprobe", "-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries",
+        out = subprocess.run([ffprobe, "-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries",
                               "stream=width,height,r_frame_rate,avg_frame_rate,nb_read_packets,sample_aspect_ratio,duration:stream_tags:format=duration",
                               "-of", "json", a.video], capture_output=True, text=True)
     except OSError as e:

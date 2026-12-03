@@ -56,6 +56,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+
+const FFMPEG = process.env.OVH_FFMPEG || "ffmpeg";
 import { openFilm, findPage, readPage, HostError } from "./host.mjs";
 import { EditError, editProject, openEdit, build as buildEdit } from "./edit.mjs";   // an edit list's film (engines/EDIT.md)
 import { MAX_SAMPLES, blurs, meanFilter, offsets, pageBounds, runBounds } from "./blur.mjs";   // --motion-blur, as bin/vh render draws it
@@ -219,7 +221,7 @@ async function bounds(k) {
 }
 const mean = (pngs) => {   // the sub-frames' mean, as a PNG (one picture n times: that picture)
   if (pngs.every((p) => p.equals(pngs[0]))) return pngs[0];
-  const r = spawnSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "image2pipe", "-framerate", String(FPS * pngs.length), "-c:v", "png", "-i", "-",
+  const r = spawnSync(FFMPEG, ["-v", "error", "-nostdin", "-f", "image2pipe", "-framerate", String(FPS * pngs.length), "-c:v", "png", "-i", "-",
     "-vf", meanFilter(pngs.length, FPS), "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"], { input: Buffer.concat(pngs), maxBuffer: 1 << 30 });
   if (r.status !== 0 || !r.stdout || !r.stdout.length) throw new Error(`averaging the sub-frames (ffmpeg): ${(r.stderr || "").toString().trim().split("\n")[0] || `exit ${r.status}`}`);
   return r.stdout;
@@ -287,7 +289,7 @@ const late = await timely(film.lateProblems(), "after the last frame").catch((e)
 if (late.length) { failed++; console.log(`  just after the last frame (an error a frame left behind, charged to no frame): ${late.join(" | ")}`); }
 if (stripDir && written.length) {
   const cols = Math.min(o.cols, written.length), rows = Math.ceil(written.length / cols), pic = path.join(outDir, `${stem}-strip-${strip[0]}-${strip[1]}.jpg`);
-  const r = spawnSync("ffmpeg", ["-v", "error", "-y", "-framerate", "1", "-i", path.join(stripDir, "%04d.png"),
+  const r = spawnSync(FFMPEG, ["-v", "error", "-y", "-framerate", "1", "-i", path.join(stripDir, "%04d.png"),
     "-vf", `scale=${o.cell}:-2,tile=${cols}x${rows}:padding=4:color=0x202020`, "-frames:v", "1", "-q:v", "3", pic], { encoding: "utf8" });
   if (r.status !== 0) { console.log(`  the strip picture failed (ffmpeg): ${(r.stderr || r.error || "").toString().trim()}`); failed++; }
   else console.log(`  ${rel(pic)}: ${written.length} frames at ${o.fps} fps, ${strip[0]}–${strip[1]} s, ${cols} a row (the frames are in ${rel(stripDir)}/)`);

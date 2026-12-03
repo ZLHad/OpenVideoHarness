@@ -323,14 +323,15 @@ def run_chrome(exe, a, dump, shot):
     caught_signal = None
     cleaning = False
     installed = []
-    if sys.platform != "win32" and threading.current_thread() is threading.main_thread():
+    if threading.current_thread() is threading.main_thread():
         def _on_sig(signum, _frame):
             nonlocal caught_signal
             if caught_signal is None:
                 caught_signal = signum
             if not cleaning:
                 raise _SignalExit(signum)
-        for sname in ("SIGTERM", "SIGHUP"):
+        snames = ("SIGBREAK",) if sys.platform == "win32" else ("SIGTERM", "SIGHUP")
+        for sname in snames:
             sig = getattr(signal, sname, None)
             if sig is not None and signal.getsignal(sig) == signal.SIG_DFL:
                 signal.signal(sig, _on_sig)
@@ -357,7 +358,19 @@ def run_chrome(exe, a, dump, shot):
                                     proc.stdin.close()
                                 except OSError:
                                     pass
-                                proc.wait(timeout=budget)
+                                if sys.platform == "win32":
+                                    deadline = time.time() + budget
+                                    while True:
+                                        rem = deadline - time.time()
+                                        if rem <= 0:
+                                            raise subprocess.TimeoutExpired(proc.args, budget)
+                                        try:
+                                            proc.wait(timeout=min(0.25, rem))
+                                            break
+                                        except subprocess.TimeoutExpired:
+                                            pass
+                                else:
+                                    proc.wait(timeout=budget)
                             except KeyboardInterrupt:
                                 cleaning = True
                                 _stop_child(proc, guard, home_dir, proc_start, signal.SIGINT, 5)
@@ -733,6 +746,8 @@ def main(argv):
         print(f"✗ {e}", file=sys.stderr)
         return 1
     except _SignalExit as e:
+        if sys.platform == "win32":
+            return 143
         procutil.send_signal(os.getpid(), e.signum)
         return 128 + e.signum
     if a.json:

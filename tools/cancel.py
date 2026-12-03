@@ -42,17 +42,18 @@ import activity, jsonerr, ovh_filelock, procutil   # noqa: E402,E401
 
 LISTENING = ("desk", "gate")   # someone waiting, not work being done (bin/vh status)
 RUN_ID = re.compile(r"[A-Za-z0-9_-]+\Z")   # a run's id names a file in .ovh/cancel: bin/vh writes <seconds>-<pid>
-OURS = re.compile(r"(^|[\s/])vh(\s|$)|/tools/[\w./-]+\.(py|mjs)(\s|$)")
-SHELL = re.compile(r"^\S*\bbash\s|^(\S*/)?vh(\s|$)")   # the pid is a shell: what stops it is what is under it
-EXEC = {"music": r"/tools/audio/lyria\.py"}   # bin/vh's exec into a tool not named after its command
+OURS = re.compile(r"(^|[\s/])o?vh(\s|$)|(?:^|/)tools/[\w./-]+\.(py|mjs)(\s|$)")
+SHELL = re.compile(r"^\S*\b(?:ba|z|da)?sh\s|^(\S*/)?o?vh(\s|$)")   # the pid is a wrapper/shell: what stops it is what is under it
+EXEC = {"music": r"(?:^|/)tools/audio/lyria\.py"}   # bin/vh's exec into a tool not named after its command
 _WIN_CMD_PREFIX = re.compile(
     r'^\s*(?:"(?:[^"]*[\\/])?cmd(?:\.exe)?"|(?:[^\s"]*[\\/])?cmd(?:\.exe)?)'
     r'(?:\s+/[a-z](?::\S+)?)*\s+/[ck]\s+(.*)$',
     re.I | re.S,
 )
 _WIN_VH = ("vh", "vh.cmd", "vh.bat", "ovh", "ovh.cmd", "ovh.bat")
-_WIN_SHELLS = ("bash", "bash.exe", "sh", "sh.exe")
+_WIN_SHELLS = ("bash", "bash.exe", "sh", "sh.exe", "zsh", "dash")
 _WIN_PY = re.compile(r"(?:python(?:\d+(?:\.\d+)*)?|py)(?:\.exe)?\Z", re.I)
+_WIN_CLI_PY = re.compile(r"(?:^|/)tools/cli\.py\Z", re.I)
 _WIN_JS = ("node", "node.exe", "bun", "bun.exe", "deno", "deno.exe")
 EARLY, LATE = 60, 3    # seconds a process may have started before and after its run's time
 GRACE = 0.4            # seconds its end line may come after its process has gone
@@ -113,19 +114,58 @@ def _win_unwrap_cmd(cmdline):
     return inner
 
 
+def _py_script_index(toks):
+    """Index of the Python script path token after python/py flags, or None when -c/-m (including combined short flags) is used."""
+    i = 1
+    while i < len(toks) and toks[i].startswith("-"):
+        t = toks[i]
+        if t == "--":
+            i += 1
+            break
+        if t == "-":
+            return None
+        if t == "--check-hash-based-pycs":
+            i += 2
+            continue
+        if t.startswith("--"):
+            i += 1
+            continue
+        # Scan short-option clusters left-to-right (CPython getopt): -W/-X consume rest of token or next arg; -c/-m execute code/module.
+        j = 1
+        need_next = False
+        while j < len(t):
+            ch = t[j]
+            if ch in ("c", "m"):
+                return None
+            if ch in ("W", "X"):
+                need_next = (j == len(t) - 1)
+                break
+            j += 1
+        i += 2 if need_next else 1
+    return i if i < len(toks) else None
+
+
+def _tool_regexes(cmd):
+    if cmd is not None:
+        base = EXEC.get(cmd)
+        py_re = re.compile((base or rf"(?:^|/)tools/(?:[\w.-]+/)*{re.escape(cmd)}\.py") + r"\Z", re.I)
+        js_re = re.compile((base or rf"(?:^|/)tools/(?:[\w.-]+/)*{re.escape(cmd)}\.mjs") + r"\Z", re.I)
+    else:
+        py_re = re.compile(r"(?:^|/)tools/[^\"']+\.py\Z", re.I)
+        js_re = re.compile(r"(?:^|/)tools/[^\"']+\.mjs\Z", re.I)
+    return py_re, js_re
+
+
 def _win_match_tokens(cmd, toks, depth=0):
     if not toks or depth > 3:
         return False
     norm = [t.replace("\\", "/") for t in toks]
     base0 = norm[0].rsplit("/", 1)[-1].lower()
-    if cmd is not None:
-        py_re = re.compile((EXEC.get(cmd) or rf"/tools/(?:[\w.-]+/)*{re.escape(cmd)}\.py") + r"\Z", re.I)
-        js_re = re.compile((EXEC.get(cmd) or rf"/tools/(?:[\w.-]+/)*{re.escape(cmd)}\.mjs") + r"\Z", re.I)
-    else:
-        py_re = re.compile(r"/tools/[^\"']+\.py\Z", re.I)
-        js_re = re.compile(r"/tools/[^\"']+\.mjs\Z", re.I)
+    py_re, js_re = _tool_regexes(cmd)
     if base0 in _WIN_VH:
         return True if cmd is None else (len(toks) >= 2 and toks[1] == cmd)
+    if py_re.search(norm[0]) or js_re.search(norm[0]):
+        return True
     if base0 in _WIN_SHELLS:
         i = 1
         while i < len(toks) and toks[i].startswith("-"):
@@ -141,24 +181,24 @@ def _win_match_tokens(cmd, toks, depth=0):
                 return True if cmd is None else (i + 1 < len(toks) and toks[i + 1] == cmd)
         return False
     if _WIN_PY.fullmatch(base0):
-        i = 1
-        while i < len(toks) and toks[i].startswith("-"):
-            if toks[i] in ("-c", "-m"):
-                return False
-            if toks[i] == "--":
-                i += 1
-                break
-            i += 2 if toks[i] in ("-W", "-X") else 1
-        return i < len(toks) and bool(py_re.search(norm[i]))
+        i = _py_script_index(toks)
+        if i is None:
+            return False
+        if _WIN_CLI_PY.search(norm[i]):
+            return True if cmd is None else (i + 1 < len(toks) and toks[i + 1] == cmd)
+        return bool(py_re.search(norm[i]))
     if base0 in _WIN_JS:
         i = 1
         while i < len(toks) and toks[i].startswith("-"):
-            if toks[i] in ("-e", "--eval", "-p", "--print"):
+            t = toks[i]
+            if t in ("-e", "--eval", "-p", "--print", "-c", "--check") or t.startswith(("--eval=", "--print=")):
                 return False
-            if toks[i] == "--":
+            if t.startswith("-") and not t.startswith("--") and any(ch in ("e", "p", "c") for ch in t[1:]):
+                return False
+            if t == "--":
                 i += 1
                 break
-            i += 2 if toks[i] in ("-r", "--require", "--import", "--loader") else 1
+            i += 2 if t in ("-r", "--require", "--import", "--loader", "-C", "--conditions", "--env-file", "--env-file-if-exists", "--inspect-port") else 1
         return i < len(toks) and bool(js_re.search(norm[i]))
     if base0 in ("uv", "uv.exe") and len(toks) >= 3 and toks[1] == "run":
         i = 2
@@ -188,32 +228,164 @@ def _is_ours_win(cmd, cmdline):
     return _win_match_cmdline(cmd, cmdline)
 
 
+def _is_cli_py_tokens(toks):
+    if not toks:
+        return False
+    norm = [t.replace("\\", "/") for t in toks]
+    base0 = norm[0].rsplit("/", 1)[-1].lower()
+    if not _WIN_PY.fullmatch(base0):
+        return False
+    i = _py_script_index(toks)
+    return i is not None and bool(_WIN_CLI_PY.search(norm[i]))
+
+
+def _is_cli_py(cmdline, cwd=None):
+    """True when the process is tools/cli.py itself (which owns signal forwarding, child groups and Windows cancel-mark polling)."""
+    if sys.platform == "win32":
+        inner = _win_unwrap_cmd(cmdline)
+        toks = _win_split(inner if inner is not None else cmdline)
+        return _is_cli_py_tokens(toks)
+    return _is_cli_py_tokens(_posix_split_paths(cmdline, cwd=cwd))
+
+
 def _is_shell_win(cmdline):
     toks = _win_split(cmdline)
     if not toks:
         return False
-    base0 = toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
-    return base0 in (*_WIN_SHELLS, "cmd", "cmd.exe", *_WIN_VH)
+    norm = [t.replace("\\", "/") for t in toks]
+    base0 = norm[0].rsplit("/", 1)[-1].lower()
+    if base0 in (*_WIN_SHELLS, "cmd", "cmd.exe", *_WIN_VH):
+        return True
+    return _is_cli_py_tokens(toks)
 
 
-def _is_shell(cmdline):
-    return _is_shell_win(cmdline) if sys.platform == "win32" else bool(SHELL.search(cmdline))
+def _unvis_bsd(s):
+    """Decode macOS/BSD ps vis(3) escapes (M-x, M^X, ^X, \\ooo) back to filesystem text."""
+    if not s or not any(ch in s for ch in ("M", "^", "\\")):
+        return s
+    out = bytearray()
+    i, n = 0, len(s)
+    while i < n:
+        c = s[i]
+        if c == "M" and i + 2 < n and s[i + 1] in ("-", "^"):
+            nxt = s[i + 2]
+            if s[i + 1] == "-":
+                out.append((ord(nxt) & 0x7F) | 0x80)
+            else:
+                out.append(((0x7F if nxt == "?" else (ord(nxt) & 0x1F)) | 0x80))
+            i += 3
+            continue
+        if c == "^" and i + 1 < n and ("@" <= s[i + 1] <= "_" or s[i + 1] == "?"):
+            nxt = s[i + 1]
+            out.append(0x7F if nxt == "?" else (ord(nxt) & 0x1F))
+            i += 2
+            continue
+        if c == "\\" and i + 3 < n and all("0" <= d <= "7" for d in s[i + 1:i + 4]):
+            out.append(int(s[i + 1:i + 4], 8) & 0xFF)
+            i += 4
+            continue
+        if c == "\\" and i + 1 < n and s[i + 1] == "\\":
+            out.append(ord("\\"))
+            i += 2
+            continue
+        out.extend(c.encode("utf-8", errors="surrogateescape"))
+        i += 1
+    return bytes(out).decode("utf-8", errors="surrogateescape")
 
 
-def _is_ours_any(cmdline):
+def _resolve_existing(path_str, cwd=None):
+    """Return path_str (or its BSD-unvis decoded form) if it exists as a file on disk, else None."""
+    cands = [path_str]
+    unv = _unvis_bsd(path_str)
+    if unv != path_str:
+        cands.append(unv)
+    for cand in cands:
+        if os.path.isfile(cand):
+            return cand
+        if cwd and not os.path.isabs(cand) and os.path.isfile(os.path.join(cwd, cand)):
+            return cand
+    return None
+
+
+def _posix_split_paths(cmdline, cwd=None):
+    """Split a POSIX ps command line, preserving exact spaces and BSD vis(3) non-ASCII escapes in existing executable/script paths."""
+    s = (cmdline or "").strip()
+    if not s:
+        return []
+    # Keep alternating non-whitespace tokens and their exact separating whitespace so consecutive spaces survive.
+    parts = re.findall(r"\S+|\s+", s)
+    toks = parts[0::2]
+    seps = parts[1::2]   # len(seps) == len(toks) - 1
+
+    def _merge_at(start):
+        if start is None or start >= len(toks):
+            return
+        hit0 = _resolve_existing(toks[start], cwd)
+        if hit0 is not None:
+            toks[start] = hit0
+            return
+        acc = toks[start]
+        for idx in range(start + 1, len(toks)):
+            acc = acc + seps[idx - 1] + toks[idx]
+            hit = _resolve_existing(acc, cwd)
+            if hit is not None:
+                toks[start:idx + 1] = [hit]
+                seps[start:idx] = []
+                return
+
+    _merge_at(0)
+    if len(toks) >= 2:
+        base0 = toks[0].rsplit("/", 1)[-1].lower()
+        start = None
+        if _WIN_PY.fullmatch(base0):
+            start = _py_script_index(toks)
+        elif base0 in _WIN_SHELLS:
+            i = 1
+            while i < len(toks) and toks[i].startswith("-") and toks[i] != "--":
+                i += 1
+            if i < len(toks) and toks[i] == "--":
+                i += 1
+            start = i if i < len(toks) else None
+        elif base0 in _WIN_JS:
+            i = 1
+            while i < len(toks) and toks[i].startswith("-") and toks[i] != "--":
+                i += 2 if toks[i] in ("-r", "--require", "--import", "--loader", "-C", "--conditions", "--env-file", "--env-file-if-exists", "--inspect-port") else 1
+            if i < len(toks) and toks[i] == "--":
+                i += 1
+            start = i if i < len(toks) else None
+        _merge_at(start)
+    return toks
+
+
+def _posix_is_shell(cmdline, cwd=None):
+    toks = _posix_split_paths(cmdline, cwd=cwd)
+    if not toks:
+        return False
+    base0 = toks[0].rsplit("/", 1)[-1].lower()
+    if base0 in ("bash", "sh", "zsh", "dash", "vh", "ovh"):
+        return True
+    return _is_cli_py_tokens(toks)
+
+
+def _is_shell(cmdline, cwd=None):
+    if sys.platform == "win32":
+        return _is_shell_win(cmdline)
+    return _posix_is_shell(cmdline, cwd=cwd)
+
+
+def _is_ours_any(cmdline, cwd=None):
     if sys.platform == "win32":
         return _win_match_cmdline(None, cmdline)
-    return bool(OURS.search(cmdline))
+    return _win_match_tokens(None, _posix_split_paths(cmdline, cwd=cwd))
 
 
-def is_ours(cmd, cmdline):
-    """Is this command line bin/vh <cmd>, or the tool bin/vh exec'd into for it?"""
+def is_ours(cmd, cmdline, cwd=None):
+    """Is this command line bin/vh <cmd>, ovh / tools/cli.py <cmd>, or the tool bin/vh exec'd into for it?"""
     if not cmd:
         return False
     if sys.platform == "win32":
         return _is_ours_win(cmd, cmdline)
-    tool = EXEC.get(cmd) or rf"/tools/(?:[\w.-]+/)*{re.escape(cmd)}\.(?:py|mjs)"
-    return bool(re.search(rf"(?:^|[\s/])vh\s+{re.escape(cmd)}(?:\s|$)|{tool}(?:\s|$)", cmdline))
+    return _win_match_tokens(cmd, _posix_split_paths(cmdline, cwd=cwd))
 
 
 def of_this(said, project):
@@ -238,7 +410,7 @@ def confirmed(run, project):
         return GONE, None, f"pid {pid} is gone"
     if run.get("start") is None or not run["start"] - EARLY <= p[1] <= run["start"] + LATE:
         return GONE, p, f"pid {pid} started at another time than this run: a reused pid"
-    if not is_ours(run.get("cmd"), p[2]):
+    if not is_ours(run.get("cmd"), p[2], cwd=run.get("cwd")):
         return UNSURE, p, f"pid {pid} started when this run did, but its command line is not bin/vh {run.get('cmd')}'s: nothing was sent ({activity.scrub(p[2][:80])})"
     said = run.get("project")
     if said is None:
@@ -354,7 +526,9 @@ def stop(project, run, timeout):
             if is_it is GONE:   # only a pid that is gone, or another time's: what may still be running does not read as gone
                 activity._write(str(activity.log_path(project)), {"event": "note", "run": rid, "t": round(time.time(), 3), "cmd": run.get("cmd") or "", "gone": True, "summary": f"its process is gone: {why} (bin/vh cancel)"})
         return row
-    under_bash = _is_shell(p[2])
+    is_cli = _is_cli_py(p[2], cwd=run.get("cwd"))
+    under_bash = _is_shell(p[2], cwd=run.get("cwd")) and not is_cli
+    # tools/cli.py owns its child's signal/cancel-mark forwarding and graceful wait; give it the full timeout without racing it.
     first_wait = min(timeout, INT_UNDER_BASH) if under_bash else timeout
     seen = {}
 
@@ -363,14 +537,15 @@ def stop(project, run, timeout):
         q = process(pid)
         if not isinstance(q, tuple) or q[1] != p[1]:
             return False
-        kids = tree(pid, expected_start=p[1]) if under_bash else []
+        kids = tree(pid, expected_start=p[1]) if (under_bash or is_cli) else []
         if kids is None:
             return False
         for k, k_start in kids:
             seen.setdefault(k, k_start)
         sent = False
-        for k, k_start in kids:
-            sent = send(k, sig, expected_start=k_start) or sent
+        if under_bash or (is_cli and sig == signal.SIGTERM):
+            for k, k_start in kids:
+                sent = send(k, sig, expected_start=k_start) or sent
         sent = send(pid, sig, expected_start=p[1]) or sent
         if sent:
             row["signal"] = signal.Signals(sig).name

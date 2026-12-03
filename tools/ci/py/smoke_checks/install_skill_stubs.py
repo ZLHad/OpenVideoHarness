@@ -47,7 +47,7 @@ if c["state"] != "ok" or "left alone: 1 copy pointing at" not in c["note"]:
 odd = os.path.normpath(os.path.join(t, "a&b #c"))   # a clone path the bash replacement must write as it is (normpath: bash's pwd has no // in it)
 os.makedirs(os.path.join(odd, "bin")); os.makedirs(os.path.join(odd, "tools"))
 shutil.copy("bin/vh", os.path.join(odd, "bin")); shutil.copy("tools/skill_stub.md", os.path.join(odd, "tools")); shutil.copytree("skills", os.path.join(odd, "skills"))
-for f in ("tools/doctor.py", "tools/jsonerr.py", "tools/keys.py"): shutil.copy(f, os.path.join(odd, "tools"))   # (install-skill writes what doctor.py --stub renders; doctor reads keys through keys.py)
+for f in ("tools/doctor.py", "tools/jsonerr.py", "tools/keys.py", "tools/platform_env.py"): shutil.copy(f, os.path.join(odd, "tools"))   # (install-skill writes what doctor.py --stub renders; doctor reads keys through keys.py)
 oh = os.path.join(t, "oddhome")
 subprocess.run([sh, os.path.join(odd, "bin/vh"), "install-skill", "codex"], capture_output=True, text=True, env=dict(env, HOME=oh), check=True)
 got = open(os.path.join(oh, ".agents/skills/open-video-harness/SKILL.md"), encoding="utf-8").read()
@@ -55,7 +55,7 @@ if "Harness path (set by install.sh): " + odd + "\n" not in got:
     bad.append(f"a clone path with & and #: {got[:400]!r}")
 # a CRLF checkout writes the same stub, frontmatter and all (awk's "---" and Python's would part on a \r otherwise)
 crlf = os.path.normpath(os.path.join(t, "crlf"))
-os.makedirs(os.path.join(crlf, "bin")); shutil.copy("bin/vh", os.path.join(crlf, "bin")); os.makedirs(os.path.join(crlf, "tools")); [shutil.copy(f, os.path.join(crlf, "tools")) for f in ("tools/doctor.py", "tools/jsonerr.py", "tools/keys.py")]
+os.makedirs(os.path.join(crlf, "bin")); shutil.copy("bin/vh", os.path.join(crlf, "bin")); os.makedirs(os.path.join(crlf, "tools")); [shutil.copy(f, os.path.join(crlf, "tools")) for f in ("tools/doctor.py", "tools/jsonerr.py", "tools/keys.py", "tools/platform_env.py")]
 for src in ["tools/skill_stub.md"] + [os.path.join("skills", n, "SKILL.md") for n in os.listdir("skills") if os.path.isfile(os.path.join("skills", n, "SKILL.md"))]:
     os.makedirs(os.path.dirname(os.path.join(crlf, src)), exist_ok=True)
     open(os.path.join(crlf, src), "wb").write(open(src, "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))

@@ -32,7 +32,7 @@
 # your home directory, without asking:
 #   - the first hyperframes render: HyperFrames' own chrome-headless-shell (about 200 MB, ~/.cache/hyperframes)
 #   - the first bin/vh beats, music, sfx, qa or sheet: their Python packages, through uv (about 700 MB, ~/.cache/uv)
-#   - the first bin/vh tts with the default qwen provider (skipped with another one): its Python packages (about 0.8 GB, ~/.cache/uv)
+#   - the first bin/vh tts with the default qwen provider on Apple Silicon (Linux/Windows default to edge; skipped with another one): its Python packages (about 0.8 GB, ~/.cache/uv)
 #     and the Qwen3-TTS model (1.8 GB, ~/.cache/huggingface); --align local adds the local Whisper (about 3.6 GB); bin/vh tts says
 #     so before it starts and shows the progress (the sizes: tools/audio/firstuse.py)
 #   - every bin/vh new short, promo, data or meme: about 140 MB of node_modules in that project

@@ -362,7 +362,7 @@ AI 做的视频放着不管，很容易长成一个样子：暗底、发光、�
 
 AI 听不见，所以声音尽量做成能计算、能测量的。
 
-- **配音**（`bin/vh tts`）：默认是本地开源的 Qwen3-TTS，在 Apple Silicon 上离线免费，中文 5 个音色、英文 2 个。云端可以接 Gemini、MiniMax、ElevenLabs、阿里云百炼，还有 Edge 的在线音色，打草稿可以用 macOS 自带的 `say`。加 `--align` 能拿到逐字时间，字幕和画面可以挂在某个字上。
+- **配音**（`bin/vh tts`）：Apple Silicon 默认本地开源的 Qwen3-TTS（离线免费，中文 5 个音色、英文 2 个），Linux / Windows / Intel Mac 默认免费的 Edge 在线音色。云端可以接 Gemini、MiniMax、ElevenLabs、阿里云百炼，打草稿可以用 macOS 自带的 `say`。加 `--align` 能拿到逐字时间，字幕和画面可以挂在某个字上。
 - **字幕**（`bin/vh captions`）：旁白稿写成 `中文 || English`，出中文、英文或双行字幕，烧进画面或做成可开关的字幕轨。
 - **配乐**（`bin/vh music`）：用代码作曲，同一份谱永远生成同一段音乐，并给出每一拍的时间让画面卡点；有类编钟、古筝、笛子这些中国乐器。用你自己的曲子时，`bin/vh beats` 分析节拍；`bin/vh bgm` 在 Openverse 找一首 CC 许可的曲子，在强拍上截好；`bin/vh music --provider lyria` 用 Google 的 Lyria 生成一首（按首付费，先按预算占住，记进台账、标成 AI 生成）。
 - **音效**（`bin/vh sfx`）：21 个用代码合成的音效，摆在动作发生的那一帧；每支片子按自己的顺序取变体，重复的音效听着不一样。也能用录好的，来自你自己的声音库和 Openverse 上 CC0、CC BY 的音效，许可和署名都记下来。

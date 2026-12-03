@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# ovh — cross-platform OpenVideoHarness CLI (delegates to tools/cli.py).
+set -eu
+unset CDPATH
+ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
+PYTHONUTF8=1 exec python3 "$ROOT/tools/cli.py" "$@"

@@ -19,6 +19,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
+
+const FFMPEG = process.env.OVH_FFMPEG || "ffmpeg";
 import { openFilm, HostError } from "./host.mjs";
 import { frameAt, frameFrom, rateOf } from "./timegrid.mjs";
 
@@ -38,10 +40,16 @@ export function editProject(target) {
   return fs.realpathSync(p);
 }
 
+const PYTHON = process.env.OVH_PYTHON || (process.platform === "win32" ? "python" : "python3");
+
 // the resolved edit list (tools/edit.py build --json), written to out/edit.resolved.json on the way; EditError (its
 // problems as tools/edit.py printed them, its exit code) when it does not resolve
 export function build(project, write = true) {
-  const r = spawnSync("python3", [path.join(HERE, "..", "edit.py"), "build", project, "--json", ...(write ? [] : ["--no-write"])], { encoding: "utf8", maxBuffer: 1 << 28 });
+  const r = spawnSync(PYTHON, [path.join(HERE, "..", "edit.py"), "build", project, "--json", ...(write ? [] : ["--no-write"])], {
+    encoding: "utf8",
+    maxBuffer: 1 << 28,
+    env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
+  });
   if (r.status !== 0) throw new EditError((r.stderr || r.stdout || `tools/edit.py exited ${r.status}`).trim(), r.status === 1 ? 1 : 2);
   try { return JSON.parse(r.stdout); } catch { throw new EditError("tools/edit.py build gave no JSON"); }
 }
@@ -149,13 +157,13 @@ export function decodeArgs(run, project, j, count, W, H, as = "rawvideo") {
 }
 // one source frame as a PNG (bin/vh frames, determinism, storyboard's tiles): → { png, touched: [] }
 export function clipPng(run, project, j, W, H) {
-  const r = spawnSync("ffmpeg", decodeArgs(run, project, j, 1, W, H, "png"), { maxBuffer: 1 << 30 });
+  const r = spawnSync(FFMPEG, decodeArgs(run, project, j, 1, W, H, "png"), { maxBuffer: 1 << 30 });
   if (r.status !== 0 || !r.stdout || !r.stdout.length) throw new Error(`decoding ${run.path} frame ${j}: ${(r.stderr || "").toString().trim().split("\n")[0] || `exit ${r.status}`}`);
   return { png: r.stdout, touched: [] };
 }
 // source frames j..j+count−1 as raw RGB, one Buffer each, in a single decode (a frame alone: count 1)
 export function clipRaw(run, project, j, count, W, H) {
-  const r = spawnSync("ffmpeg", decodeArgs(run, project, j, count, W, H), { maxBuffer: Math.max(1 << 26, W * H * 3 * count + 1024) });
+  const r = spawnSync(FFMPEG, decodeArgs(run, project, j, count, W, H), { maxBuffer: Math.max(1 << 26, W * H * 3 * count + 1024) });
   if (r.status !== 0) throw new Error(`decoding ${run.path}: ${(r.stderr || "").toString().trim().split("\n")[0]}`);
   const n = W * H * 3;
   return Array.from({ length: Math.floor(r.stdout.length / n) }, (_, i) => r.stdout.subarray(i * n, (i + 1) * n));
@@ -164,7 +172,7 @@ export function clipRaw(run, project, j, count, W, H) {
 // run is kept but the sums (a clip of minutes would not fit in memory whole). → Map(j → md5)
 export async function clipSums(run, project, j0, js, W, H) {
   const want = new Set(js), last = Math.max(...js), n = W * H * 3, out = new Map();
-  const dec = spawn("ffmpeg", decodeArgs(run, project, j0, last - j0 + 1, W, H), { stdio: ["ignore", "pipe", "pipe"] });
+  const dec = spawn(FFMPEG, decodeArgs(run, project, j0, last - j0 + 1, W, H), { stdio: ["ignore", "pipe", "pipe"] });
   let err = ""; dec.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
   const closed = new Promise((ok) => dec.on("close", (code) => ok(code)));
   let j = j0, filled = 0, sum = want.has(j) ? crypto.createHash("md5") : null;

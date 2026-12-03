@@ -59,6 +59,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
+
+const FFMPEG = process.env.OVH_FFMPEG || "ffmpeg";
+const FFPROBE = process.env.OVH_FFPROBE || "ffprobe";
 import { error as activityError, note as activityNote, throttled } from "./activity.mjs";   // the project's activity log (bin/vh activity)
 import { commit, moveBeside, there } from "./versions.mjs";   // the project's versions (bin/vh versions)
 import { findTable, readTable, tidyShots } from "./shot_source.mjs";   // the project's shot table (tools/shot_source.py's mirror)
@@ -136,7 +139,7 @@ if (side.alpha) die(`${rel(film)} is a transparent film (bin/vh render --alpha, 
 for (const [k, v] of [["fps", side.fps], ["frames", side.frames], ["first_frame", side.first_frame], ["page", side.page], ["encoder.gop", enc.gop], ["encoder.crf", enc.crf], ["encoder.preset", enc.preset]])
   if (v === undefined || v === null) die(`${rel(sidecarFile)} has no ${k}: not a bin/vh render sidecar`);
 const probe = (f, args) => {
-  const r = spawnSync("ffprobe", ["-v", "error", ...args, "-of", "json", f], { encoding: "utf8", maxBuffer: 1 << 30 });
+  const r = spawnSync(FFPROBE, ["-v", "error", ...args, "-of", "json", f], { encoding: "utf8", maxBuffer: 1 << 30 });
   if (r.status !== 0) die(`ffprobe ${rel(f)}: ${(r.stderr || "").trim()}`);
   return JSON.parse(r.stdout || "{}");
 };
@@ -344,7 +347,7 @@ const failures = [];
 
 // ---- cut the film on its keyframes, join the pieces in, put the other tracks back ----
 const ff = (args, what) => {
-  const r = spawnSync("ffmpeg", ["-v", "error", "-nostdin", "-y", ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
+  const r = spawnSync(FFMPEG, ["-v", "error", "-nostdin", "-y", ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
   if (r.status !== 0) die(`${what}: ${(r.stderr || r.error || "").toString().trim()}`, 1);
   return r;
 };
@@ -435,7 +438,7 @@ if (moved) failures.push(`${moved} packet(s) outside frames ${winList} are not t
 const around = [];
 for (const w of wins) { const w0 = Math.max(0, w.A - gop), w1 = Math.min(N, w.B + gop), l = around[around.length - 1]; if (l && w0 <= l[1]) l[1] = Math.max(l[1], w1); else around.push([w0, w1]); }
 const dec = (f, w0, w1) => {
-  const r = spawnSync("ffmpeg", ["-v", "error", "-nostdin", "-ss", (w0 / fps).toFixed(6), "-i", f, "-map", "0:v:0", "-frames:v", String(w1 - w0), "-f", "framemd5", "-"], { encoding: "utf8", maxBuffer: 1 << 28 });
+  const r = spawnSync(FFMPEG, ["-v", "error", "-nostdin", "-ss", (w0 / fps).toFixed(6), "-i", f, "-map", "0:v:0", "-frames:v", String(w1 - w0), "-f", "framemd5", "-"], { encoding: "utf8", maxBuffer: 1 << 28 });
   return { err: (r.stderr || "").trim(), md5: (r.stdout || "").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split(",").pop().trim()) };
 };
 let pixDiff = 0, decErr = false;
@@ -453,7 +456,7 @@ const psnrErr = [];
 for (const w of wins) {
   const log = path.join(work, "psnr.log");
   fs.rmSync(log, { force: true });
-  const r = spawnSync("ffmpeg", ["-v", "error", "-nostdin", "-ss", (w.A / fps).toFixed(6), "-i", film, "-ss", (w.A / fps).toFixed(6), "-i", joined,
+  const r = spawnSync(FFMPEG, ["-v", "error", "-nostdin", "-ss", (w.A / fps).toFixed(6), "-i", film, "-ss", (w.A / fps).toFixed(6), "-i", joined,
     "-frames:v", String(w.B - w.A), "-lavfi", "[0:v][1:v]psnr=stats_file=psnr.log", "-f", "null", "-"], { encoding: "utf8", cwd: work });
   // the filter graph can run a frame past -frames:v, so the stats file may have one line more: lines are taken by their
   // frame number n (from 1), the first B - A of them, each once
@@ -477,7 +480,7 @@ if (minKept !== null && minKept < o.minPsnr) {
     "the page draws them differently now (the edit reaches beyond the frames named, a transition shows the shot, another browser), and the joins would show. Name the frames the edit really covers");
 }
 if (o.verify === "full") {
-  const r = spawnSync("ffmpeg", ["-v", "error", "-nostdin", "-i", joined, "-map", "0:v", "-map", "0:a?", "-f", "null", "-"], { encoding: "utf8" });
+  const r = spawnSync(FFMPEG, ["-v", "error", "-nostdin", "-i", joined, "-map", "0:v", "-map", "0:a?", "-f", "null", "-"], { encoding: "utf8" });
   if ((r.stderr || "").trim() || r.status !== 0) failures.push(`decoding the whole new film: ${(r.stderr || "").trim().split("\n")[0] || `exit ${r.status}`}`);
 }
 
