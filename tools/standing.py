@@ -306,11 +306,12 @@ def unread(project):
 def program_of(agent):
     """The agent program's name (claude, codex …) of a run's agent record, or None."""
     try:
-        import activity
-        name = os.path.basename(activity._ps(int(agent["pid"]), "comm=") or "")
-        if name in activity.RUNTIMES:
-            name = next((os.path.basename(x) for x in activity._ps(int(agent["pid"]), "command=").split() if activity.AGENT_PROGRAMS.match(os.path.basename(x))), name)
-        return name if activity.AGENT_PROGRAMS.match(name) else None
+        import activity, procutil
+        return procutil.process_name(
+            int(agent["pid"]),
+            matcher=lambda n: bool(activity.AGENT_PROGRAMS.match(n)),
+            runtimes=activity.RUNTIMES,
+        )
     except Exception:
         return None
 
@@ -322,18 +323,8 @@ def in_studio(agent):
     if isinstance(agent, dict) and agent.get("studio") is True:
         return True
     try:
-        import activity
-        p = int(agent["pid"])
-        for _ in range(16):
-            if p <= 1:
-                return False
-            line = activity._ps(p, "ppid=,command=").split(None, 1)
-            if len(line) < 2 or not line[0].isdigit():
-                return None
-            if re.search(r"tools/desk/desk\.py\b", line[1]):
-                return True
-            p = int(line[0])
-        return False
+        import procutil
+        return procutil.has_ancestor_cmd(int(agent["pid"]), re.compile(r"tools[/\\]desk[/\\]desk\.py\b"))
     except Exception:
         return None
 

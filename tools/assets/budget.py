@@ -25,10 +25,11 @@ A paid command (bin/vh image, genvideo, model3d …):
     ledger.add(project, file, id="hero", cost={"amount": total, "currency": "USD"}, …)   # adds only what the log lacks
 check() answers the same question without holding anything (an estimate shown before asking).
 """
-import contextlib, fcntl, itertools, json, os, re, time
+import contextlib, itertools, json, os, re, time
 from pathlib import Path
 
 from assets import ledger   # noqa: E402
+import ovh_filelock   # noqa: E402
 
 SPEND = Path("assets") / "spend.jsonl"
 LOCK = Path("assets") / ".spend.lock"
@@ -199,15 +200,9 @@ def check(project, amount, currency):
 
 @contextlib.contextmanager
 def locked(project):
-    """The spend log's flock (assets/.spend.lock): a check and the line it allows are one step."""
-    f = Path(project) / LOCK
-    f.parent.mkdir(parents=True, exist_ok=True)
-    with open(f, "a") as h:
-        fcntl.flock(h.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(h.fileno(), fcntl.LOCK_UN)
+    """The spend log's lock (assets/.spend.lock): a check and the line it allows are one step."""
+    with ovh_filelock.hold(Path(project) / LOCK):
+        yield
 
 
 def _append(project, rec):

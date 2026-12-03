@@ -46,6 +46,7 @@ Exit: 0 listed or cleared · 1 something could not be moved or deleted · 2 not 
 """
 import argparse, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
+import procutil
 
 VIDEO = {".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi"}
 SOUND = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".aiff", ".aif", ".ogg", ".opus", ".m4s"}
@@ -323,14 +324,8 @@ def live_locks(root):
                 continue
             try: pid = int((d / f).read_text().strip() or 0)
             except (OSError, ValueError): continue
-            if pid <= 0:
-                continue
-            try:
-                os.kill(pid, 0); held.append(((d / f).relative_to(root), pid))
-            except PermissionError:
+            if procutil.alive(pid):
                 held.append(((d / f).relative_to(root), pid))
-            except OSError:
-                pass
     return held
 
 

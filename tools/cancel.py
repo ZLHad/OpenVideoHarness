@@ -35,62 +35,183 @@ run named that is over) · not_that_process · not_confirmed · still_running (i
 one sent, null when none was.
 Exit: 0, also with nothing running · 1 a run outlived both signals or could not be confirmed, or a run named is not that process · 2 usage, no project, no such run.
 """
-import argparse, json, os, re, signal, subprocess, sys, time
+import argparse, json, os, re, signal, sys, time
 from pathlib import Path
 
-import activity, jsonerr   # noqa: E402,E401
+import activity, jsonerr, ovh_filelock, procutil   # noqa: E402,E401
 
 LISTENING = ("desk", "gate")   # someone waiting, not work being done (bin/vh status)
 RUN_ID = re.compile(r"[A-Za-z0-9_-]+\Z")   # a run's id names a file in .ovh/cancel: bin/vh writes <seconds>-<pid>
 OURS = re.compile(r"(^|[\s/])vh(\s|$)|/tools/[\w./-]+\.(py|mjs)(\s|$)")
 SHELL = re.compile(r"^\S*\bbash\s|^(\S*/)?vh(\s|$)")   # the pid is a shell: what stops it is what is under it
 EXEC = {"music": r"/tools/audio/lyria\.py"}   # bin/vh's exec into a tool not named after its command
+_WIN_CMD_PREFIX = re.compile(
+    r'^\s*(?:"(?:[^"]*[\\/])?cmd(?:\.exe)?"|(?:[^\s"]*[\\/])?cmd(?:\.exe)?)'
+    r'(?:\s+/[a-z](?::\S+)?)*\s+/[ck]\s+(.*)$',
+    re.I | re.S,
+)
+_WIN_VH = ("vh", "vh.cmd", "vh.bat", "ovh", "ovh.cmd", "ovh.bat")
+_WIN_SHELLS = ("bash", "bash.exe", "sh", "sh.exe")
+_WIN_PY = re.compile(r"(?:python(?:\d+(?:\.\d+)*)?|py)(?:\.exe)?\Z", re.I)
+_WIN_JS = ("node", "node.exe", "bun", "bun.exe", "deno", "deno.exe")
 EARLY, LATE = 60, 3    # seconds a process may have started before and after its run's time
 GRACE = 0.4            # seconds its end line may come after its process has gone
 AFTER_TERM = 5
 INT_UNDER_BASH = 3
-NOT_KNOWN = object()   # ps could not say
+NOT_KNOWN = procutil.NOT_KNOWN   # ps / CIM could not say
 THIS, GONE, ELSEWHERE, UNSURE, NO_PS = "this", "gone", "elsewhere", "unsure", "no ps"
 
 
 def ps(*args):
     """ps's lines, or None when ps cannot be run."""
-    try:
-        r = subprocess.run(["ps", *args], capture_output=True, text=True, env=dict(os.environ, LC_ALL="C"), timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return r.stdout.splitlines() if r.returncode == 0 else []
+    return procutil.ps(*args)
 
 
 def process(pid):
-    """(stat, start time, command line) of a live process; None when there is none or it is a zombie; NOT_KNOWN when ps could not say. ps that says
-    nothing is no proof: kill(pid, 0) is the kernel's word that there is no such process (a pid of 0 or less is a group to kill(2): none is ours)."""
-    if not isinstance(pid, int) or pid <= 0:
+    """(stat, start time, command line) of a live process; None when there is none or it is a zombie; NOT_KNOWN when uninspectable."""
+    return procutil.process_info(pid)
+
+
+def _win_split(cmdline):
+    """Tokenize a Windows command line respecting quoted paths with spaces and escaped quotes."""
+    s = cmdline or ""
+    out, buf, in_q, i, n = [], [], False, 0, len(s)
+    while i < n:
+        c = s[i]
+        if c == '"':
+            if in_q and i + 1 < n and s[i + 1] == '"':
+                buf.append('"')
+                i += 2
+                continue
+            in_q = not in_q
+            i += 1
+        elif c == "\\" and i + 1 < n and s[i + 1] == '"':
+            buf.append('"')
+            i += 2
+        elif c.isspace() and not in_q:
+            if buf:
+                out.append("".join(buf))
+                buf = []
+            i += 1
+        else:
+            buf.append(c)
+            i += 1
+    if buf:
+        out.append("".join(buf))
+    return out
+
+
+def _win_unwrap_cmd(cmdline):
+    """Unwrap Windows cmd.exe /c (including cmd /s outer-quote wrapping) into the inner command string, or None."""
+    m = _WIN_CMD_PREFIX.match(cmdline or "")
+    if not m:
         return None
-    rows = ps("-ww", "-o", "stat=", "-o", "lstart=", "-o", "command=", "-p", str(pid))
-    if rows:
-        m = re.match(r"\s*(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$", rows[0])
-        if not m:
-            return NOT_KNOWN
-        if m.group(1).startswith("Z"):
-            return None
-        try:
-            return m.group(1), time.mktime(time.strptime(re.sub(r"\s+", " ", m.group(2)), "%a %b %d %H:%M:%S %Y")), m.group(3)
-        except (ValueError, OverflowError):
-            return NOT_KNOWN
-    try:
-        os.kill(pid, 0)
-    except PermissionError:
-        return NOT_KNOWN
-    except (OSError, OverflowError):
-        return None
-    return NOT_KNOWN
+    inner = m.group(1).strip()
+    if len(inner) >= 2 and inner[0] == '"' and inner[-1] == '"':
+        if inner.startswith('""') or inner.count('"') == 2:
+            inner = inner[1:-1].strip()
+    return inner
+
+
+def _win_match_tokens(cmd, toks, depth=0):
+    if not toks or depth > 3:
+        return False
+    norm = [t.replace("\\", "/") for t in toks]
+    base0 = norm[0].rsplit("/", 1)[-1].lower()
+    if cmd is not None:
+        py_re = re.compile((EXEC.get(cmd) or rf"/tools/(?:[\w.-]+/)*{re.escape(cmd)}\.py") + r"\Z", re.I)
+        js_re = re.compile((EXEC.get(cmd) or rf"/tools/(?:[\w.-]+/)*{re.escape(cmd)}\.mjs") + r"\Z", re.I)
+    else:
+        py_re = re.compile(r"/tools/[^\"']+\.py\Z", re.I)
+        js_re = re.compile(r"/tools/[^\"']+\.mjs\Z", re.I)
+    if base0 in _WIN_VH:
+        return True if cmd is None else (len(toks) >= 2 and toks[1] == cmd)
+    if base0 in _WIN_SHELLS:
+        i = 1
+        while i < len(toks) and toks[i].startswith("-"):
+            if toks[i] == "--":
+                i += 1
+                break
+            if toks[i] in ("-c", "-lc") and i + 1 < len(toks):
+                return _win_match_cmdline(cmd, toks[i + 1], depth + 1)
+            i += 1
+        if i < len(toks):
+            b = norm[i].rsplit("/", 1)[-1].lower()
+            if b in _WIN_VH:
+                return True if cmd is None else (i + 1 < len(toks) and toks[i + 1] == cmd)
+        return False
+    if _WIN_PY.fullmatch(base0):
+        i = 1
+        while i < len(toks) and toks[i].startswith("-"):
+            if toks[i] in ("-c", "-m"):
+                return False
+            if toks[i] == "--":
+                i += 1
+                break
+            i += 2 if toks[i] in ("-W", "-X") else 1
+        return i < len(toks) and bool(py_re.search(norm[i]))
+    if base0 in _WIN_JS:
+        i = 1
+        while i < len(toks) and toks[i].startswith("-"):
+            if toks[i] in ("-e", "--eval", "-p", "--print"):
+                return False
+            if toks[i] == "--":
+                i += 1
+                break
+            i += 2 if toks[i] in ("-r", "--require", "--import", "--loader") else 1
+        return i < len(toks) and bool(js_re.search(norm[i]))
+    if base0 in ("uv", "uv.exe") and len(toks) >= 3 and toks[1] == "run":
+        i = 2
+        while i < len(toks) and toks[i].startswith("-"):
+            if toks[i] == "--":
+                i += 1
+                break
+            i += 2 if toks[i] in ("--with", "--python", "--directory", "--project", "--from", "--script") else 1
+        if i < len(toks):
+            if py_re.search(norm[i]):
+                return True
+            return _win_match_tokens(cmd, toks[i:], depth + 1)
+    return False
+
+
+def _win_match_cmdline(cmd, cmdline, depth=0):
+    if depth > 3:
+        return False
+    inner = _win_unwrap_cmd(cmdline)
+    if inner is not None:
+        return _win_match_cmdline(cmd, inner, depth + 1)
+    return _win_match_tokens(cmd, _win_split(cmdline), depth)
+
+
+def _is_ours_win(cmd, cmdline):
+    """Windows command-line matcher: requires an OVH wrapper, shell, or runtime invoking our tool (never arbitrary editors)."""
+    return _win_match_cmdline(cmd, cmdline)
+
+
+def _is_shell_win(cmdline):
+    toks = _win_split(cmdline)
+    if not toks:
+        return False
+    base0 = toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return base0 in (*_WIN_SHELLS, "cmd", "cmd.exe", *_WIN_VH)
+
+
+def _is_shell(cmdline):
+    return _is_shell_win(cmdline) if sys.platform == "win32" else bool(SHELL.search(cmdline))
+
+
+def _is_ours_any(cmdline):
+    if sys.platform == "win32":
+        return _win_match_cmdline(None, cmdline)
+    return bool(OURS.search(cmdline))
 
 
 def is_ours(cmd, cmdline):
     """Is this command line bin/vh <cmd>, or the tool bin/vh exec'd into for it?"""
     if not cmd:
         return False
+    if sys.platform == "win32":
+        return _is_ours_win(cmd, cmdline)
     tool = EXEC.get(cmd) or rf"/tools/(?:[\w.-]+/)*{re.escape(cmd)}\.(?:py|mjs)"
     return bool(re.search(rf"(?:^|[\s/])vh\s+{re.escape(cmd)}(?:\s|$)|{tool}(?:\s|$)", cmdline))
 
@@ -127,30 +248,13 @@ def confirmed(run, project):
     return THIS, p, None
 
 
-def tree(pid):
-    """Every pid under a process; None when ps cannot say."""
-    rows = ps("-A", "-o", "pid=", "-o", "ppid=")
-    if not rows:
-        return None
-    kids = {}
-    for row in rows:
-        a = row.split()
-        if len(a) == 2 and a[0].isdigit() and a[1].isdigit():
-            kids.setdefault(int(a[1]), []).append(int(a[0]))
-    out, todo = [], list(kids.get(pid, []))
-    while todo:
-        k = todo.pop()
-        out.append(k)
-        todo += kids.get(k, [])
-    return out
+def tree(pid, *, expected_start=None):
+    """Every (pid, start_or_None) under a process; None when the process table cannot be read."""
+    return procutil.descendants_info(pid, expected_start=expected_start)
 
 
-def send(pid, sig):
-    try:
-        os.kill(pid, sig)
-        return True
-    except OSError:
-        return False
+def send(pid, sig, *, expected_start=None):
+    return procutil.send_signal(pid, sig, expected_start=expected_start)
 
 
 def end_of(project, run_id):
@@ -168,15 +272,21 @@ class Mark:
     def __init__(self, project, run_id):
         if not RUN_ID.fullmatch(run_id):
             raise ValueError(f"not a run's id: {run_id!r}")
-        self.dir = activity.log_path(project).parent / "cancel"
+        self.root = Path(os.path.realpath(project))
+        self.dir = self.root / ".ovh" / "cancel"
         self.file = self.dir / run_id
+
+    def _safe_parents(self):
+        return not (ovh_filelock.is_reparse_or_symlink(self.dir.parent) or ovh_filelock.is_reparse_or_symlink(self.dir))
 
     def set(self, code):
         try:
-            if self.dir.is_symlink():
+            if not self._safe_parents():
                 return
             self.dir.mkdir(parents=True, exist_ok=True)
-            fd = os.open(self.file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+            if not self._safe_parents():
+                return
+            fd = ovh_filelock.open_nofollow(self.file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644, root=self.root)
             try:
                 os.write(fd, f"{code}\n".encode())
             finally:
@@ -186,9 +296,9 @@ class Mark:
 
     def done(self):
         try:
-            if not self.dir.is_symlink():
-                self.file.unlink()
-                self.dir.rmdir()
+            if self._safe_parents():
+                ovh_filelock.unlink_nofollow(self.file, root=self.root)
+                ovh_filelock.rmdir_nofollow(self.dir, root=self.root)
         except OSError:
             pass
 
@@ -198,7 +308,8 @@ def sweep(project, runs):
     d = activity.log_path(project).parent / "cancel"
     running = {r["run"] for r in runs if r["state"] == "running"}
     try:
-        names = [] if d.is_symlink() else os.listdir(d)
+        unsafe = ovh_filelock.is_reparse_or_symlink(d.parent) or ovh_filelock.is_reparse_or_symlink(d)
+        names = [] if unsafe else os.listdir(d)
     except OSError:
         names = []
     for n in names:
@@ -243,24 +354,27 @@ def stop(project, run, timeout):
             if is_it is GONE:   # only a pid that is gone, or another time's: what may still be running does not read as gone
                 activity._write(str(activity.log_path(project)), {"event": "note", "run": rid, "t": round(time.time(), 3), "cmd": run.get("cmd") or "", "gone": True, "summary": f"its process is gone: {why} (bin/vh cancel)"})
         return row
-    under_bash = bool(SHELL.search(p[2]))
+    under_bash = _is_shell(p[2])
     first_wait = min(timeout, INT_UNDER_BASH) if under_bash else timeout
-    seen = set()
+    seen = {}
 
     def signal_all(sig):
         """Send it, while the pid is still that process and what is under it can be read. → was it sent?"""
         q = process(pid)
         if not isinstance(q, tuple) or q[1] != p[1]:
             return False
-        kids = tree(pid) if under_bash else []
+        kids = tree(pid, expected_start=p[1]) if under_bash else []
         if kids is None:
             return False
-        seen.update(kids)
-        for k in kids:
-            send(k, sig)
-        send(pid, sig)
-        row["signal"] = signal.Signals(sig).name
-        return True
+        for k, k_start in kids:
+            seen.setdefault(k, k_start)
+        sent = False
+        for k, k_start in kids:
+            sent = send(k, sig, expected_start=k_start) or sent
+        sent = send(pid, sig, expected_start=p[1]) or sent
+        if sent:
+            row["signal"] = signal.Signals(sig).name
+        return sent
     mark = Mark(project, rid)
     code = 130
     mark.set(code)
@@ -269,9 +383,11 @@ def stop(project, run, timeout):
         signal_all(signal.SIGINT)
         gone = wait_gone(pid, p[1], first_wait)
         if not gone:
-            code = 143
-            mark.set(code)
-            signal_all(signal.SIGTERM)
+            mark.set(143)
+            if signal_all(signal.SIGTERM):
+                code = 143
+            elif row["signal"]:
+                mark.set(code)
             gone = wait_gone(pid, p[1], AFTER_TERM)
         if not gone:
             keep_mark = True
@@ -279,10 +395,10 @@ def stop(project, run, timeout):
                        why=f"pid {pid} has not stopped" + (f" (the last signal sent: {row['signal']})" if row["signal"] else "") + ". A tool in a step that takes no signal stops when the step ends, and its end line "
                        f"then says cancelled; ps may not have been able to say. Nothing stronger was sent: bin/vh activity shows it running, and kill -9 {pid} is yours to send")
             return row
-        for k in seen:   # what was under it and has not gone with it (a child of a bash that went at once)
+        for k, k_start in seen.items():   # what was under it and has not gone with it (a child of a bash that went at once)
             q = process(k)
-            if isinstance(q, tuple) and OURS.search(q[2]):
-                send(k, signal.SIGTERM)
+            if isinstance(q, tuple) and (k_start is None or abs(q[1] - k_start) <= 0.005) and _is_ours_any(q[2]):
+                send(k, signal.SIGTERM, expected_start=q[1])
         deadline = time.time() + GRACE
         end = end_of(project, rid)
         while end is None and time.time() < deadline:
@@ -337,8 +453,9 @@ def main(argv):
     project = jsonerr.project_arg(a.project, "cancel")
     if project is None:
         return 2
-    if not ps("-o", "pid=", "-p", str(os.getpid())):   # no ps, or one that may not look: a pid cannot be confirmed, nor said to be gone
-        return jsonerr.fail("missing_tool", "cancel: ps cannot be run here, so no process can be confirmed: nothing was stopped", rc=1)
+    if not procutil.can_inspect():   # no ps / CIM, or one that may not look: a pid cannot be confirmed, nor said to be gone
+        what = "process inspection" if sys.platform == "win32" else "ps"
+        return jsonerr.fail("missing_tool", f"cancel: {what} cannot be run here, so no process can be confirmed: nothing was stopped", rc=1)
     recs = activity.read(project)
     all_runs = [r for r in activity.runs(recs, same_process=False)[0] if r["run"] != os.environ.get("OVH_ACTIVITY_RUN")]   # not this command's own (it tells another process's pid itself)
     of = {r["run"]: r.get("project") for r in recs if r["event"] == "start" and isinstance(r.get("run"), str)}

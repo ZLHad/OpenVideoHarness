@@ -8,7 +8,7 @@
  "properties": {
   "version": {"enum": [1]},
   "tool": {"type": "string"},
-  "store": {"enum": ["keychain", "secret-service", "none"]},
+  "store": {"enum": ["keychain", "secret-service", "wincred", "none"]},
   "keys": {
    "type": "array",
    "items": {

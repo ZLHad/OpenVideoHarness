@@ -250,7 +250,7 @@ JSON 的格式：
 
 带 `--json` 时，两条都打出写完以后 `bin/vh settings --json` 的那份记录，给人看的字走 stderr。记录里的 `exports` 是 `bin/vh` 为镜像设置导出或去掉的每个变量（`tools/mirrors.txt` 的各镜像变量，加上 `OVH_MIRROR`），`{变量名: 值或 null}`，值是这次运行里的样子。一直开着的进程改完镜像以后再跑一次 `bin/vh settings --json`，照着在自己的环境里设上或删掉（null 是删），它之后起的 agent 和安装就跟上了设置。`mirror --json` 打出的记录和它几乎一样，只有一处不同：人自己设的某个变量恰好等于镜像的地址时，只有重新跑的那一次留着它。给的是最终值，不是差多少：`bin/vh` 开头已经按设置改过一次环境，差值会对着改过的环境算错；最终值重复设也不出错。
 
-`bin/vh settings keys --json` 说 key 从哪里来：`store` 是这台电脑的密码存储（`keychain`、`secret-service`；`none` 时 key 只能来自环境变量），`keys` 里每个 key 有 `name`、`source`（`env`、`studio` 或 `null`：命令会从哪里拿到它，环境变量优先）和 `saved`（存储里有没有一份），`services` 是 `tools/modules.json` 里要 key 的服务，按表的顺序，各带 `module`、`keys`（key 名）、`cost`、`key_url`、`probe`（`bin/vh doctor --probe` 能不能试它）。从不给 key 的值。`bin/vh settings keys save <名> --json` 存一个：key 只从标准输入读一行，不放进命令参数（进程列表看得见参数）；`bin/vh settings keys clear <名> --json` 删掉存着的那份。两条带 `--json` 时都打出改完以后的 `settings keys --json`。
+`bin/vh settings keys --json` 说 key 从哪里来：`store` 是这台电脑的密码存储（`keychain`、`secret-service`、`wincred`；`none` 时 key 只能来自环境变量），`keys` 里每个 key 有 `name`、`source`（`env`、`studio` 或 `null`：命令会从哪里拿到它，环境变量优先）和 `saved`（存储里有没有一份），`services` 是 `tools/modules.json` 里要 key 的服务，按表的顺序，各带 `module`、`keys`（key 名）、`cost`、`key_url`、`probe`（`bin/vh doctor --probe` 能不能试它）。从不给 key 的值。`bin/vh settings keys save <名> --json` 存一个：key 只从标准输入读一行，不放进命令参数（进程列表看得见参数）；`bin/vh settings keys clear <名> --json` 删掉存着的那份。两条带 `--json` 时都打出改完以后的 `settings keys --json`。
 
 出错码照 `tools/jsonerr.py`：名字或值不对是 `usage`（退出码 2）；设置文件是更新的版本写的是 `refused`（1）；写不进、存储没收下是 `failed`（1）；标准输入来的不像 key 是 `invalid`（2）；这台电脑没有密码存储时，`keys save` 是 `missing_tool`（1），`keys clear` 没有东西可删，退出码 0。
 

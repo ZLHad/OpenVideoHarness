@@ -58,13 +58,13 @@ The Codex route follows lemo-opuscar's styles/news-package/demo/tools/gen_image.
 exec in a read-only sandbox told to call image_gen once, the picture found under generated_images or in the session log by
 a job token. The code is written anew; the Interactions request and answer follow Google's API reference (2026-10-26).
 """
-import argparse, base64, glob, json, os, re, secrets, shutil, signal, subprocess, sys, tempfile, time
+import argparse, base64, glob, json, os, re, secrets, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
     sys.path[0] = str(Path(__file__).resolve().parents[1])
 from assets import assets as A, budget, fetch, ledger   # noqa: E402,E401
-import keys   # noqa: E402  (tools/keys.py: the environment's key, else the one saved in Studio)
+import keys, platform_env, procutil   # noqa: E402  (tools/keys.py: the environment's key, else the one saved in Studio)
 
 PROG = "bin/vh image"
 SUB = ("gen", "cutout", "prices")
@@ -251,10 +251,10 @@ def codex_picture(prompt, aspect, alpha, timeout, refs=()):
     stays as it is, its model too; only the reasoning effort is set, low: making a picture is one tool call. refs go
     with -i, after the prompt's "-": -i takes several values, and would take that "-" for a picture. Each is copied
     under a plain name first: -i splits a path at its commas, and what it cannot read it only tells the model."""
-    exe = shutil.which("codex")
+    exe = platform_env.which("codex")
     if not exe:
         raise Usage("the codex CLI is not installed (npm install -g @openai/codex, then codex login with ChatGPT): or --provider gemini")
-    ver = subprocess.run([exe, "--version"], capture_output=True, text=True).stdout.strip()
+    exe = os.path.abspath(exe)   # keep a POSIX relative-PATH binary runnable after switching cwd to the temp dir
     token = f"ovh-{os.getpid()}-{int(time.time() * 1000)}"
     what = ("create exactly one image" if not refs else "edit the attached image, creating exactly one image" if len(refs) == 1
             else f"edit the {len(refs)} attached images, numbered in the order attached, into exactly one image")
@@ -263,17 +263,30 @@ def codex_picture(prompt, aspect, alpha, timeout, refs=()):
         + f"\n\n(job {token}; ignore this line)"
     start = time.time()
     with tempfile.TemporaryDirectory(prefix="ovh-codex-") as cwd:
+        # Run --version inside the clean temp dir so Windows npm .cmd shims never resolve node from the caller's CWD.
+        ver = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd).stdout.strip()
         attach = [x for i, r in enumerate(refs, 1) for x in ("-i", shutil.copyfile(r, str(Path(cwd) / f"ref-{i}{Path(r).suffix}")))]
-        p = subprocess.Popen([exe, "-c", "model_reasoning_effort=low", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-C", cwd, "-"] + attach,
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
-        try:
-            so, se = p.communicate(ask, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(os.getpgid(p.pid), signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                p.kill()
-            so, se = p.communicate()
+        # Use TemporaryFile instead of PIPE+communicate so an escaped descendant holding stdout/stderr open on Windows
+        # cannot deadlock CPython's BufferedReader thread lock after timeout.
+        with tempfile.TemporaryFile() as in_f, tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
+            in_f.write(ask.encode("utf-8"))
+            in_f.flush()
+            in_f.seek(0)
+            p = subprocess.Popen([exe, "-c", "model_reasoning_effort=low", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-C", cwd, "-"] + attach,
+                                 stdin=in_f, stdout=out_f, stderr=err_f, cwd=cwd, **procutil.popen_group_kwargs())
+            with procutil.ProcessTreeGuard(p) as guard:
+                try:
+                    p.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    guard.kill()
+                    try:
+                        p.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+            out_f.seek(0)
+            err_f.seek(0)
+            so = out_f.read().decode("utf-8", "replace")
+            se = err_f.read().decode("utf-8", "replace")
     threads = []
     for line in (so or "").splitlines():
         try:
@@ -365,15 +378,22 @@ def picture_size(data):
     return None
 
 
+def _bin(name):
+    exe = platform_env.which(name)
+    if not exe:
+        raise Failed(f"{name} not found on PATH (bin/vh doctor)")
+    return exe
+
+
 def rgba(path):
     """(width, height, RGBA bytes) of a picture, decoded by ffmpeg."""
-    pr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(path)],
-                        capture_output=True, text=True)
+    pr = subprocess.run([_bin("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(path)],
+                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     try:
         w, h = (int(x) for x in pr.stdout.strip().split(",")[:2])
     except ValueError:
         raise Failed(f"{path}: not a picture ffmpeg can read")
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], capture_output=True).stdout
+    raw = subprocess.run([_bin("ffmpeg"), "-v", "error", "-i", str(path), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], capture_output=True).stdout
     if len(raw) != w * h * 4:
         raise Failed(f"{path}: decoded {len(raw)} bytes, not {w}×{h}×4")
     return w, h, raw
@@ -428,15 +448,16 @@ def cutout(project, src, key="auto", similarity=0.16, blend=0.08, cid=None, by=f
     blue = rgb[2] > rgb[1]
     dst = src.with_name(f"{src.stem}.cutout.png")
     check = src.with_name(f"{src.stem}.cutout-check.png")
-    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf", f"format=rgb24,chromakey={hexkey}:{similarity}:{blend},despill=type={'blue' if blue else 'green'},format=rgba",
-                        "-frames:v", "1", str(dst)], capture_output=True, text=True)
+    ffmpeg = _bin("ffmpeg")
+    r = subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(src), "-vf", f"format=rgb24,chromakey={hexkey}:{similarity}:{blend},despill=type={'blue' if blue else 'green'},format=rgba",
+                        "-frames:v", "1", str(dst)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode:
         raise Failed(f"ffmpeg chromakey: {r.stderr.strip()[-400:]}")
     w, h, _ = rgba(dst)
     side = max(1, min(w, 640))
     graph = ";".join(f"color=c={c}:s={w}x{h}[b{k}];[b{k}][{k}:v]overlay=format=auto,scale={side}:-2[o{k}]" for k, c in enumerate(("black", "white", "0xF5EFE6")))
-    r = subprocess.run(["ffmpeg", "-v", "error", "-y"] + sum((["-i", str(dst)] for _ in range(3)), []) + ["-filter_complex", graph + ";[o0][o1][o2]hstack=3",
-                        "-frames:v", "1", str(check)], capture_output=True, text=True)
+    r = subprocess.run([ffmpeg, "-v", "error", "-y"] + sum((["-i", str(dst)] for _ in range(3)), []) + ["-filter_complex", graph + ";[o0][o1][o2]hstack=3",
+                        "-frames:v", "1", str(check)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode:
         raise Failed(f"ffmpeg (the check sheet): {r.stderr.strip()[-400:]}")
     sp, band, opaque = spill(dst, blue)
@@ -493,8 +514,8 @@ def write_json(f, d):
 def sheet(paths, dest):
     """A contact sheet of several pictures, side by side at 480 px."""
     graph = "".join(f"[{k}:v]scale=480:-2,pad=480:ih[s{k}];" for k in range(len(paths))) + "".join(f"[s{k}]" for k in range(len(paths))) + f"hstack={len(paths)}"
-    r = subprocess.run(["ffmpeg", "-v", "error", "-y"] + sum((["-i", str(p)] for p in paths), []) + ["-filter_complex", graph, "-frames:v", "1", str(dest)],
-                       capture_output=True, text=True)
+    r = subprocess.run([_bin("ffmpeg"), "-v", "error", "-y"] + sum((["-i", str(p)] for p in paths), []) + ["-filter_complex", graph, "-frames:v", "1", str(dest)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     return r.returncode == 0
 
 
@@ -776,7 +797,7 @@ def main(argv):
     if getattr(a, "json", False):
         out = sys.stderr
         A.out = sys.stderr
-    if a.cmd in ("gen", "cutout") and not shutil.which("ffmpeg"):
+    if a.cmd in ("gen", "cutout") and not platform_env.which("ffmpeg"):
         print(f"{PROG} {a.cmd}: needs ffmpeg and ffprobe (bin/vh doctor)", file=sys.stderr)
         return 2
     try:

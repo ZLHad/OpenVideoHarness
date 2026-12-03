@@ -32,6 +32,7 @@ Exit: 0 done · 1 subset: a font the page names is not on this machine, or chara
 """
 import argparse, json, logging, os, re, subprocess, sys
 from pathlib import Path
+import platform_env
 
 try:
     from fontTools.ttLib import TTCollection, TTFont
@@ -39,18 +40,13 @@ except ImportError:   # bin/vh fonts brings it through uv
     sys.exit("fonts: needs fontTools: run it as bin/vh fonts (it uses uv), or pip install fonttools brotli")
 
 logging.getLogger("fontTools").setLevel(logging.ERROR)   # its warnings about odd tables in system fonts are not ours
-CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ovh" / "fonts.json"
+CACHE = platform_env.cache_dir("ovh") / "fonts.json"
 EXTS = (".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2")
 CJK_PUNCT = "，。、：；！？（）《》〈〉「」『』【】“”‘’—…·～　"
 
 
 def folders():
-    h = Path.home()
-    if sys.platform == "darwin":
-        fixed = [Path("/System/Library/Fonts"), Path("/Library/Fonts"), h / "Library/Fonts"]
-        assets = sorted(Path("/System/Library/AssetsV2").glob("com_apple_MobileAsset_Font*"))
-        return fixed + assets
-    return [Path("/usr/share/fonts"), Path("/usr/local/share/fonts"), h / ".fonts", h / ".local/share/fonts"]
+    return platform_env.font_folders()
 
 
 def name_of(font, *ids):

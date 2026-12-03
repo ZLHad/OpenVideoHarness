@@ -34,12 +34,13 @@ usage: bin/vh ref add <project> <url|file> [--why TEXT] [--type video|post|image
 --offline DIR: the look and the cover from DIR/responses.json (tools/assets/fetch.py), no network. Exit: 0 · 1 a look
 failed or was blocked (a block on the uploader's follower count keeps the record, and says so) · 2 usage.
 """
-import argparse, fcntl, json, os, re, sys, time, urllib.parse
+import argparse, json, os, re, sys, time, urllib.parse
 from pathlib import Path
 
 if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
     sys.path[0] = str(Path(__file__).resolve().parents[1])
 from assets import fetch, ledger, licenses   # noqa: E402,E401
+import ovh_filelock   # noqa: E402
 from scout import sources
 from scout.sources import Blocked, SourceError   # noqa: E402
 
@@ -88,13 +89,19 @@ class Locked:
 
     def __enter__(self):
         self.f.parent.mkdir(parents=True, exist_ok=True)
-        self.h = open(self.f, "a")
-        fcntl.flock(self.h.fileno(), fcntl.LOCK_EX)
+        self.h = open(self.f, "ab")
+        try:
+            ovh_filelock.acquire(self.h)
+        except BaseException:
+            self.h.close()
+            raise
         return self
 
     def __exit__(self, *exc):
-        fcntl.flock(self.h.fileno(), fcntl.LOCK_UN)
-        self.h.close()
+        try:
+            ovh_filelock.release(self.h)
+        finally:
+            self.h.close()
 
 
 CC = re.compile(r"creative\s*commons|\bcc[\s-]*(?:by|0)\b|public\s*domain", re.I)

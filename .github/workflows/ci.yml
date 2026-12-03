@@ -123,3 +123,23 @@ jobs:
         run: |
           echo "the macOS shards: ${SHARDS:-no result}"
           [ "$SHARDS" = success ]
+
+  windows-primitives:
+    name: windows primitives (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Compile modified Python modules
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m py_compile tools/ovh_filelock.py tools/procutil.py tools/platform_env.py tools/keys.py tools/settings.py tools/history.py tools/versions.py tools/clean.py tools/activity.py tools/standing.py tools/cancel.py tools/fonts.py tools/hf.py tools/assets/budget.py tools/assets/ledger.py tools/assets/image.py tools/audio/mixstate.py tools/scout/refs.py tools/web/web.py
+      - name: Run native Win64 cross-platform primitive checks
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python tools/ci/py/static_checks/portable_primitives.py

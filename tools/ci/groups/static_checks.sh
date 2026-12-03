@@ -91,4 +91,7 @@ AWK
   # one way to find a module and one name for each (tools/ci/py/static_checks/module_paths.py): sys.path written only by
   # a package's header or CI's tools/, a module of tools/assets, audio, model3d, scout or web imported with its package
   if out=$(python3 "$ROOT/tools/ci/py/static_checks/module_paths.py" 2>&1 </dev/null); then ok "modules: $out"; else echo "$out"; bad "modules: found one way, named one way"; fi
+  # cross-platform primitives: fcntl / O_NOFOLLOW only in tools/ovh_filelock.py, killpg / getpgid only in tools/procutil.py,
+  # plus behavioral tests for ovh_filelock, procutil, platform_env and keys' wincred backend
+  if out=$(python3 "$ROOT/tools/ci/py/static_checks/portable_primitives.py" 2>&1 </dev/null); then ok "portable primitives: $out"; else echo "$out"; bad "portable primitives"; fi
 }
