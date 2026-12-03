@@ -303,7 +303,18 @@ def process_info(pid):
         if m.group(1).startswith("Z"):
             return None
         t = lstart(m.group(2))
-        return (m.group(1), t, m.group(3)) if t is not None else NOT_KNOWN
+        if t is None:
+            return NOT_KNOWN
+        cmd = m.group(3)
+        if sys.platform.startswith("linux"):
+            # Linux ps under LC_ALL=C replaces non-ASCII bytes with '?'; /proc/<pid>/cmdline keeps the raw argv bytes.
+            try:
+                raw = Path(f"/proc/{n}/cmdline").read_bytes().rstrip(b"\x00")
+                if raw:
+                    cmd = b" ".join(raw.split(b"\x00")).decode("utf-8", errors="surrogateescape")
+            except OSError:
+                pass
+        return (m.group(1), t, cmd)
     return NOT_KNOWN if alive(n) else None
 
 

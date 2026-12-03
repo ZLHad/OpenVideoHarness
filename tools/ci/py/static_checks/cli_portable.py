@@ -641,6 +641,9 @@ def _check_regressions():
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        with contextlib.suppress(OSError, ValueError):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--with-e2e", action="store_true", help="also run native ovh new -> frames -> render -> check -> status pipeline")
     args = ap.parse_args()
@@ -757,7 +760,7 @@ def main():
             r_ver = _ovh(["versions", str(proj), "--json"])
             assert r_ver.returncode == 0 and len(json.loads(r_ver.stdout)["versions"]) == 1, r_ver.stdout
 
-    extra = " + native E2E (new → frames → render → check → status)" if args.with_e2e else ""
+    extra = " + native E2E (new -> frames -> render -> check -> status)" if args.with_e2e else ""
     print(f"{len(table)} commands matched; ovh CLI wrappers, regressions, doctor, new, style apply and default TTS ({want_tts}) passed{extra}")
     return 0
 
