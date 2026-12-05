@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install
 **Windows PowerShell 5.1 or PowerShell 7+**
 
 ```powershell
-irm https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install.ps1 | iex
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install.ps1 | iex
 ```
 
 > To try the Studio app, install the [Studio v0.10.0 preview](#open-studio).

@@ -33,12 +33,16 @@ OpenVideoHarness Windows installer
   -NoSkill  Skip skill registration. Otherwise use -Skill (default: all).
   -Mirror   Choose mainland China mirrors or turn them off.
             With no saved choice, the installer probes the official sources first.
-  -Obscura  Request the optional Obscura browser.
-  -Studio   Request the Studio preview in a separate folder.
+  -Obscura  Request the optional Obscura browser (no Windows build yet).
+  -Studio   Request the Studio preview in a separate folder (not on Windows yet).
   -DryRun   Check prerequisites and print the installation plan without writing or downloading.
 '@
         return
     }
+
+    $onWindows = $env:OS -eq 'Windows_NT'
+    $obscuraNote = 'Obscura has no Windows build yet: -Obscura skipped.'
+    $studioNote = 'The Studio preview does not run on Windows yet: -Studio skipped.'
 
     function Test-AbsolutePath([string]$Path) {
         if ($env:OS -eq 'Windows_NT') { return $Path -match '^(?:[a-z]:[\\/]|\\\\)' }
@@ -63,18 +67,18 @@ OpenVideoHarness Windows installer
         # Windows PowerShell can wrap native stderr as an error record when redirected.
         $ErrorActionPreference = 'Continue'
         $outputLines = @()
-        if ($Capture) {
-            $encoding = [Console]::OutputEncoding
-            try {
-                [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        # bin\ovh.cmd writes UTF-8: read it as UTF-8 whether captured or shown, or a CP936 console garbles it.
+        $encoding = [Console]::OutputEncoding
+        try {
+            [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+            if ($Capture) {
                 $outputLines = @(& $File @Arguments 2>$null)
-                $code = $LASTEXITCODE
-            } finally {
-                [Console]::OutputEncoding = $encoding
+            } else {
+                & $File @Arguments | Out-Host
             }
-        } else {
-            & $File @Arguments | Out-Host
             $code = $LASTEXITCODE
+        } finally {
+            [Console]::OutputEncoding = $encoding
         }
         [pscustomobject]@{ Code = $code; Output = $outputLines }
     }
@@ -107,7 +111,8 @@ OpenVideoHarness Windows installer
                     $listed = Invoke-Native $exe @('-0p') -Capture
                     if ($listed.Code -ne 0) { continue }
                     $interpreters = @(foreach ($line in $listed.Output) {
-                        if ($line -match '^\s*-\S+\s+(?:\*\s+)?(.+?\.exe)\s*$') { $Matches[1] }
+                        # The default's * comes before the path (newer launchers) or after it (older ones).
+                        if ($line -match '^\s*-\S+\s+(?:\*\s+)?(.+?\.exe)(?:\s+\*)?\s*$') { $Matches[1] }
                     })
                 }
                 foreach ($interpreter in $interpreters) {
@@ -300,8 +305,8 @@ OpenVideoHarness Windows installer
         if ($Refs) { Write-Host '  Fetch the read-only reference repositories.' }
         Write-Host '  Create LOCAL.md from LOCAL.example.md if absent.'
         if ($skillTarget -ne 'none') { Write-Host "  Register skills for $skillTarget." }
-        if ($Obscura) { Write-Host '  Run ovh web install for Obscura.' }
-        if ($Studio) { Write-Host '  Run ovh studio --install for the Studio preview.' }
+        if ($Obscura) { if ($onWindows) { Write-Host "  $obscuraNote" } else { Write-Host '  Run ovh web install for Obscura.' } }
+        if ($Studio) { if ($onWindows) { Write-Host "  $studioNote" } else { Write-Host '  Run ovh studio --install for the Studio preview.' } }
         Write-Host '  Run ovh doctor --fill-local --first.'
         return
     }
@@ -380,12 +385,16 @@ OpenVideoHarness Windows installer
             $result = Invoke-Native $ovh @('install-skill', $skillTarget)
             if ($result.Code -ne 0) { Write-Warning "Skill registration failed. bin\ovh.cmd install-skill $skillTarget can retry it." }
         }
-        if ($Obscura) {
+        if ($Obscura -and $onWindows) {
+            Write-Warning $obscuraNote
+        } elseif ($Obscura) {
             $result = Invoke-Native $ovh @('web', 'install')
             if ($result.Code -ne 0) { Write-Warning 'Obscura could not be installed. bin\ovh.cmd web install can retry it.' }
         }
         $studioCode = 0
-        if ($Studio) {
+        if ($Studio -and $onWindows) {
+            Write-Warning $studioNote
+        } elseif ($Studio) {
             $result = Invoke-Native $ovh @('studio', '--install')
             $studioCode = $result.Code
             if ($studioCode -ne 0) { Write-Warning 'The Studio preview did not finish. bin\ovh.cmd studio --install can retry it.' }

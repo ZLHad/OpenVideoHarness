@@ -63,11 +63,26 @@ def parse_args(argv):
     return args
 
 
+def is_path(target):
+    """A folder given by its path, not a slug. A backslash separates folders on Windows only (elsewhere it is part
+    of a name, as render.sh took it)."""
+    return "/" in target or (os.name == "nt" and "\\" in target)
+
+
 def scene_dir(target):
-    if "/" in target or "\\" in target:
+    if is_path(target):
         # Absolute but not resolved: a symlinked scene keeps the link's name as its slug, as render.sh's `pwd` did.
-        return Path(os.path.abspath(target.replace("\\", "/")))
+        return Path(os.path.abspath(target))
     return (SWATCH if target in BUILTINS else ROOT / "styles") / target
+
+
+def move_into(src, dst):
+    """Put a finished file in place in one step where the volume allows it (os.replace also overwrites on Windows, where
+    shutil.move would copy over the old file); onto another volume it is copied, as mv does."""
+    try:
+        os.replace(src, dst)
+    except OSError:
+        shutil.move(str(src), str(dst))
 
 
 def hyperframes_exe():
@@ -258,7 +273,7 @@ def watch_render(commands, log, timeout, stall, *, cwd, env):
 class Swatch:
     def __init__(self, args):
         self.args = args
-        self.external = "/" in args.slug or "\\" in args.slug
+        self.external = is_path(args.slug)
         self.src = scene_dir(args.slug)
         if self.external and not self.src.is_dir():
             raise RenderError(f"no such directory: {args.slug}")
@@ -678,7 +693,7 @@ class Swatch:
             music = ", +music" if (self.src / "score.json").is_file() else ""
             foley = ", +foley" if (self.src / "events.json").is_file() else ""
             detail = f"{music}{foley}, mix tp {peak:.2f} dBTP, encode {encoded_peak:.2f} dBTP"
-        shutil.move(str(temp), str(master))
+        move_into(temp, master)
         print(f"{OK} {rel(master)}  {size / 1e6:.2f} MB  (crf {crf}{detail})")
         self.poster_and_preview()
 
@@ -718,7 +733,7 @@ class Swatch:
                 break
         else:
             raise RenderError(f"preview.mp4 is still {size} bytes at CRF {crf} (budget {cap})")
-        shutil.move(str(temp), str(preview))
+        move_into(temp, preview)
         print(f"{OK} {rel(preview)}  {size // 1000} KB (crf {crf}, {start:g}–{start + duration:g} s)")
 
     def run(self):
