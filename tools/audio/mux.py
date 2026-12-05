@@ -15,10 +15,12 @@ import tempfile
 if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
     sys.path[0] = str(Path(__file__).resolve().parents[1])
 from audio.mixstate import InvalidMix, as_created, verified
+from platform_env import resolve_exe
 
 
 def duration(path, kind):
-    result = subprocess.run(["ffprobe", "-v", "error", "-select_streams", kind + ":0", "-show_entries",
+    ffprobe = resolve_exe("ffprobe", "OVH_FFPROBE")
+    result = subprocess.run([ffprobe, "-v", "error", "-select_streams", kind + ":0", "-show_entries",
                              "stream=duration:format=duration", "-of", "json", str(path)],
                             check=True, capture_output=True, text=True)
     data = json.loads(result.stdout)
@@ -32,7 +34,8 @@ def duration(path, kind):
 
 
 def video_format(path):
-    result = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt",
+    ffprobe = resolve_exe("ffprobe", "OVH_FFPROBE")
+    result = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt",
                              "-of", "json", str(path)], check=True, capture_output=True, text=True)
     s = (json.loads(result.stdout).get("streams") or [{}])[0]
     return s.get("codec_name", ""), s.get("pix_fmt", "")
@@ -67,8 +70,13 @@ def subtitles_off(path):
 def record(video, audio, subtitles, out):
     """<out>.mux.json: what the film was muxed from, its picture's render record as it was then (bin/vh check and deliver
     read an edit list's film by it: the picture may be rendered again after the mux), and the film's own size and length
-    (a record that does not match its film is not taken). Paths from the film's folder."""
-    rel = lambda p: os.path.relpath(Path(p).resolve(), out.resolve().parent)   # noqa: E731
+    (a record that does not match its film is not taken). Paths are relative to the film when possible."""
+    def rel(p):
+        resolved = Path(p).resolve()
+        try:
+            return Path(os.path.relpath(resolved, out.resolve().parent)).as_posix()
+        except ValueError:  # Windows paths on a different drive need to stay absolute.
+            return resolved.as_posix()
     rec = {"version": 1, "tool": "bin/vh mux", "note": "what this film was muxed from; render: its picture's .render.json at the time",
            "video": rel(video), "audio": rel(audio), "subtitles": [rel(p) for p in subtitles],
            "film": {"size": out.stat().st_size, "duration": round(duration(out, "v"), 6)}}
@@ -134,7 +142,8 @@ def main():
             os.close(fd)
             temp = Path(name)
             as_created(temp)
-            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *ins, "-filter_complex", f"[1:a]apad,atrim=0:{vd:.9f}{fade}[a]",
+            ffmpeg = resolve_exe("ffmpeg", "OVH_FFMPEG")
+            subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-y", *ins, "-filter_complex", f"[1:a]apad,atrim=0:{vd:.9f}{fade}[a]",
                             *maps, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", *(["-c:s", "mov_text"] if a.subtitles else []),
                             *meta, *(["-disposition:s", "0"] if a.subs_off else []), "-movflags", "+faststart", str(temp)], check=True)
             if a.subs_off and a.subtitles:

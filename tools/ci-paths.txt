@@ -40,6 +40,7 @@ LICENSE                     hf_checks
 showcase/**                 smoke_checks timeline_checks decision_checks review_checks status_checks projects_checks artifacts_checks web_checks model3d_checks
 cases/**                    gate_checks review_checks status_checks contract_checks cancel_checks history_checks know_checks artifacts_checks
 install.sh                  plumbing_checks smoke_checks review_checks cancel_checks assets_checks scout_checks web_checks model3d_checks
+install.ps1                 # native checks run in the Windows job
 LOCAL.example.md            plumbing_checks smoke_checks review_checks cancel_checks assets_checks scout_checks web_checks model3d_checks
 skills/**                   smoke_checks cancel_checks assets_checks scout_checks web_checks model3d_checks
 

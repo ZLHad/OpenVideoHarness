@@ -23,6 +23,7 @@ import traceback
 from pathlib import Path
 
 import activity
+import hf_browser
 import jsonerr
 import platform_env
 import procutil
@@ -30,7 +31,6 @@ import settings as S
 
 ROOT = Path(__file__).resolve().parent.parent
 HYPERFRAMES_VERSION = os.environ.get("HYPERFRAMES_VERSION") or "0.8.202"
-PUPPETEER_BROWSERS = "3.2.3"
 
 TYPES = (
     ("math", "01-math-science-explainer", "数学/科学原理讲解（Manim）"),
@@ -138,15 +138,6 @@ def _apply_settings_env():
 
 def _is_darwin_arm64():
     return sys.platform == "darwin" and platform.machine().lower() in ("arm64", "aarch64")
-
-
-def _old_mac():
-    if sys.platform != "darwin":
-        return False
-    try:
-        return int(platform.release().split(".")[0]) < 22
-    except (ValueError, IndexError):
-        return False
 
 
 def _rel(p):
@@ -499,152 +490,11 @@ class ActivityRun:
 
 # ── Browser & HyperFrames discovery ──────────────────────────────────────────
 
-def _shell_folder(cache_dir, want=""):
-    d = Path(cache_dir)
-    if not d.is_dir():
-        return None
-    cap = 150 if _old_mac() else 0
-    cands = []
-    for entry in d.iterdir():
-        if not entry.is_dir():
-            continue
-        name = entry.name
-        ver = name.split("-", 1)[1] if "-" in name else name
-        if want and ver != want:
-            continue
-        nums = tuple(int(x) for x in re.findall(r"\d+", ver))
-        if not nums or (cap and nums[0] > cap):
-            continue
-        cands.append((nums, entry))
-    for _, entry in sorted(cands, key=lambda x: x[0], reverse=True):
-        for exe_name in ("chrome-headless-shell.exe", "chrome-headless-shell"):
-            for hit in entry.rglob(exe_name):
-                if hit.is_file():
-                    return entry
-    return None
-
-
-def _hf_mods(start_dir):
-    if not start_dir:
-        return None
-    try:
-        d = Path(start_dir).resolve()
-    except OSError:
-        return None
-    while True:
-        if (d / "node_modules" / "hyperframes").is_dir():
-            return d
-        if d.parent == d:
-            return None
-        d = d.parent
-
-
-def _hf_pin(start_dir):
-    mod = _hf_mods(start_dir)
-    if not mod:
-        return None
-    dist = mod / "node_modules" / "hyperframes" / "dist"
-    if not dist.is_dir():
-        return None
-    key = "MACOS_12_CHROME_VERSION" if _old_mac() else "CHROME_VERSION"
-    pat = re.compile(rf'var {key} = "([0-9][0-9.]*)"')
-    files = []
-    first = dist / "renderSetupWorker.js"
-    if first.is_file():
-        files.append(first)
-    files.extend(p for p in sorted(dist.glob("*.js")) if p != first)
-    for f in files:
-        try:
-            m = pat.search(f.read_text(encoding="utf-8", errors="replace"))
-            if m:
-                return m.group(1)
-        except OSError:
-            continue
-    return None
-
-
-def _hf_chrome(start_dir=""):
-    p = os.environ.get("HYPERFRAMES_BROWSER_PATH") or os.environ.get("PRODUCER_HEADLESS_SHELL_PATH")
-    if p and os.path.isfile(p) and (sys.platform == "win32" or os.access(p, os.X_OK)):
-        return p
-    pin = _hf_pin(start_dir) or ""
-    folder = _shell_folder(Path.home() / ".cache" / "hyperframes" / "chrome" / "chrome-headless-shell", pin)
-    return str(folder) if folder else None
-
-
-def _hf_shell(start_dir=""):
-    p = _hf_chrome(start_dir) or _shell_folder(Path.home() / ".cache" / "puppeteer" / "chrome-headless-shell")
-    if not p:
-        return None
-    pp = Path(p)
-    if pp.is_file():
-        return str(pp)
-    for exe_name in ("chrome-headless-shell.exe", "chrome-headless-shell"):
-        for hit in pp.rglob(exe_name):
-            if hit.is_file():
-                return str(hit)
-    return None
-
-
-def _chrome_hint(target_dir=""):
-    if os.environ.get("OVH_MIRROR") == "cn":
-        return f"bin/vh settings chrome {target_dir or '<project>'} (from the mirror)"
-    return "npx hyperframes browser ensure (in a HyperFrames project)"
-
-
-def _hf_chrome_mirror(start_dir="."):
-    if os.environ.get("OVH_MIRROR") != "cn":
-        return True
-    m = _hf_mods(start_dir) or _hf_mods(ROOT / "styles" / "_swatch")
-    if not m:
-        return True
-    pin = _hf_pin(m)
-    if not pin:
-        return True
-    if _shell_folder(Path.home() / ".cache" / "hyperframes" / "chrome" / "chrome-headless-shell", pin):
-        return True
-    base = ""
-    try:
-        for line in (ROOT / "tools" / "mirrors.txt").read_text(encoding="utf-8").splitlines():
-            parts = line.split()
-            if len(parts) >= 4 and parts[0] == "chrome":
-                base = parts[3]
-                break
-    except OSError:
-        pass
-    if not base:
-        return False
-    local_bin = m / "node_modules" / ".bin" / ("browsers.cmd" if sys.platform == "win32" else "browsers")
-    if local_bin.is_file():
-        cmd = [str(local_bin)]
-    else:
-        npx = platform_env.which("npx")
-        if not npx:
-            return False
-        cmd = [npx, "--yes", f"@puppeteer/browsers@{PUPPETEER_BROWSERS}"]
-    print(f"→ HyperFrames' Chrome {pin} from the mirror ({base}, about 93 MB), into ~/.cache/hyperframes/chrome, where its first render looks", file=sys.stderr)
-    dest = str(Path.home() / ".cache" / "hyperframes" / "chrome")
-    r = subprocess.run(cmd + ["install", f"chrome-headless-shell@{pin}", "--path", dest, "--base-url", base],
-                       cwd=str(m), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=_child_env())
-    if r.returncode != 0:
-        print(f"{WA} HyperFrames' Chrome did not come from the mirror; the first render tries its own download (bin/vh settings chrome tries again)", file=sys.stderr)
-        return False
-    return True
-
-
 def _film_browser(cmd_name, target_dir=""):
-    b = os.environ.get("CHROME_PATH") or ""
-    if b and os.path.isfile(b) and (sys.platform == "win32" or os.access(b, os.X_OK)):
-        return b, None
-    b = _hf_shell(target_dir)
-    if not b and os.environ.get("OVH_MIRROR") == "cn":
-        _hf_chrome_mirror(target_dir or ".")
-        b = _hf_shell(target_dir)
-    if not b:
-        b = platform_env.find_chrome()
+    b = hf_browser.find_chrome(target_dir)
     if b:
         return b, None
-    return None, f"{NO} bin/vh {cmd_name} needs a headless Chrome: {_chrome_hint(target_dir)}, install Chrome or Chromium, or set CHROME_PATH"
+    return None, f"{NO} bin/vh {cmd_name} needs a headless Chrome: {hf_browser.chrome_hint(target_dir)}, install Chrome or Chromium, or set CHROME_PATH"
 
 
 # ── Subprocess execution helpers ─────────────────────────────────────────────
@@ -979,8 +829,8 @@ def cmd_doctor(args, _act):
         return _run_py("tools/doctor.py", args)
     chrome = platform_env.find_chrome() or ""
     sw = str(ROOT / "styles" / "_swatch") if (ROOT / "styles" / "_swatch" / "node_modules" / "hyperframes").is_dir() else ""
-    hfc = _hf_chrome(sw) or ""
-    pin = _hf_pin(sw) or ""
+    hfc = hf_browser.managed_chrome(sw) or ""
+    pin = hf_browser.chrome_pin(sw) or ""
     gl = "skipped|"
     if chrome and (ROOT / "engines" / "ClaudeAnimationBase" / "node_modules" / "puppeteer-core").is_dir():
         sb = [] if sys.platform == "darwin" else ["--no-sandbox"]
@@ -1146,7 +996,7 @@ def cmd_hf_init(args, _act, *, out=sys.stdout):
                  cwd=str(target), capture=True)
     if r_pin.returncode != 0:
         print(f"{WA} could not pin hyperframes locally (offline?)", file=out)
-    _hf_chrome_mirror(target)
+    hf_browser.install_mirror(target)
     html_files = sorted(target.glob("*.html"))
     gv = ""
     for hf in html_files:
@@ -2010,8 +1860,8 @@ def cmd_textcheck(args, _act):
         b, err = _film_browser("textcheck", d)
         if not b:
             return _fail("missing_tool", err)
-        if not _hf_chrome(d):
-            print(f"{WA} not the chrome-headless-shell hyperframes render uses for this project, so text can lay out a little differently in the film ({_chrome_hint(d)} fetches it)", file=sys.stderr)
+        if not hf_browser.managed_chrome(d):
+            print(f"{WA} not the chrome-headless-shell hyperframes render uses for this project, so text can lay out a little differently in the film ({hf_browser.chrome_hint(d)} fetches it)", file=sys.stderr)
     return _run_node("tools/textcheck/textcheck.mjs", ["--browser", b, *args])
 
 
@@ -2365,11 +2215,11 @@ def cmd_settings(args, _act):
             print("the mirrors are not on (bin/vh settings mirror cn): HyperFrames downloads its own Chrome at the first render")
             return 0
         w = args[1] if len(args) == 2 else str(ROOT / "styles" / "_swatch")
-        if not _hf_mods(w):
+        if not hf_browser.modules_dir(w):
             hint = f"bin/vh hf-init {args[1]}, or " if len(args) == 2 else ""
             print(f"{WA} no HyperFrames installed for {args[1] if len(args) == 2 else 'styles/_swatch'} yet ({hint}cd {args[1] if len(args) == 2 else 'styles/_swatch'} && npm ci): nothing to fetch Chrome for", file=sys.stderr)
             return 1
-        return 0 if _hf_chrome_mirror(w) else 1
+        return 0 if hf_browser.install_mirror(w) else 1
     if args[:1] == ["keys"]:
         if args[1:2] in (["-h"], ["--help"]):
             return _run_py("tools/settings.py", ["-h"])
@@ -2380,22 +2230,30 @@ def cmd_settings(args, _act):
     no_chrome = any(a == "--no-chrome" and (i == 0 or args[i - 1] != "--why") for i, a in enumerate(args))
     if not no_chrome and args[:2] == ["mirror", "cn"] and (ROOT / "styles" / "_swatch" / "node_modules" / "hyperframes").is_dir():
         os.environ["OVH_MIRROR"] = "cn"
-        _hf_chrome_mirror(ROOT / "styles" / "_swatch")
+        hf_browser.install_mirror(ROOT / "styles" / "_swatch")
     return 0
 
 
+def _swatch_scene_dir(target):
+    if "/" in target or "\\" in target:
+        return Path(target.replace("\\", "/")).resolve()
+    styles = ROOT / "styles"
+    return (styles / "_swatch" if target in ("demo", "catalog", "fontprobe") else styles) / target
+
+
 def _swatch_deps(target):
-    d = Path(target) if ("/" in target or "\\" in target) else (ROOT / "styles" / target)
+    d = _swatch_scene_dir(target)
     if (d / "swatch.py").is_file() and not (d / "swatch.js").is_file():
         return 0
-    hf_bin = ROOT / "styles" / "_swatch" / "node_modules" / ".bin" / ("hyperframes.cmd" if sys.platform == "win32" else "hyperframes")
-    if hf_bin.is_file() and (sys.platform == "win32" or os.access(hf_bin, os.X_OK)):
+    sw = ROOT / "styles" / "_swatch"
+    names = ("hyperframes.cmd", "hyperframes.exe") if sys.platform == "win32" else ("hyperframes",)
+    if any(platform_env.which(str(sw / "node_modules" / ".bin" / name)) for name in names):
         return 0
     npm = platform_env.which("npm")
     if not npm:
         print(f"{NO} style swatch rendering needs npm (Node 22+): bin/vh doctor", file=sys.stderr)
         return 1
-    return _run([npm, "ci", "--silent"], cwd=str(ROOT / "styles" / "_swatch")).returncode
+    return _run([npm, "ci", "--silent"], cwd=str(sw)).returncode
 
 
 def cmd_style(args, _act):
@@ -2427,9 +2285,6 @@ def cmd_style(args, _act):
             if rc != 0:
                 return rc
             return _run([str(sw / "determinism.sh"), *dargs]).returncode
-        if sys.platform == "win32" and "--text" in rest:
-            print(f"{NO} style check --text currently requires POSIX bash (styles/_swatch/render.sh)", file=sys.stderr)
-            return 1
         return _run_py("tools/styles.py", ["check", *rest])
     if sub == "register":
         u = "usage: bin/vh style register <preset>… [--dry-run]   its spec-2 swatch videos into tools/media.txt (release styles-media) and the upload commands; uploads nothing"
@@ -2470,27 +2325,24 @@ def cmd_style(args, _act):
             _attach_style(proj, s)
             print(f"{OK} styles/{s} attached to {_rel(proj)} as a reference (style-refs/{s}/, BRIEF Style refs, a DECISIONS line to fill in)")
         return 0
-    if sys.platform == "win32":
-        print(f"{NO} style swatch rendering currently requires styles/_swatch/render.sh (POSIX bash)", file=sys.stderr)
-        return 1
+    if any(x in ("-h", "--help") for x in args):
+        return _run_py("tools/swatch_render.py", args)
     rc = _swatch_deps(args[0])
     if rc != 0:
         return rc
-    one = any(x in ("--aspect", "--png", "--stage-only", "--stamp", "-h", "--help") or x.startswith("--aspect=") for x in args)
+    one = any(x in ("--aspect", "--png", "--stage-only", "--stamp") or x.startswith("--aspect=") for x in args)
     aspects = []
     if not one:
-        d = args[0] if ("/" in args[0] or "\\" in args[0]) else str(sw / args[0]) if args[0] in ("demo", "catalog", "fontprobe") else str(ROOT / "styles" / args[0])
-        rs = _run([sys.executable, str(ROOT / "tools" / "styles.py"), "spec", d, "--shell"], capture=True)
-        m = re.search(r"(?m)^ASPECTS='([^']*)'$", rs.stdout or "")
-        if m:
-            aspects = m.group(1).split()
+        rs = _run([sys.executable, str(ROOT / "tools" / "styles.py"), "spec", str(_swatch_scene_dir(args[0]))], capture=True)
+        if rs.returncode == 0:
+            aspects = json.loads(rs.stdout)["aspects"]
     if len(aspects) > 1:
         for x in aspects:
-            rc = _run([str(sw / "render.sh"), *args, "--aspect", x]).returncode
+            rc = _run_py("tools/swatch_render.py", [*args, "--aspect", x])
             if rc != 0:
                 return rc
         return 0
-    return _run([str(sw / "render.sh"), *args]).returncode
+    return _run_py("tools/swatch_render.py", args)
 
 
 def _norm_bytes(path_obj):
@@ -2722,7 +2574,7 @@ def _cmd_hf(args, _act):
     if not _need_args("hf", args):
         return 2
     if args[0] not in ("-h", "--help"):
-        _hf_chrome_mirror(_arg_dir(args[1:]))
+        hf_browser.install_mirror(_arg_dir(args[1:]))
     return _run_py("tools/hf.py", args)
 
 

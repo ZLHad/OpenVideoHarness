@@ -13,25 +13,28 @@ usage: python3 tools/ci/py/static_checks/cli_portable.py [--with-e2e]
    layout, tts --resume-provider (@id English lines), invalid ~user --json handling, forced mkdtemp failure in
    check --json, corrupt/truncated MP4 check --json failure, inherited PYTHONIOENCODING=cp1252 in Node bridges,
    Windows ERRORLEVEL/relative-PATH/broken-py/metacharacter wrapper hardening, and POSIX single-SIGTERM + safe
-   isolated-group kill_tree forwarding.
-4. With --with-e2e: runs a complete native silent film pipeline with zero Bash/WSL:
-   ovh new page → edit film.html + BRIEF.md → ovh frames → ovh render → ovh check --json (verdict pass) →
-   ovh status --json → ovh versions --json.
+   isolated-group kill_tree forwarding. Also checks swatch staging, mux record paths and the Windows installer.
+4. With --with-e2e: native new page → frames → render → check → status / versions, then mux a stereo WAV and
+   check the finished film with sound. No Bash/WSL is needed for the film pipeline.
 """
 import argparse
 import contextlib
 import io
 import json
+import math
 import os
 import platform
 import re
+import shutil
 import signal
 import struct
 import subprocess
 import sys
 import tempfile
 import time
+import wave
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -42,6 +45,7 @@ import platform_env  # noqa: E402
 import procutil      # noqa: E402
 import readpath      # noqa: E402
 import versions      # noqa: E402
+from audio import mux  # noqa: E402
 
 
 _CMD_META_RE = re.compile(r'[\s&|<>^()%!;"\']')
@@ -138,6 +142,169 @@ window.film.frame(0);
 </body>
 </html>
 """
+
+
+def _check_swatch_stage():
+    renderer = ROOT / "tools" / "swatch_render.py"
+    r = _run_raw([sys.executable, str(renderer), "--help"])
+    assert r.returncode == 0 and "--stage-only" in r.stdout and "SWATCH_STALL" in r.stdout, r
+
+    with tempfile.TemporaryDirectory(prefix="vh-swatch-stage ") as td:
+        root = Path(td)
+        sw = root / "styles" / "_swatch"
+        shutil.copytree(ROOT / "styles" / "_swatch", sw, ignore=shutil.ignore_patterns("out", "node_modules", "render.sh"))
+        (root / "tools").mkdir()
+        for name in ("swatch_render.py", "styles.py", "hf_browser.py", "platform_env.py", "procutil.py"):
+            shutil.copy2(ROOT / "tools" / name, root / "tools" / name)
+        library = root / "components" / "lib"
+        library.mkdir(parents=True)
+        shutil.copy2(ROOT / "components" / "lib" / "index.js", library)
+        (library / "slots.json").write_text("{}", encoding="utf-8")
+        (library / "media").mkdir()
+        (library / "media" / "sheet.jpg").touch()
+        node = platform_env.which("node")
+        assert node, "swatch staging needs Node.js for the scene's syntax check"
+        # The renderer and ffmpeg are prerequisites for the CLI but do not run during staging.
+        suffix = ".exe" if sys.platform == "win32" else ""
+        hf = sw / "node_modules" / ".bin" / ("hyperframes.cmd" if suffix else "hyperframes")
+        hf.parent.mkdir(parents=True)
+        ffmpeg, ffprobe = (root / (name + suffix) for name in ("ffmpeg", "ffprobe"))
+        for p in (hf, ffmpeg, ffprobe):
+            p.touch()
+            p.chmod(0o755)
+        env = {"PATH": str(Path(node).parent), "OVH_FFMPEG": str(ffmpeg), "OVH_FFPROBE": str(ffprobe)}
+        r = _run_raw([sys.executable, str(root / "tools" / renderer.name), "demo", "--stage-only"], env=env)
+        assert r.returncode == 0 and "stage ready" in r.stdout, r
+        stage = sw / "out" / "stage" / "demo"
+        page = (stage / "index.html").read_text(encoding="utf-8")
+        assert "window.__swatchSpec" in page and '"default":"demo"' in page
+        assert (stage / "demo" / "swatch.js").is_file()
+        assert (stage / "components" / "lib" / "index.js").is_file()
+        assert (stage / "components" / "lib" / "slots.json").is_file()
+        assert not (stage / "components" / "lib" / "media").exists()
+        assert not stage.with_suffix(".lock").exists()
+
+
+def _check_mux_record():
+    with tempfile.TemporaryDirectory(prefix="vh-mux-paths ") as td:
+        root = Path(td)
+        out = root / "out" / "final.mp4"
+        out.parent.mkdir()
+        out.touch()
+        with patch.object(mux, "duration", return_value=2.0):
+            mux.record(out.with_name("draft.mp4"), root / "audio" / "mix.wav", [root / "subs" / "en.srt"], out)
+        sidecar = json.loads(out.with_suffix(".mp4.mux.json").read_text(encoding="utf-8"))
+        assert sidecar["video"] == "draft.mp4" and sidecar["audio"] == "../audio/mix.wav", sidecar
+        assert sidecar["subtitles"] == ["../subs/en.srt"], sidecar
+
+
+def _check_windows_installer():
+    installer = ROOT / "install.ps1"
+    assert installer.read_bytes().isascii(), "Windows PowerShell 5.1 needs the installer to be ASCII"
+    powershells = []
+    if sys.platform == "win32":
+        powershells.append(procutil.win_system_exe("WindowsPowerShell", "v1.0", "powershell.exe"))
+    pwsh = platform_env.which("pwsh")
+    if pwsh:
+        powershells.append(pwsh)
+    if not powershells:
+        return False
+
+    script_path = str(installer).replace("'", "''")
+    parse = (
+        "$tokens = $null; $issues = $null; "
+        f"$ast = [System.Management.Automation.Language.Parser]::ParseFile('{script_path}', [ref]$tokens, [ref]$issues); "
+        "if ($issues.Count) { $issues | Out-String | Write-Error; exit 1 }; "
+    )
+    # Run the installer's actual checkout function against a file:// remote, without running its setup steps.
+    update = parse + (
+        "$ErrorActionPreference = 'Stop'; "
+        "$functions = @('Invoke-Native', 'Invoke-Required', 'Invoke-Line', 'Update-Checkout'); "
+        "foreach ($def in $ast.FindAll({ param($node) "
+        "$node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $functions -contains $node.Name }, "
+        "$true)) { . ([scriptblock]::Create($def.Extent.Text)) }; "
+        "$git = $env:OVH_TEST_GIT; Update-Checkout $env:OVH_TEST_CHECKOUT"
+    )
+    with tempfile.TemporaryDirectory(prefix="vh-win-install ") as td:
+        target = Path(td) / "install destination"
+        missing_python = str(target / "missing-python.exe")
+        for exe in powershells:
+            ps = [exe, "-NoProfile", "-NonInteractive"]
+            r = _run_raw([*ps, "-Command", parse])
+            assert r.returncode == 0, r
+            r = _run_raw([*ps, "-ExecutionPolicy", "Bypass", "-File", str(installer), "-Help"])
+            assert r.returncode == 0 and "-DryRun" in r.stdout, r
+            r = _run_raw([*ps, "-ExecutionPolicy", "Bypass", "-File", str(installer), "-DryRun", "-Dir", str(target),
+                          "-Refs", "-NoSkill", "-Mirror", "off", "-Obscura", "-Studio"],
+                         env={"OVH_PYTHON": missing_python})
+            assert r.returncode == 0 and str(target) in r.stdout and "doctor --fill-local --first" in r.stdout, r
+            assert not r.stderr.strip() and "Python 3.9+: winget" not in r.stdout, r
+            assert "Register skills" not in r.stdout and "Fetch the read-only" in r.stdout, r
+            assert not list(Path(td).iterdir()), "installer dry run wrote to the destination"
+
+        git = platform_env.which("git")
+        assert git, "the installer checkout test needs Git"
+        upstream = Path(td) / "upstream"
+        for args in (
+            ["init", "-q", str(upstream)],
+            ["-C", str(upstream), "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", "-c", "commit.gpgsign=false",
+             "commit", "-qm", "initial", "--allow-empty"],
+            ["clone", "-q", "--depth", "1", "--", upstream.as_uri(), str(target)],
+        ):
+            r = _run_raw([git, *args])
+            assert r.returncode == 0, r
+        checkout = [git, "-C", str(target)]
+        r = _run_raw([*checkout, "rev-parse", "--is-shallow-repository"])
+        assert r.returncode == 0 and r.stdout.strip() == "true", r
+        (target / "staged.txt").write_text("local changes\n", encoding="ascii")
+        r = _run_raw([*checkout, "add", "staged.txt"])
+        assert r.returncode == 0, r
+        for exe in powershells:
+            # An unchanged tip must allow a no-op update even with a staged edit.
+            r = _run_raw([exe, "-NoProfile", "-NonInteractive", "-Command", update],
+                         env={"OVH_TEST_GIT": git, "OVH_TEST_CHECKOUT": str(target)})
+            assert r.returncode == 0, r
+            r = _run_raw([*checkout, "status", "--porcelain"])
+            assert r.returncode == 0 and r.stdout.rstrip() == "A  staged.txt", r
+    return True
+
+
+def _write_mix(path):
+    """Two seconds of a gently panned C-major chord at approximately −16 LUFS."""
+    rate = 48_000
+    count = 2 * rate
+    fade_frames = round(rate * 0.025)
+    notes = [(261.626, 0.12, 0.105, 0.2), (329.628, 0.10, 0.11, 1.3), (391.995, 0.105, 0.11, 2.5)]
+    data = bytearray()
+    for frame in range(count):
+        edge = min(1.0, (frame + 1) / fade_frames, (count - frame) / fade_frames)
+        gain = (1 - math.cos(math.pi * edge)) / 2
+        left = right = 0.0
+        for freq, l, r, phase in notes:
+            tone = math.sin(math.tau * freq * frame / rate + phase)
+            left += l * tone
+            right += r * tone
+        data.extend(struct.pack("<hh", round(32767 * gain * left), round(32767 * gain * right)))
+    path.parent.mkdir(exist_ok=True)
+    with wave.open(str(path), "wb") as f:
+        f.setparams((2, 2, rate, count, "NONE", "not compressed"))
+        f.writeframes(data)
+
+
+def _check_audio_film(proj):
+    _write_mix(proj / "audio" / "mix.wav")
+    r = _ovh(["mux", "out/draft.mp4", "audio/mix.wav", "out/final.mp4"], cwd=proj)
+    assert r.returncode == 0, f"ovh mux failed:\n{r.stdout}\n{r.stderr}"
+    data = (proj / "out" / "final.mp4.mux.json").read_text(encoding="utf-8")
+    assert "\\" not in data, data
+    assert json.loads(data)["audio"] == "../audio/mix.wav", data
+    r = _ovh(["check", "out/final.mp4", "--json"], cwd=proj, timeout=180)
+    assert r.returncode == 0, f"ovh check with audio failed:\n{r.stdout}\n{r.stderr}"
+    ck = json.loads(r.stdout)
+    assert ck["verdict"] == "pass" and ck["counts"]["fail"] == 0, ck
+    assert any(s["type"] == "audio" and s["channels"] == 2 and s["sample_rate"] == 48_000
+               for s in ck["probe"]["streams"]), ck
+    assert not any(f["kind"] == "check.silence" for f in ck["findings"]), ck
 
 
 def _check_regressions():
@@ -645,7 +812,7 @@ def main():
         with contextlib.suppress(OSError, ValueError):
             sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
-    ap.add_argument("--with-e2e", action="store_true", help="also run native ovh new -> frames -> render -> check -> status pipeline")
+    ap.add_argument("--with-e2e", action="store_true", help="also run the native film pipeline through render, mux and check")
     args = ap.parse_args()
 
     # 1. Exact 1:1 dispatch table parity with tools/commands.json + wrapper files
@@ -703,6 +870,9 @@ def main():
 
     # 3. Regression suite
     _check_regressions()
+    _check_swatch_stage()
+    _check_mux_record()
+    installer_tested = _check_windows_installer()
 
     # 4. Project scaffolding (new --engine page + new short --no-install + style apply)
     with tempfile.TemporaryDirectory(prefix="vh-cli ") as td:
@@ -723,7 +893,7 @@ def main():
         r_sty = _ovh(["style", "apply", "swiss-grid-type", str(proj)])
         assert r_sty.returncode == 0 and (proj / "style-refs" / "swiss-grid-type" / "STYLE.md").is_file(), r_sty.stderr
 
-        # 5. Optional full end-to-end silent film pipeline (zero Bash/WSL!)
+        # 5. Optional full end-to-end film pipeline (zero Bash/WSL!)
         if args.with_e2e:
             (proj / "film.html").write_text(E2E_HTML, encoding="utf-8")
             brief = (proj / "BRIEF.md").read_text(encoding="utf-8")
@@ -759,9 +929,12 @@ def main():
 
             r_ver = _ovh(["versions", str(proj), "--json"])
             assert r_ver.returncode == 0 and len(json.loads(r_ver.stdout)["versions"]) == 1, r_ver.stdout
+            _check_audio_film(proj)
 
-    extra = " + native E2E (new -> frames -> render -> check -> status)" if args.with_e2e else ""
-    print(f"{len(table)} commands matched; ovh CLI wrappers, regressions, doctor, new, style apply and default TTS ({want_tts}) passed{extra}")
+    extra = " + native E2E (new -> frames -> render -> check -> status -> mux -> check)" if args.with_e2e else ""
+    installer = ", PowerShell installer" if installer_tested else ""
+    print(f"{len(table)} commands matched; CLI wrappers, regressions, doctor, new, style apply, default TTS ({want_tts}), "
+          f"swatch stage and mux paths{installer} passed{extra}")
     return 0
 
 
