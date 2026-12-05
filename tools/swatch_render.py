@@ -2,6 +2,7 @@
 import argparse
 import ast
 import binascii
+import errno
 from contextlib import ExitStack, contextmanager, suppress
 import json
 import os
@@ -71,18 +72,35 @@ def is_path(target):
 
 def scene_dir(target):
     if is_path(target):
-        # Absolute but not resolved: a symlinked scene keeps the link's name as its slug, as render.sh's `pwd` did.
-        return Path(os.path.abspath(target))
+        # Absolute but not resolved: a symlinked scene keeps the link's name as its slug, as render.sh's `cd; pwd` did.
+        # When that logical path is another folder or none (link/../scene), take the folder the system finds, as cd does.
+        logical = os.path.abspath(target)
+        try:
+            if os.path.samefile(logical, target):
+                return Path(logical)
+        except OSError:
+            pass
+        return Path(os.path.realpath(target))
     return (SWATCH if target in BUILTINS else ROOT / "styles") / target
 
 
 def move_into(src, dst):
-    """Put a finished file in place in one step where the volume allows it (os.replace also overwrites on Windows, where
-    shutil.move would copy over the old file); onto another volume it is copied, as mv does."""
+    """Put a finished file in place in one step (os.replace also overwrites on Windows). Onto another volume it is
+    copied beside the old file first and then replaced, so an interrupted copy never leaves a cut-short file."""
     try:
         os.replace(src, dst)
-    except OSError:
-        shutil.move(str(src), str(dst))
+        return
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+    part = dst.with_name(f".{dst.name}.part")
+    try:
+        shutil.copyfile(src, part)
+        os.replace(part, dst)
+    finally:
+        with suppress(FileNotFoundError):
+            part.unlink()
+    src.unlink()
 
 
 def hyperframes_exe():

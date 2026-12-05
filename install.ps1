@@ -68,9 +68,15 @@ OpenVideoHarness Windows installer
         $ErrorActionPreference = 'Continue'
         $outputLines = @()
         # bin\ovh.cmd writes UTF-8: read it as UTF-8 whether captured or shown, or a CP936 console garbles it.
-        $encoding = [Console]::OutputEncoding
+        # With no console attached the setter can throw; the output is then read as it comes.
+        $encoding = $null
         try {
+            $encoding = [Console]::OutputEncoding
             [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        } catch {
+            $encoding = $null
+        }
+        try {
             if ($Capture) {
                 $outputLines = @(& $File @Arguments 2>$null)
             } else {
@@ -78,7 +84,9 @@ OpenVideoHarness Windows installer
             }
             $code = $LASTEXITCODE
         } finally {
-            [Console]::OutputEncoding = $encoding
+            if ($encoding) {
+                try { [Console]::OutputEncoding = $encoding } catch { }
+            }
         }
         [pscustomobject]@{ Code = $code; Output = $outputLines }
     }
@@ -411,7 +419,12 @@ OpenVideoHarness Windows installer
         if ($studioCode -ne 0) { exit $studioCode }
     } finally {
         foreach ($name in $oldEnv.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $oldEnv[$name], 'Process')
+            # PowerShell passes $null to a .NET string as '', which newer .NET keeps as an empty variable: remove instead.
+            if ($null -eq $oldEnv[$name]) {
+                Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+            } else {
+                [Environment]::SetEnvironmentVariable($name, $oldEnv[$name], 'Process')
+            }
         }
         $env:OVH_PYTHON = $oldPython
         Pop-Location
