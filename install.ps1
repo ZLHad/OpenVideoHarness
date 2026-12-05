@@ -318,6 +318,8 @@ OpenVideoHarness Windows installer
 
     $ovh = Join-Path $target 'bin/ovh.cmd'
     $oldPython = $env:OVH_PYTHON
+    # The script may run inside the caller's own PowerShell (irm | iex): put back every variable it changes.
+    $oldEnv = @{}
     Push-Location -LiteralPath $target
     try {
         $env:OVH_PYTHON = $python
@@ -340,6 +342,9 @@ OpenVideoHarness Windows installer
         $settings = Invoke-Required $ovh @('settings', '--json') 'Could not read mirror exports' -Capture
         $exports = (($settings -join "`n") | ConvertFrom-Json).exports
         foreach ($property in $exports.PSObject.Properties) {
+            if (-not $oldEnv.ContainsKey($property.Name)) {
+                $oldEnv[$property.Name] = [Environment]::GetEnvironmentVariable($property.Name, 'Process')
+            }
             if ($null -eq $property.Value) {
                 Remove-Item -LiteralPath "Env:$($property.Name)" -ErrorAction SilentlyContinue
             } else {
@@ -396,6 +401,9 @@ OpenVideoHarness Windows installer
         Write-Host 'For the full machine report, run bin\ovh.cmd doctor.'
         if ($studioCode -ne 0) { exit $studioCode }
     } finally {
+        foreach ($name in $oldEnv.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $oldEnv[$name], 'Process')
+        }
         $env:OVH_PYTHON = $oldPython
         Pop-Location
     }

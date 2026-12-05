@@ -65,7 +65,8 @@ def parse_args(argv):
 
 def scene_dir(target):
     if "/" in target or "\\" in target:
-        return Path(target.replace("\\", "/")).resolve()
+        # Absolute but not resolved: a symlinked scene keeps the link's name as its slug, as render.sh's `pwd` did.
+        return Path(os.path.abspath(target.replace("\\", "/")))
     return (SWATCH if target in BUILTINS else ROOT / "styles") / target
 
 
@@ -656,7 +657,8 @@ class Swatch:
                 meter = self.uv_run(["numpy", "scipy"], "-c",
                                     "import sys; from audio import mix; print(mix.true_peak(mix.load(sys.argv[1])))",
                                     temp, cwd=ROOT / "tools", stdout=subprocess.PIPE, check=True)
-                encoded_peak = float(meter.stdout)
+                # Two decimals, as render.sh read it: the pass/fail edge and the next ceiling, so the same mix every run.
+                encoded_peak = round(float(meter.stdout), 2)
                 if encoded_peak <= -1.5:
                     break
                 if retry == 3:
