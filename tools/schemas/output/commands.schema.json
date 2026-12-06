@@ -28,6 +28,7 @@
      "name": {"type": "string"},
      "summary": {"type": "string"},
      "when": {"type": "string"},
+     "agent_index": {"type": "boolean", "description": "Whether the command is included in the agent entry documents' command index (default true)."},
      "stages": {"type": "array", "items": {"type": "string"}},
      "reads": {"type": "array", "items": {"type": "string"}},
      "writes": {"type": "array", "items": {"type": "string"}},

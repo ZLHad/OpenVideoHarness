@@ -1,0 +1,243 @@
+"""Pack precedence, local storage, validation, and discovery through the native Python entry point."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path, PureWindowsPath
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "tools"))
+import packs  # noqa: E402
+import schemalite  # noqa: E402
+
+BASE_STYLE = "swiss-grid-type"
+STYLE = "pack-portable-style"
+COMPONENT = "pack-portable-component"
+RECIPE = "pack-portable-recipe"
+PACK = "@examples/portable"
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def manifest(folder, pack_id=PACK, kinds=("taste",), license_id="CC0-1.0", **fields):
+    doc = {"version": 1, "id": pack_id, "name": "Portable pack", "pack_version": "1.0.0",
+           "tier": "community", "kinds": list(kinds), "license": license_id,
+           "requires": {"format": 1, "interface": 2}, "network_at_render": False, **fields}
+    write(folder / "pack.json", json.dumps(doc))
+    return folder
+
+
+def style(folder, name=STYLE):
+    path = folder / "styles" / name
+    tokens = schemalite.load(ROOT / "styles" / BASE_STYLE / "tokens.json")
+    tokens.pop("swatch", None)
+    tokens.update(slug=name, name={"zh": "便携风格", "en": "Portable pack style"})
+    write(path / "tokens.json", json.dumps(tokens, ensure_ascii=False))
+    write(path / "STYLE.md", f"# 便携风格 · {name}\n\n## 画面\n\nGrid lines trace a moving square.\n")
+    write(path / "swatch.js", "export function renderAt(t) { return t; }\n")
+    return path
+
+
+def component(folder):
+    path = folder / "components" / COMPONENT
+    slots = {"version": 1, "name": COMPONENT, "summary": "Scales a square along the diagonal.", "painters": ["canvas"],
+             "slots": [{"name": "scale", "type": "number", "default": 1, "text": "Square scale."}]}
+    write(path / "slots.json", json.dumps(slots))
+    write(path / "component.js", 'import { clamp } from "../lib/core.js";\n'
+          "export const defaults = { scale: 1 };\n"
+          "export function state(t) { return clamp(t, 0, 1); }\n"
+          "export function canvas() {}\n")
+    write(path / "sample" / "swatch.js", "export function renderAt(t) { return t; }\n")
+    write(path / "sample" / "tokens.json", "{}")
+    return path / "component.js"
+
+
+def run(*args, rc=0, cwd=ROOT, entry="cli"):
+    script = ROOT / "tools" / f"{entry}.py"
+    r = subprocess.run([sys.executable, str(script), *map(str, args)], cwd=cwd, capture_output=True,
+                       encoding="utf-8", timeout=60, stdin=subprocess.DEVNULL)
+    assert r.returncode == rc, f"{args}: exit {r.returncode}, wanted {rc}\n{r.stdout}\n{r.stderr}"
+    return r
+
+
+def record(*args, **kw):
+    return json.loads(run(*args, "--json", **kw).stdout)
+
+
+def pack_record(*args, **kw):
+    return record("pack", *args, **kw)
+
+
+def bad_check(path, message):
+    doc = pack_record("check", path, rc=1)
+    assert not schemalite.problems(schemalite.load(ROOT / "tools/schemas/output/error.schema.json"), doc), doc
+    assert message in doc["error"]["message"], doc
+
+
+def check_layers(tmp):
+    store = packs.packs_root()
+    project = tmp / "a project"
+    local = manifest(project / ".ovh/packs/examples/local", "@examples/local", ["styles"])
+    linked = manifest(tmp / "link with 空格", "@examples/linked", ["styles"])
+    installed = manifest(tmp / "install me", "@examples/installed", ["styles"], pack_version="2.9.0")
+    for folder in (local, linked, installed):
+        style(folder, BASE_STYLE)
+    binary = b"test\r\n\x1a\x00\xff"
+    (installed / "sample.bin").write_bytes(binary)
+    first = pack_record("add", installed)
+    assert (Path(first["dir"]) / "sample.bin").read_bytes() == binary
+    assert pack_record("add", installed, rc=1)["error"]["code"] == "exists"
+    assert pack_record("add", installed, "--force") == first
+    for ver in ("2.10.0-rc.2", "2.10.0-rc.10", "2.10.0"):
+        manifest(installed, "@examples/installed", ["styles"], pack_version=ver)
+        pack_record("add", installed)
+    result = pack_record("add", linked, "--link")
+    assert result["dir"] == linked.resolve().as_posix(), result
+    links = schemalite.load(store / "links.json")
+    assert links == {"version": 1, "links": {"@examples/linked": linked.resolve().as_posix()}}
+    assert not any(p.is_symlink() for p in store.rglob("*")), "the link should only be in JSON"
+    order = list(packs.iter_roots("styles", project))
+    assert [r[:3] for r in order] == [("@examples/local", "community", "project"), ("@examples/linked", "community", "linked"),
+                                     ("@examples/installed", "community", "installed"), ("@core/builtin", "verified", "builtin")], order
+    assert order[2][3].parent.name == "installed@2.10.0", order
+    assert packs.resolve("styles", BASE_STYLE, project).parent == local.resolve() / "styles"
+    assert packs.resolve("styles", BASE_STYLE).parent == linked.resolve() / "styles"
+    assert packs.resolve("styles", f"@examples/installed:{BASE_STYLE}").parent.parent.name == "installed@2.10.0"
+    assert packs.resolve("styles", f"@core/builtin:{BASE_STYLE}") == ROOT / "styles" / BASE_STYLE
+    result = pack_record("list", "--kind", "styles", "--project", project)
+    local_row = result["packs"][0]
+    assert local_row["counts"] == {"styles": 1}, local_row
+    assert [o["layer"] for o in local_row["overrides"][0]["items"]] == ["linked", "installed", "builtin"], local_row
+    colliding = manifest(tmp / "another source", "@others/extra", ["styles"])
+    style(colliding, BASE_STYLE)
+    pack_record("add", colliding, "--link")
+    try:
+        packs.resolve("styles", BASE_STYLE)
+    except packs.NameConflict as exc:
+        assert f"@others/extra:{BASE_STYLE}" in str(exc) and f"@examples/linked:{BASE_STYLE}" in str(exc), exc
+    else:
+        raise AssertionError("a same-layer collision resolved as a short name")
+    assert packs.resolve("styles", f"@others/extra:{BASE_STYLE}").parent.parent == colliding.resolve()
+    assert pack_record("list")["packs"][0]["conflicts"]
+    pack_record("remove", "@others/extra")
+    pack_record("remove", "@examples/linked")
+    assert (linked / "pack.json").is_file() and (linked / "styles" / BASE_STYLE / "swatch.js").is_file()
+    assert packs.resolve("styles", BASE_STYLE).parent.parent.name == "installed@2.10.0"
+    for ver in ("2.10.0", "2.10.0-rc.10", "2.10.0-rc.2", "2.9.0"):
+        removed = pack_record("remove", "@examples/installed")
+        assert removed["dir"].endswith(f"/installed@{ver}") and not Path(removed["dir"]).exists(), removed
+    assert packs.resolve("styles", BASE_STYLE) == ROOT / "styles" / BASE_STYLE
+
+
+def check_rules(tmp):
+    folder = manifest(tmp / "checks", kinds=["taste"], license_id="PRIVATE")
+    write(folder / "taste" / "note.md", "# Private taste\n")
+    assert pack_record("check", folder)["verdict"] == "pass"
+    manifest(folder, kinds=["styles", "taste"], license_id="PRIVATE")
+    bad_check(folder, "taste-only")
+    manifest(folder, kinds=["taste"], license_id="CC-BY-NC-4.0")
+    bad_check(folder, "NC and ND")
+    manifest(folder, kinds=["taste"], license_id="CC-BY-ND-4.0")
+    bad_check(folder, "NC and ND")
+    manifest(folder, kinds=["taste"], requires={"format": 1, "interface": 3})
+    bad_check(folder, "requires interface 3")
+    manifest(folder, kinds=["taste"], license_id="made-up-license")
+    bad_check(folder, "SPDX")
+    manifest(folder, kinds=["taste"], license_id="MIT")
+    bad_check(folder, "CREDITS.md")
+    manifest(folder, kinds=["taste"], license_id="MIT", credits="legal/CREDITS.md")
+    write(folder / "legal" / "CREDITS.md", "# Credits\n")
+    assert pack_record("check", folder)["verdict"] == "pass"
+    manifest(folder, kinds=["sounds"], license_id="GPL-3.0-only")
+    bad_check(folder, "styles, components and sounds")
+    manifest(folder, kinds=["types", "domains", "providers", "sounds"])
+    write(folder / "providers" / "future.py", "# Accepted as an inert file in this interface.\n")
+    assert pack_record("check", folder)["verdict"] == "pass"
+
+    manifest(folder, kinds=["components"])
+    code = component(folder)
+    good = code.read_text(encoding="utf-8")
+    write(code, good + "const key = process.env." + "GEMINI_API_KEY;\n")
+    bad_check(folder, "direct read of an API key")
+    write(code, good + "const r = Math.random();\n")
+    bad_check(folder, "Math.random")
+    assert pack_record("add", folder, "--link", rc=1)["error"]["code"] == "invalid"
+    write(code, good)
+    big = folder / "big.bin"
+    with big.open("wb") as f:
+        f.truncate(8_000_001)
+    bad_check(folder, "over 8 MB")
+    big.unlink()
+    slots = code.with_name("slots.json")
+    data = schemalite.load(slots)
+    data["slots"][0]["default"] = 2
+    write(slots, json.dumps(data))
+    bad_check(folder, "scale's default")
+    assert pack_record("list", "--kind", "unknown", rc=2)["error"]["code"] == "usage"
+
+    store = tmp / "windows-path-format"
+    with packs._hold(store):
+        packs._write_links(store, {PACK: PureWindowsPath(r"C:\Users\OVH User\linked pack")})
+    assert schemalite.load(store / "links.json")["links"][PACK] == "C:/Users/OVH User/linked pack"
+
+
+def check_entry_points(tmp):
+    folder = manifest(tmp / "end to end", kinds=["styles", "components", "recipes", "taste"])
+    style(folder)
+    js = component(folder)
+    template = (ROOT / "recipes" / "_TEMPLATE.md").read_text(encoding="utf-8")
+    card = re.sub(r"```js\n.*?```", "Draw the mark from the frame time.", template, flags=re.S).replace("my-recipe", RECIPE)
+    write(folder / "recipes" / "ui" / f"{RECIPE}.md", card)
+    write(folder / "taste" / "notes.md", "# Portable Taste\n\n## Spacing\n\nLeave space above the mark.\n\n## Rhythm\n\nHold before the cut.\n")
+    pack_record("add", folder, "--link")
+    sd = record("style", "list")["styles"]
+    cd = record("components", "list")["components"]
+    kd = record("know", "--index")["units"]
+    assert any(s["slug"] == STYLE and s["pack"] == PACK and s["tier"] == "community" for s in sd)
+    assert any(c["name"] == COMPONENT and c["pack"] == PACK for c in cd)
+    assert {u["kind"] for u in kd if u["pack"] == PACK} == {"style", "component", "recipe", "doc"}
+    assert any(h["pack"] == PACK for h in record("know", "Portable Taste", "--kind", "doc")["hits"])
+    assert any(r["id"] == RECIPE and r["pack"] == PACK for r in record("recipes", "list"))
+    assert run("recipes", "show", f"{PACK}:{RECIPE}").stdout == card
+    assert "✓" in run("recipes", "check", f"{PACK}:{RECIPE}").stdout
+    doc = record("know", "--show", f"{PACK}:taste/notes.md#Spacing")
+    assert doc["text"] == "## Spacing\n\nLeave space above the mark.\n", doc
+    assert record("know", "--show", "playbook/01-pipeline.md#..规格")["line"] == 1
+    run("know", "--show", f"{PACK}:taste/../CREDITS.md#Spacing", rc=1)
+    assert record("style", "check", f"{PACK}:{STYLE}", "--meta")["styles"][0]["pack"] == PACK
+    spec = json.loads(run("spec", f"{PACK}:{STYLE}", entry="styles").stdout)
+    assert spec["spec"] == 1 and spec["duration"] == 5, spec
+    project = tmp / "component destination"
+    project.mkdir()
+    run("components", "add", project, f"{PACK}:{COMPONENT}")
+    assert (project / "components" / COMPONENT / "component.js").read_bytes() == js.read_bytes()
+    assert (project / "components" / "lib" / "core.js").is_file()
+    pack_record("remove", PACK)
+    assert (folder / "pack.json").is_file()
+    assert not any(s["slug"] == STYLE for s in record("style", "list")["styles"])
+    assert not any(c["name"] == COMPONENT for c in record("components", "list")["components"])
+    assert not any(u["pack"] == PACK for u in record("know", "--index")["units"])
+
+
+def main():
+    assert shutil.which("node"), "the component check uses Node"
+    with tempfile.TemporaryDirectory(prefix="ovh packs ") as d:
+        tmp = Path(d).resolve()
+        with patch.dict(os.environ, {"OVH_PACKS_DIR": str(tmp / "store"), "XDG_CONFIG_HOME": str(tmp / "config"),
+                                     "OVH_KEYSTORE": "none", "PYTHONUTF8": "1"}):
+            check_layers(tmp)
+            check_rules(tmp)
+            check_entry_points(tmp)
+    print("four layers, SemVer, collisions, link and install lifecycle, pack rules and command discovery")
+
+
+if __name__ == "__main__":
+    main()

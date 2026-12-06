@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 1,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports).",
+  "interface": 2,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line, except commands with agent_index false). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show.",
   "stages": [
     {
       "id": "env",
@@ -160,6 +160,35 @@
         {"name": "set", "summary": "one of Studio's settings"},
         {"name": "keys", "summary": "where each API Key is found; save one, clear one"},
         {"name": "chrome", "summary": "HyperFrames' Chrome from the mirror now"}
+      ]
+    },
+    {
+      "name": "pack",
+      "summary": "List, validate, install, link and remove local content packs.",
+      "when": "adding styles, motion components, recipe cards or taste documents from another folder",
+      "stages": ["env"],
+      "agent_index": false,
+      "reads": ["<project>/.ovh/packs/", "local pack folders and their pack.json", "the pack store, including links.json (OVH_PACKS_DIR overrides its location)"],
+      "writes": ["the pack store (add, remove): installed pack folders and links.json"],
+      "usage": [
+        {
+          "synopsis": "pack list [--kind KIND] [--project DIR] [--json]",
+          "text": ["pack IDs, versions, tiers, layers, directories, kinds, counts, overrides and conflicts"]
+        },
+        {
+          "synopsis": "pack check DIR [--json] | pack add DIR [--link] [--force] [--json] | pack remove ID [--json]",
+          "text": [
+            "check a local pack's manifest and files; JSON reports dir, id, pack_version, tier, kinds, files and verdict",
+            "add checks first, then copies the folder or records its path (--link); --force replaces an existing copy or link",
+            "remove drops the link if present, otherwise removes the highest installed version of that ID"
+          ]
+        }
+      ],
+      "subcommands": [
+        {"name": "list", "summary": "list packs and their items' overrides or conflicts"},
+        {"name": "check", "summary": "validate a local pack and report the result"},
+        {"name": "add", "summary": "check and install a local folder, or link it"},
+        {"name": "remove", "summary": "unlink or uninstall the active version of a pack"}
       ]
     },
     {
@@ -1462,11 +1491,12 @@
       ],
       "usage": [
         {
-          "synopsis": "recipes list [--intent X --energy N --engine E …] | list --grammar [size,angle,axis,move] | list --sequences [--type T --aspect A --seconds S] | check [file…] | sample <id> [--style S] [--draft] [--force]",
+          "synopsis": "recipes list [--intent X --energy N --engine E …] | list --grammar [size,angle,axis,move] | list --sequences [--type T --aspect A --seconds S] | show <id> | check [file…] | sample <id> [--style S] [--draft] [--force]",
           "text": [
             "shot recipes (recipes/): filter by frontmatter, validate it",
             "--grammar: the shot-grammar cards (recipes/shot/): shot sizes, angles, the axis and camera moves, what each does to the viewer, when to take it or not, and the code a shot table's camera writes",
             "--sequences: the whole-film skeletons (recipes/sequences/): a film's energy arc, holds, seams and limits; filtered by --type, --aspect, --seconds",
+            "show: print the full card by short ID or @namespace/pack:id",
             "sample: the recipe's sketch rendered, its contact sheet kept beside it and the sketch's sha in its frontmatter (list --json gives the path); unchanged, it is not rendered again"
           ]
         }
@@ -1475,6 +1505,10 @@
         {
           "name": "list",
           "summary": "filter by frontmatter"
+        },
+        {
+          "name": "show",
+          "summary": "print a recipe by ID"
         },
         {
           "name": "check",

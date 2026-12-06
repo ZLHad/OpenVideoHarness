@@ -253,7 +253,7 @@ def _should_log(cmd, args):
     a1 = args[0] if args else ""
     if cmd in ("", "help", "-h", "--help", "doctor", "setup", "types", "effort", "projects",
                "activity", "know", "status", "commands", "artifacts", "words", "install-skill",
-               "sync-agents", "settings", "studio", "version", "new"):
+               "sync-agents", "settings", "pack", "studio", "version", "new"):
         return False
     if cmd == "style":
         return a1 not in ("", "list", "readme", "check")
@@ -2639,6 +2639,7 @@ DISPATCH = {
     "doctor": cmd_doctor,
     "setup": cmd_setup,
     "settings": cmd_settings,
+    "pack": lambda a, act: _run_py("tools/packs.py", a),
     "install-skill": cmd_install_skill,
     "sync-agents": cmd_sync_agents,
     "commands": lambda a, act: _run_py("tools/commands.py", ["list", *a]),

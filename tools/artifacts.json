@@ -4,6 +4,23 @@
  "ignored_writes": [],
  "artifacts": [
   {
+   "id": "project-pack",
+   "path": ".ovh/packs/<id>/<id>/pack.json",
+   "kind": "file",
+   "format": "json",
+   "stages": ["env"],
+   "purpose": "随项目携带的内容包清单，记录包的身份、种类、许可和版本要求。",
+   "made_by": "person",
+   "writers": [],
+   "readers": ["pack", "style", "components", "recipes", "know"],
+   "required": null,
+   "version_key": "version",
+   "schema": "tools/schemas/pack.schema.json",
+   "stale": null,
+   "clean": "stays",
+   "doc": "docs/packs.md"
+  },
+  {
    "id": "brief",
    "path": "BRIEF.md",
    "kind": "file",

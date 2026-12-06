@@ -27,12 +27,13 @@ usage: bin/vh components [list] [--json]
 import json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
+import packs
 from platform_env import resolve_exe
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 import purity   # noqa: E402  tools/purity.py: hard rule 1's patterns
-COMP = Path(os.environ.get("OVH_COMPONENTS") or ROOT / "components")   # another folder: the tests
+COMP = Path(os.environ.get("OVH_COMPONENTS") or ROOT / "components").resolve()   # another folder: the tests
 PROG = "bin/vh components"
 PAINTERS = {"canvas", "dom", "three"}   # three: a Three.js object's state (an InstancedMesh's matrices), three passed in
 TYPES = {"number", "string", "boolean", "array", "object", "null"}
@@ -42,40 +43,49 @@ class Usage(Exception):
     """A usage error: exit 2."""
 
 
-def names():
-    return sorted(d.name for d in COMP.iterdir() if d.is_dir() and (d / "slots.json").is_file())
+def names(root=None):
+    return [name for name, _ in packs.item_paths("components", COMP if root is None else root)]
 
 
-def slots_of(name):
-    return json.loads((COMP / name / "slots.json").read_text(encoding="utf-8"))
+def slots_of(name, root=None):
+    return json.loads(((COMP if root is None else root) / name / "slots.json").read_text(encoding="utf-8"))
 
 
-def exports_of(name):
+def exports_of(name, root):
     """What component.js exports, through node: {name: kind}, and defaults as JSON."""
     js = ("const m = await import(process.argv[1]); const out = {}; for (const [k, v] of Object.entries(m)) out[k] = typeof v;"
           "console.log(JSON.stringify({ exports: out, defaults: m.defaults ?? null }));")
     node = resolve_exe("node")
-    r = subprocess.run([node, "--input-type=module", "-e", js, (COMP / name / "component.js").as_uri()],
-                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if root == COMP:
+        argv = [node, "--input-type=module", "-e", js, (root / name / "component.js").as_uri()]
+    else:
+        argv = [node, "--experimental-vm-modules", "--no-warnings", str(HERE / "component_exports.mjs"), str(root), str(COMP), name]
+    r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=60)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip().splitlines()[-1] if r.stderr.strip() else f"node exited {r.returncode}")
     return json.loads(r.stdout)
 
 
-def check():
+def check(root=None):
+    root = COMP if root is None else root
     bad = []
-    notice = (COMP / "NOTICE.md").read_text(encoding="utf-8") if (COMP / "NOTICE.md").is_file() else ""
-    for name in names():
+    notice = (root / "NOTICE.md").read_text(encoding="utf-8") if (root / "NOTICE.md").is_file() else ""
+    for name in names(root):
         where = f"components/{name}"
         try:
-            s = slots_of(name)
+            s = slots_of(name, root)
         except ValueError as e:
             bad.append(f"{where}/slots.json: not JSON ({e})")
             continue
+        if not isinstance(s, dict):
+            bad.append(f"{where}/slots.json: expected an object")
+            continue
+        if root != COMP and (name == "lib" or not re.fullmatch(r"[a-z0-9_-]+", name)):
+            bad.append(f"{where}: use a lower-case component name other than lib")
         if s.get("version") != 1 or s.get("name") != name:
             bad.append(f"{where}/slots.json: version 1 and name {name!r}")
         painters = s.get("painters")
-        if not isinstance(painters, list) or not painters or not set(painters) <= PAINTERS:
+        if not isinstance(painters, list) or not painters or any(not isinstance(p, str) or p not in PAINTERS for p in painters):
             bad.append(f"{where}/slots.json: painters, from {sorted(PAINTERS)}")
             painters = []
         if not isinstance(s.get("summary"), str) or not s["summary"].strip():
@@ -85,14 +95,16 @@ def check():
             bad.append(f"{where}/slots.json: slots, a list")
             sl = []
         for x in sl:
-            if not isinstance(x, dict) or not x.get("name") or not x.get("text") or "default" not in x:
+            if not isinstance(x, dict) or not isinstance(x.get("name"), str) or not x["name"] or not x.get("text") or "default" not in x:
                 bad.append(f"{where}/slots.json: a slot needs name, default and text: {x!r}"[:200])
                 continue
             ts = set(str(x.get("type", "")).split("|"))
             if not ts <= TYPES:
                 bad.append(f"{where}/slots.json: {x['name']}: type {x.get('type')!r} (of {sorted(TYPES)}, | between them)")
         try:
-            ex = exports_of(name)
+            if not (root / name / "component.js").is_file():
+                raise ValueError("the component has no component.js")
+            ex = exports_of(name, root)
         except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as e:
             bad.append(f"{where}/component.js: does not load ({e})")
             continue
@@ -106,7 +118,7 @@ def check():
         if not isinstance(d, dict):
             bad.append(f"{where}/component.js: exports no defaults")
         else:
-            table = {x["name"]: x["default"] for x in sl if isinstance(x, dict) and "name" in x}
+            table = {x["name"]: x["default"] for x in sl if isinstance(x, dict) and isinstance(x.get("name"), str) and "default" in x}
             for k, v in d.items():
                 if k not in table:
                     bad.append(f"{where}: default {k} has no slot in slots.json")
@@ -116,22 +128,25 @@ def check():
                 if k not in d:
                     bad.append(f"{where}/slots.json: slot {k} is not one of component.js's defaults")
         for f in ("sample/swatch.js", "sample/tokens.json"):
-            if not (COMP / name / f).is_file():
+            if not (root / name / f).is_file():
                 bad.append(f"{where}: no {f} (a 5 s sample, components/README.md)")
         for p in s.get("provenance") or []:
+            if not isinstance(p, dict):
+                bad.append(f"{where}/slots.json: expected a provenance object")
+                continue
             if p.get("repo") == "this repository" or p.get("license") not in ("MIT", "Apache-2.0", "CC-BY-4.0"):
                 continue
             repo = str(p.get("repo", "")).rstrip("/").split("/")[-1]
-            if not (COMP / "LICENSES" / f"{p['license']}-{repo}.txt").is_file():
+            if not (root / "LICENSES" / f"{p['license']}-{repo}.txt").is_file():
                 bad.append(f"{where}: provenance {p.get('repo')}: no components/LICENSES/{p['license']}-{repo}.txt")
             if not p.get("commit") or not re.fullmatch(r"[0-9a-f]{7,40}", str(p["commit"])):
                 bad.append(f"{where}: provenance {p.get('repo')}: the commit it was taken at")
             if f"`{name}/component.js`" not in notice and f"`{name}/" not in notice:
                 bad.append(f"{where}: provenance {p.get('repo')}: no row for it in components/NOTICE.md")
     # hard rule 1 in every file a component is made of: tools/purity.py's table (also bin/vh hf add's and recipes check's)
-    for f in sorted((COMP / "lib").glob("*.js")) + sorted(COMP.glob("*/component.js")) + sorted(COMP.glob("*/sample/*.js")):
+    for f in sorted((root / "lib").glob("*.js")) + sorted(root.glob("*/component.js")) + sorted(root.glob("*/sample/*.js")):
         for what, i, _ in purity.scan(f.read_text(encoding="utf-8")):
-            bad.append(f"{f.relative_to(COMP.parent)}:{i}: {what} (hard rule 1; a line may say purity-ok with its reason)")
+            bad.append(f"{f.relative_to(root.parent).as_posix()}:{i}: {what} (hard rule 1; a line may say purity-ok with its reason)")
     return bad
 
 
@@ -147,25 +162,41 @@ def find_project(arg):
 
 
 def add(project, wanted):
-    unknown = [n for n in wanted if n != "lib" and n not in names()]
+    index = packs.item_index("components", project)
+    selected = [(n, packs.find(index, n)) for n in wanted if n != "lib"]
+    unknown = [n for n, item in selected if item is None]
     if unknown:
         raise Usage(f"no such component: {', '.join(unknown)} (bin/vh components list)")
+    for root in dict.fromkeys(item.root for _, item in selected if item.pack != packs.BUILTIN):
+        packs.check(root.parent)
+    sources = {}
+
+    def remember(path):
+        if path.name in sources and sources[path.name] != path:
+            raise Usage(f"two components named {path.name} would write the same folder in the project")
+        sources[path.name] = path
+
+    for _, item in selected:
+        remember(item.path)
+    pending = list(sources.values())
+    for path in pending:   # relative imports keep the same source when copied into a project
+        code = (path / "component.js").read_text(encoding="utf-8")
+        for dep in re.findall(r"""(?:\bfrom\s*|\bimport\s*)["']\.\./([a-z0-9_-]+)/component\.js["']""", purity.code_of(code)):
+            source = path.parent / dep
+            if not (source / "component.js").is_file():
+                source = COMP / dep
+            if dep not in sources:
+                pending.append(source)
+            remember(source)
+
     dest = project / "components"
     dest.mkdir(exist_ok=True)
     shutil.copytree(COMP / "lib", dest / "lib", dirs_exist_ok=True)
-    got = ["lib"]
-    for n in [x for x in wanted if x != "lib"]:
+    for n, source in sources.items():
         (dest / n).mkdir(exist_ok=True)
         for f in ("component.js", "slots.json"):
-            shutil.copy2(COMP / n / f, dest / n / f)
-        got.append(n)
-    for n in [x for x in wanted if x != "lib"]:   # a component that imports another's file (paper-transition: page-turn's leaf)
-        for dep in re.findall(r'from "\.\./([a-z0-9-]+)/component\.js"', (COMP / n / "component.js").read_text(encoding="utf-8")):
-            if dep not in got:
-                (dest / dep).mkdir(exist_ok=True)
-                for f in ("component.js", "slots.json"):
-                    shutil.copy2(COMP / dep / f, dest / dep / f)
-                got.append(dep)
+            shutil.copy2(source / f, dest / n / f)
+    got = ["lib", *sources]
     print(f"{PROG} add: {', '.join(got)} → {dest}")
     first = next((x for x in got if x != "lib"), None)
     if (project / "hyperframes.json").is_file():
@@ -181,7 +212,7 @@ def add(project, wanted):
     elif (project / "film.html").is_file():
         print('  canvas-film: in film.html, before your scripts: <script type="module" src="components/lib/global.js"></script>')
         print("    then OVH.grain(X, t, {…}), OVH.paper(X, {…}) … from the classic scripts; in ready: OVH.setFrame({ w: W, h: H, fps: FILM.fps, dpr: PRX })")
-        threes = [n for n in got if n != "lib" and "three" in (slots_of(n).get("painters") or [])]
+        threes = [n for n, source in sources.items() if "three" in (slots_of(n, source.parent).get("painters") or [])]
         if threes:   # a three painter goes with the Three.js layer (engines/canvas-film/README.md, Three.js 层)
             print(f"    {', '.join(threes)}'s three painter, in the Three.js layer: in FILM.three.build, "
                   f'await import(new URL("components/{threes[0]}/component.js", document.baseURI).href); its three() in the shot\'s three.pose(t)')
@@ -234,12 +265,21 @@ def main(argv):
         if cmd == "list":
             if rest and rest != ["--json"]:
                 raise Usage(f"list takes --json only, not {' '.join(rest)}")
-            tables = [slots_of(n) for n in names()]
+            entries = sorted(packs.visible(packs.item_index("components")), key=lambda row: row[0].name)
+            tables = []
+            for item, below in entries:
+                s = slots_of(item.name, item.root)
+                if item.pack != packs.BUILTIN:
+                    s = dict(s, pack=item.pack, tier=item.tier)
+                if below:
+                    s["overrides"] = below
+                tables.append(s)
             if rest == ["--json"]:
                 print(json.dumps({"version": 1, "tool": f"{PROG} list", "components": tables}, ensure_ascii=False, indent=1))
                 return 0
-            for s in tables:
-                print(f"  {s['name']:18} {'+'.join(s.get('painters', [])):11} {s.get('summary', '')}")
+            for (item, below), s in zip(entries, tables):
+                overrides = " · overrides " + ", ".join(below) if below else ""
+                print(f"  {item.label:18} {'+'.join(s.get('painters', [])):11} {s.get('summary', '')}{overrides}")
             print(f"{len(tables)} components (components/README.md); the library is components/lib; parameters: bin/vh components list --json")
             return 0
         if cmd == "check":
@@ -258,9 +298,12 @@ def main(argv):
             if len(pos) != 1 or any(x not in ("--draft",) for x in rest if x.startswith("-")):
                 raise Usage("sample <name> [--draft]")
             return sample(pos[0], "--draft" in rest)
-    except Usage as e:
+    except (Usage, packs.NameConflict) as e:
         print(f"{PROG} {cmd}: {e}", file=sys.stderr)
         return 2
+    except (packs.PackError, OSError, ValueError) as e:
+        print(f"{PROG} {cmd}: {e}", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -1,0 +1,27 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/pack.schema.json",
+ "title": "Content pack manifest v1",
+ "type": "object",
+ "required": ["version", "id", "name", "pack_version", "tier", "kinds", "license", "requires", "network_at_render"],
+ "properties": {
+  "version": {"enum": [1]},
+  "id": {"type": "string", "pattern": "^@[a-z0-9-]+/[a-z0-9-]+$"},
+  "name": {"type": "string", "pattern": "\\S"},
+  "pack_version": {
+   "type": "string",
+   "description": "Semantic Versioning 2.0.0, including optional prerelease and build identifiers.",
+   "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+  },
+  "tier": {"enum": ["verified", "community", "draft"]},
+  "kinds": {"type": "array", "items": {"enum": ["styles", "components", "recipes", "types", "domains", "sounds", "providers", "taste"]}},
+  "license": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]*$", "description": "One SPDX license identifier or PRIVATE."},
+  "credits": {"type": "string", "description": "Pack-relative path to CREDITS.md, default CREDITS.md."},
+  "requires": {
+   "type": "object",
+   "required": ["format", "interface"],
+   "properties": {"format": {"type": "integer"}, "interface": {"type": "integer"}}
+  },
+  "network_at_render": {"type": "boolean"}
+ }
+}

@@ -9,13 +9,16 @@ know_checks() {   # bin/vh know: the index of recipes, styles and the sections r
   else bad "know --index (exit $rc): $(tail -c 300 "$t/index.json")"; fi
   # a component from its slots.json (lib/ and LICENSES/ are not components) and a section by its own tags, in a small tree
   # of their own (main has no components/ yet); then the sections tagged in the playbook, found by their tags
-  mkdir -p "$t/tree/tools" "$t/tree/styles" "$t/tree/playbook" "$t/tree/components/page-turn" "$t/tree/components/lib" "$t/tree/components/LICENSES"
-  cp tools/know.py tools/readpath.py "$t/tree/tools/"
+  mkdir -p "$t/tree/tools/schemas" "$t/tree/styles" "$t/tree/playbook" "$t/tree/components/page-turn" "$t/tree/components/lib" "$t/tree/components/LICENSES"
+  cp tools/know.py tools/readpath.py tools/packs.py tools/jsonerr.py tools/ovh_filelock.py tools/platform_env.py tools/schemalite.py tools/version.py "$t/tree/tools/"
+  cp tools/schemas/pack.schema.json "$t/tree/tools/schemas/"
+  local fixture_packs="$t/tree/packs"
   printf '{"version": 1, "name": "page-turn", "summary": "A book page turns over in perspective.", "painters": ["canvas"], "slots": [{"name": "ease", "type": "string", "default": "inOutCubic", "text": "how the turn runs"}]}' > "$t/tree/components/page-turn/slots.json"
   : > "$t/tree/components/lib/core.js"; : > "$t/tree/components/LICENSES/MIT.txt"
   printf '# 03 运动\n\n## 6. 转场\n<!-- know: 翻页, 纸面转场 -->\n\n方向连续。\n\n## 7. 别的\n\n别的。\n' > "$t/tree/playbook/03-x.md"
-  a=$(python3 "$t/tree/tools/know.py" --index --json 2>/dev/null); b=$(python3 "$t/tree/tools/know.py" page turn --json 2>/dev/null)
-  c=$(python3 "$t/tree/tools/know.py" 翻页 --json 2>/dev/null); d=$(vh know transition seam --kind doc --json 2>/dev/null)
+  a=$(OVH_PACKS_DIR="$fixture_packs" python3 "$t/tree/tools/know.py" --index --json 2>/dev/null)
+  b=$(OVH_PACKS_DIR="$fixture_packs" python3 "$t/tree/tools/know.py" page turn --json 2>/dev/null)
+  c=$(OVH_PACKS_DIR="$fixture_packs" python3 "$t/tree/tools/know.py" 翻页 --json 2>/dev/null); d=$(vh know transition seam --kind doc --json 2>/dev/null)
   if python3 "$ROOT/tools/ci/py/know_checks/know_components.py" "$a" "$b" "$c" "$d" </dev/null
   then ok "know: a component from its slots.json (name, summary, painters, slots; lib/ and LICENSES/ are not components), a section by the tags in its own comment, the playbook's tagged sections"
   else bad "know, components and own tags: $(printf '%s' "$b$c$d" | tail -c 400)"; fi
@@ -41,7 +44,9 @@ know_checks() {   # bin/vh know: the index of recipes, styles and the sections r
   done
   [ "$rc" = 1 ] || ok "know: usage errors exit 2, nothing on stdout; nothing matched is 1"
   # weak matches are said to be weak; the words the repo has a card for are not
-  a=$(python3 "$t/tree/tools/know.py" 方向 天气 海洋 2>/dev/null); b=$(python3 "$t/tree/tools/know.py" 方向 天气 海洋 --json 2>/dev/null); c=$(vh know 翻页 纸面 转场 2>/dev/null); q=$(vh know 翻页 纸面 转场 --json 2>/dev/null)
+  a=$(OVH_PACKS_DIR="$fixture_packs" python3 "$t/tree/tools/know.py" 方向 天气 海洋 2>/dev/null)
+  b=$(OVH_PACKS_DIR="$fixture_packs" python3 "$t/tree/tools/know.py" 方向 天气 海洋 --json 2>/dev/null)
+  c=$(vh know 翻页 纸面 转场 2>/dev/null); q=$(vh know 翻页 纸面 转场 --json 2>/dev/null)
   if case "$a" in "know · "*$'\n'"nothing matched strongly"*) true ;; *) false ;; esac && case "$c" in *"nothing matched strongly"*) false ;; *) true ;; esac && python3 "$ROOT/tools/ci/py/know_checks/know_weak_hits.py" "$b" "$q" </dev/null
   then ok "know: when every hit is weak it says so first, and --json says strong: false; words with a card are strong"
   else bad "know, weak and strong: $(printf '%s' "$a" | head -3)"; fi

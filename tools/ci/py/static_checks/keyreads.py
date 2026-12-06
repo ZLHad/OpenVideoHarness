@@ -15,27 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools"))
 import keys as K   # noqa: E402
+from key_policy import env_reads  # noqa: E402
 SELF = "tools/ci/py/static_checks/keyreads.py"
-
-
-def env_reads(rel, text, names):
-    """The lines of one file that read a service's key from the environment, not through tools/keys.py: a key's name
-    read anywhere (os.environ, getenv, "X" in os.environ, process.env, a shell's $X); and, in a file that has anything
-    to do with keys (it names one, KEY_NAMES, KEY_OF, imports keys or reads modules.json's "keys"), any read of the
-    environment by a name it does not spell, which could be a key's (os.environ.get(k), os.environ[var], getenv(x))."""
-    k = "|".join(map(re.escape, names))
-    lit = re.compile(r"""environ(?:\.get|\.pop|\.setdefault)?\(\s*["'](?:%s)["']|environ\[\s*["'](?:%s)["']\s*\](?!\s*=[^=])|getenv\(\s*["'](?:%s)["']"""
-                     r"""|["'](?:%s)["']\s+(?:not\s+)?in\s+(?:os\.)?environ\b|process\.env(?:\.(?:%s)\b|\[\s*["'](?:%s)["'])"""
-                     r"""|\$\{?(?:%s)\b|printenv\s+["']?(?:%s)\b""" % ((k,) * 8))
-    shell = rel.endswith(".sh") or rel.startswith("bin/")
-    dyn = re.compile(r"""(?:environ\.get|getenv)\(\s*(?!["'\s)])|environ\[\s*(?!["'])(?![^\]]*\]\s*=[^=])|(?<![\w"'])\w+\s+(?:not\s+)?in\s+(?:os\.)?environ\b(?![.\[])"""
-                     r"""|process\.env\[\s*(?!["'])""" + (r"""|\$\{!|printenv\s+["$]""" if shell else ""))
-    keyish = re.search(r"\b(?:%s|KEY_NAMES|KEY_OF)\b|^\s*(?:import keys|from keys import)\b|\bimport keys as\b|get\(\s*[\"']keys[\"']\s*\)|\[[\"']keys[\"']\]" % k, text, re.M)
-    out = []
-    for i, line in enumerate(text.splitlines(), 1):
-        if lit.search(line) or (keyish and dyn.search(line) and (rel, line.strip()) not in ENV_READS_OK):
-            out.append(f"{rel}:{i}")
-    return out
 
 
 # a read of the environment by a name the line does not spell, in a file that has to do with keys, that reads no key
@@ -86,7 +67,7 @@ def main():
         except (OSError, UnicodeDecodeError):
             continue
         seen += 1
-        bad += env_reads(rel, text, names)
+        bad += env_reads(rel, text, names, allowed=ENV_READS_OK)
     if seen < 50:
         print(f"only {seen} files searched")
         return 1

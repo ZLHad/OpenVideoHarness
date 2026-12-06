@@ -96,6 +96,7 @@ AWK
   if out=$(python3 "$ROOT/tools/ci/py/static_checks/portable_primitives.py" 2>&1 </dev/null); then ok "portable primitives: $out"; else echo "$out"; bad "portable primitives"; fi
   # cross-platform browser CDP transport & Node path hygiene (WebSocket CDP stub, 12 MB frame, stuck kill, fileURLToPath guard)
   if out=$(python3 "$ROOT/tools/ci/py/static_checks/browser_portable.py" 2>&1 </dev/null); then ok "browser portable: $out"; else echo "$out"; bad "browser portable"; fi
-  # cross-platform ovh Python CLI parity (all 74 commands, wrappers, doctor, new, style apply, platform default TTS)
+  # cross-platform ovh Python CLI parity (wrappers, doctor, new, style apply, platform default TTS)
   if out=$(python3 "$ROOT/tools/ci/py/static_checks/cli_portable.py" 2>&1 </dev/null); then ok "cli portable: $out"; else echo "$out"; bad "cli portable"; fi
+  if out=$(python3 "$ROOT/tools/ci/py/static_checks/packs_portable.py" 2>&1 </dev/null); then ok "packs portable: $out"; else echo "$out"; bad "packs portable"; fi
 }
