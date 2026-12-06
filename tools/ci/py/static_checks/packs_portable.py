@@ -237,7 +237,7 @@ def check_rules(tmp):
     assert pack_record("check", folder)["verdict"] == "pass"
     manifest(folder, kinds=["sounds"], license_id="GPL-3.0-only")
     bad_check(folder, "styles, components and sounds")
-    manifest(folder, kinds=["types", "domains", "providers", "sounds"])
+    manifest(folder, kinds=["types", "domains", "providers"])
     write(folder / "providers" / "future.py", "# Accepted as an inert file in this interface.\n")
     assert pack_record("check", folder)["verdict"] == "pass"
 
@@ -515,7 +515,7 @@ def main():
                 check_problem_reporting(tmp)
             check_project_lock(tmp)
             check_installed_pin(tmp)
-    print("four layers, SemVer, collisions, declared contents, layout, licence rules, project locks, byte digests and installed pins")
+    print("layer precedence, SemVer, collisions, declared contents, layout, licence rules, project locks, byte digests and installed pins")
 
 
 if __name__ == "__main__":

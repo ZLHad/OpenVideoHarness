@@ -34,6 +34,7 @@ tools/ci/py/static_checks/video_types_portable.py static_checks
 # pages people read (a tool that names one of them puts its groups here)
 README.zh-CN.md             review_checks
 docs/packs.md               cancel_checks
+packs/**                    ALL  # bundled packs can supply any wired kind through the shared resolver
 ACKNOWLEDGMENTS.md
 CONTRIBUTING.md             plumbing_checks review_checks hdri_checks
 CODE_OF_CONDUCT.md

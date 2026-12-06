@@ -1,6 +1,6 @@
 # 内容包
 
-内容包是带 `pack.json` 的本地文件夹。默认情况下，风格放在 `styles/<name>/`，组件放在 `components/<name>/`，视频类型放在 `types/<id>/`，配方和品味文档分别是 `recipes/**/*.md` 和 `taste/**/*.md`。风格、组件和配方沿用 Core 的文件格式。内置内容来自虚拟包 `@core/builtin`，等级为 `verified`。
+内容包是带 `pack.json` 的本地文件夹。默认情况下，风格放在 `styles/<name>/`，组件放在 `components/<name>/`，视频类型放在 `types/<id>/`，录音音效放在 `sounds/`，配方和品味文档分别是 `recipes/**/*.md` 和 `taste/**/*.md`。风格、组件和配方沿用 Core 的文件格式。内置内容来自虚拟包 `@core/builtin`，等级为 `verified`。
 
 ## 清单
 
@@ -20,20 +20,21 @@
 }
 ```
 
-`id` 的命名空间和包名使用小写字母、数字及连字符，`pack_version` 使用 SemVer，`tier` 可填 `verified`、`community` 或 `draft`。用 `ovh version --json` 查看 Core 的项目格式与接口版本。`pack check` 和 `pack add` 要求项目格式相同，且 Core 的接口版本须达到包声明的最低值。`network_at_render` 记录包对渲染网络的依赖。关卡、预算、素材台账及渲染检查由 Core 执行。`domains`、`sounds` 和 `providers` 可声明，本阶段只检查这些内容的许可和文件大小。
+`id` 的命名空间和包名使用小写字母、数字及连字符，`pack_version` 使用 SemVer，`tier` 可填 `verified`、`community` 或 `draft`。用 `ovh version --json` 查看 Core 的项目格式与接口版本。`pack check` 和 `pack add` 要求项目格式相同，且 Core 的接口版本须达到包声明的最低值。`network_at_render` 记录包对渲染网络的依赖。关卡、预算、素材台账及渲染检查由 Core 执行。`domains` 和 `providers` 可声明，本阶段只检查这些内容的许可和文件大小。
 
-包的内容由 `pack.json`、署名文件（如有）和 `kinds` 中声明的各类目录组成。校验、安装副本、项目锁摘要和内容解析都以此为限。可以链接现有的工作目录，把项目文件和大体积素材留在声明的目录之外。
+包的内容由 `pack.json`、署名文件和 `LICENSES/`（如有），以及 `kinds` 中声明的各类目录组成。校验、安装副本、项目锁摘要和内容解析都以此为限。可以链接现有的工作目录，把项目文件和大体积素材留在声明的目录之外。
 
 可选的 `layout` 按 kind 指定目录。未映射的 kind 使用同名目录。路径相对于包根目录，各段用正斜杠分隔，不能有空段、`..`、盘符、开头的斜杠或反斜杠。每个 kind 使用各自的目录，已声明 kind 的映射必须指向包内已存在的普通目录。比如只声明 `taste` 时，`"layout": {"taste": "styles"}` 让 `@example/field-notes:taste/notes.md` 指向包里的 `styles/notes.md`。目录改名后，引用仍使用 `taste`。
 
 ## 解析顺序
 
-从高到低依次查以下四层。系统配置目录由平台决定，也可以用 `OVH_PACKS_DIR` 直接指定包目录。
+从高到低依次查以下五层。系统配置目录由平台决定，也可以用 `OVH_PACKS_DIR` 直接指定包目录。
 
 1. 项目的 `.ovh/packs/<ns>/<slug>/`。在项目内运行时自动识别，`pack list --project DIR` 也可显式指定。
 2. 包目录的 `links.json` 中登记的本地文件夹。
-3. 包目录下的 `<ns>/<slug>@<version>/`。同一包 ID 优先用项目锁里记录且清单有效的版本，其次取清单有效的最高 SemVer。
-4. Core 内置内容。
+3. 包目录下的 `<ns>/<slug>@<version>/`。同一包 ID 优先用项目锁里记录且清单有效的版本，其次取清单有效的最高 SemVer。随附包的锁记录不固定安装层的版本。
+4. Core 检出目录中的 `packs/<ns>/<slug>/`，在列表中标为 `bundled`，无需安装。同一音效的安装版或链接版可以覆盖它。
+5. Core 内置内容。
 
 短名取最上层的匹配项，列表标出它盖过的来源。同层有多个包提供这个名字时，用全名选一个，例如 `@example/field-notes:editorial-dark`。全名也能引用被盖过的内容。配方可用 `ovh recipes show @example/field-notes:cut` 阅读全文，文档可用 `ovh know --show "@example/field-notes:taste/notes.md#构图"` 阅读一节。
 
@@ -46,7 +47,7 @@
 | `ovh pack list [--kind KIND] [--project DIR]` | 查看各包的来源、内容数量、覆盖关系、同层冲突和问题。 |
 | `ovh pack check DIR` | 验证清单、许可、文件大小和内容。 |
 | `ovh pack add DIR [--link] [--force]` | 检查后安装一份本地拷贝，或用 `--link` 登记原文件夹。覆盖相同版本或已有链接时加 `--force`。 |
-| `ovh pack remove ID` | 有链接则撤销登记，并报告是否还有已安装的副本。无链接时卸载该 ID 的所有版本。 |
+| `ovh pack remove ID` | 有链接则撤销登记，并报告是否还有已安装的副本。无链接时卸载该 ID 的所有安装版本。随 Core 分发的包是只读的。 |
 | `ovh pack verify <project>` | 核对项目记录的内容包和 HyperFrames，列出差异和恢复命令。 |
 
 同样的命令也可以用 `bin/vh pack`，每条子命令都支持 `--json`。包内容的每个文件最多 8 MB，路径中不可有符号链接或目录联接（junction）。`pack add --link` 通过 JSON 登记工作目录。风格和组件源码须通过确定性检查，代码须通过 Core 的 API 密钥读取规则。
@@ -65,7 +66,7 @@
 
 ## 项目锁
 
-`.ovh/packs.lock` 跟随项目保存。`new` 记录所选类型和 `--style` 引用的包，`style apply` 和 `components add` 分别记录实际附加的风格和组件。`new` 或 `hf-init` 完成 HyperFrames 脚手架时记录确切版本及安装方式（共享缓存 `shared` 或项目本地 `local`）。只用内置内容且未初始化 HyperFrames 的新项目无需锁文件。
+`.ovh/packs.lock` 跟随项目保存。`new` 记录所选类型和 `--style` 引用的包，`style apply` 和 `components add` 分别记录实际附加的风格和组件。`sfx place` 用 `sounds:<id>` 记录实际调用的音效，随附包同样入锁。`new` 或 `hf-init` 完成 HyperFrames 脚手架时记录确切版本及安装方式（共享缓存 `shared` 或项目本地 `local`）。只用内置内容且未初始化 HyperFrames 的新项目无需锁文件。
 
 每条包记录包括包 ID、版本、等级、来源层、`used_for` 和包内容的 SHA-256。摘要按文件在包内的实际相对路径排序，路径用 UTF-8 和正斜杠，每个路径和每份文件原始字节分别以 8 字节大端长度开头。换行也参与计算，跨机器复现时请携带相同字节的包。以前的摘要若包含声明范围之外的文件，升级后核对会报告摘要变化。重新附加某一项会更新它的记录，其他项仍保留原来使用的摘要。
 
@@ -102,4 +103,20 @@
 
 用 `ovh pack add DIR --link` 登记后，`ovh types` 会列出带包名的类型，`ovh new demo-explainer sample` 或 `ovh new @example/field-notes:demo-explainer sample` 都可建项目。BRIEF 引用 `@example/field-notes:types/demo-explainer/TYPE.md`，`ovh status --json` 在 `project.type_doc` 中报告该引用。可用 `ovh know --show` 读取引用指向的文档。项目级的包在该项目的上下文中解析。
 
-`ovh types --json` 列出类型定义、来源层 `layer`、包 ID `pack`、全名 `full_name`、文档引用 `reference`、文档路径 `path` 和被盖过的来源 `overrides`。短名和别名按四层规则解析，内置编号和 BRIEF 中已有的内置文档引用仍指向 Core。
+`ovh types --json` 列出类型定义、来源层 `layer`、包 ID `pack`、全名 `full_name`、文档引用 `reference`、文档路径 `path` 和被盖过的来源 `overrides`。短名和别名按五层规则解析，内置编号和 BRIEF 中已有的内置文档引用仍指向 Core。
+
+## 录音音效
+
+在 `pack.json` 的 `kinds` 加入 `sounds`，把 `requires.interface` 设为 `6`。在默认的 `sounds/` 或 `layout.sounds` 指定的目录内放音频和 `index.json`。索引包含 `version: 1` 和 `sounds` 数组，每条录音填写以下字段。
+
+| 字段 | 用法 |
+|---|---|
+| `id`、`file` | 唯一的小写 slug，例如 `whoosh-2`。`file` 使用相对于音效目录的路径，以正斜杠分隔。内置音效名保留。 |
+| `family`、`role` | `family` 描述声音，例如 `whoosh`、`page` 或 `chime`。`role` 指定混音类别，可填 `hero`、`detail`、`ambience` 或 `signal`。 |
+| `hit`、`duration` | 分别是录音落点和总长，单位为秒。用 `tools/audio/hit.py` 的 `of_file` 计算落点，取解码到 48 kHz 后最响 50 ms 的中点。 |
+| `sha256`、`license` | 文件原始字节的 SHA-256 和这条录音的 SPDX 许可，许可从上表的开放列表中选。 |
+| `creator`、`source_url`、`title` | 创作者、来源页面和原始标题，供项目素材台账和署名使用。 |
+
+`pack check` 检查索引是否覆盖目录中的全部音频，核对文件摘要、许可和时长。时长用 `ffprobe` 检查，允许约 1 ms 的误差。Core 自带的 `@ovh/cc0-starter-sounds` 提供 16 条 CC0 录音，逐条出处和处理记录见 [CREDITS.md](../packs/ovh/cc0-starter-sounds/CREDITS.md)。
+
+在项目内运行 `ovh sfx lib --packs` 查看音效的全名、家族、时长、落点和来源层。事件表可以写 `"sfx": "whoosh-2"`，也可以写 `"sfx": "@ovh/cc0-starter-sounds:whoosh-2"`。`sfx place` 从事件表所在位置向上找最近的 `BRIEF.md`，按该项目解析包。短名优先匹配已有录音路径、`--lib` 和内置名称所采用的原有规则，再匹配内容包。项目中的录音副本及许可保存在 `audio/sfx/` 和 `assets/ledger.json`，已登记的同一条录音会复用。

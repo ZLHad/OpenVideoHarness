@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "@ovh/cc0-starter-sounds",
+  "name": "CC0 Starter Sounds",
+  "pack_version": "1.0.0",
+  "tier": "verified",
+  "kinds": [
+    "sounds"
+  ],
+  "license": "CC0-1.0",
+  "credits": "CREDITS.md",
+  "requires": {
+    "format": 1,
+    "interface": 6
+  },
+  "network_at_render": false
+}
