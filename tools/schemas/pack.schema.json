@@ -15,6 +15,20 @@
   },
   "tier": {"enum": ["verified", "community", "draft"]},
   "kinds": {"type": "array", "items": {"enum": ["styles", "components", "recipes", "types", "domains", "sounds", "providers", "taste"]}},
+  "layout": {
+   "type": "object",
+   "description": "Optional pack-relative folders by kind. Omitted kinds use their own names.",
+   "properties": {
+    "styles": {"$ref": "#/$defs/layoutFolder"},
+    "components": {"$ref": "#/$defs/layoutFolder"},
+    "recipes": {"$ref": "#/$defs/layoutFolder"},
+    "types": {"$ref": "#/$defs/layoutFolder"},
+    "domains": {"$ref": "#/$defs/layoutFolder"},
+    "sounds": {"$ref": "#/$defs/layoutFolder"},
+    "providers": {"$ref": "#/$defs/layoutFolder"},
+    "taste": {"$ref": "#/$defs/layoutFolder"}
+   }
+  },
   "license": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]*$", "description": "One SPDX license identifier or PRIVATE."},
   "credits": {"type": "string", "description": "Pack-relative path to CREDITS.md, default CREDITS.md."},
   "requires": {
@@ -23,5 +37,11 @@
    "properties": {"format": {"type": "integer"}, "interface": {"type": "integer"}}
   },
   "network_at_render": {"type": "boolean"}
+ },
+ "$defs": {
+  "layoutFolder": {
+   "type": "string",
+   "pattern": "^(?!\\.$)(?!\\.\\.(?:/|$))[^/\\\\:\\u0000-\\u001f]+(?:/(?!\\.\\.(?:/|$))[^/\\\\:\\u0000-\\u001f]+)*$"
+  }
  }
 }

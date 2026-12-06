@@ -24,14 +24,15 @@ VH = "ovh" if sys.platform == "win32" else "bin/vh"
 def digest(folder):
     """SHA-256 of the sorted UTF-8 paths and raw file bytes, each prefixed by its 8-byte big-endian length."""
     folder = Path(folder)
-    if not pack_roots.plain_dir(folder):
-        raise ValueError(f"{folder.as_posix()}: expected an ordinary pack folder")
-    folder = folder.resolve()
-    paths = sorted((path.relative_to(folder).as_posix() for path in pack_roots.files_under(folder)))
+    manifest, data = pack_roots.manifest_snapshot(folder)
+    return _digest(folder.resolve(), manifest, data)
+
+
+def _digest(folder, manifest, manifest_bytes):
     sha = hashlib.sha256()
-    for path in paths:
-        data = pack_roots.read_file(folder / path, root=folder)
-        for field in (path.encode("utf-8"), data):
+    for relative, path in sorted(pack_roots.pack_files(folder, manifest).items()):
+        data = manifest_bytes if relative == "pack.json" else pack_roots.read_file(path, root=folder)
+        for field in (relative.encode("utf-8"), data):
             sha.update(len(field).to_bytes(8, "big"))
             sha.update(field)
     return sha.hexdigest()
@@ -41,13 +42,13 @@ def _snapshots(uses):
     sources = defaultdict(list)
     for use, item in uses.items():
         if item is not None and item.pack != pack_roots.BUILTIN:
-            sources[item.pack, item.layer, item.root.parent].append(use)
+            sources[item.pack, item.layer, item.pack_dir].append(use)
     for (ident, layer, folder), names in sources.items():
-        manifest = pack_roots.read_manifest(folder)
+        manifest, data = pack_roots.manifest_snapshot(folder)
         if manifest["id"] != ident:
             raise ValueError(f"{folder.as_posix()}: pack ID changed while resolving {ident}")
         yield {"id": ident, "pack_version": manifest["pack_version"], "tier": manifest["tier"],
-               "layer": layer, "sha256": digest(folder), "used_for": sorted(names)}
+               "layer": layer, "sha256": _digest(folder, manifest, data), "used_for": sorted(names)}
 
 
 def type_use(kind):
@@ -55,7 +56,10 @@ def type_use(kind):
         return {}
     doc = Path(kind["path"])
     ident = kind["id"]
-    return {f"types:{ident}": pack_roots.Item(kind["pack"], kind["tier"], kind["layer"], doc.parents[1], ident, doc)}
+    for pack, tier, layer, root, folder in pack_roots.iter_sources("types"):
+        if (pack, layer, root) == (kind["pack"], kind["layer"], doc.parents[1]):
+            return {f"types:{ident}": pack_roots.Item(pack, tier, layer, root, ident, doc, "types", folder)}
+    raise ValueError(f"{doc.as_posix()}: pack source changed while resolving {kind['pack']}:{ident}")
 
 
 def _key(pack):
@@ -166,8 +170,7 @@ def _pack_checks(project, locked_packs):
             by_id[pack.id].append(pack)
 
     @lru_cache(maxsize=None)
-    def names(folder, kind):
-        root = folder / kind
+    def names(root, kind):
         if kind == "types":
             import video_types
 
@@ -189,7 +192,7 @@ def _pack_checks(project, locked_packs):
         for use in locked["used_for"]:
             kind, _, name = use.partition(":")
             index = next((i for i, p in enumerate(candidates)
-                          if kind in p.manifest["kinds"] and name in names(p.dir, kind)), 0)
+                          if kind in p.manifest["kinds"] and name in names(pack_roots.kind_root(p.dir, p.manifest, kind), kind)), 0)
             groups[index].append(use)
         for index, uses in groups.items():
             pack = candidates[index] if candidates else None

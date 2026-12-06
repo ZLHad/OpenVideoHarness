@@ -56,7 +56,7 @@ def _attach_style(proj, item, out):
         for name in ("STYLE.md", "tokens.json"):
             shutil.copy2(item.path / name, dst / name)
     else:
-        files = {name: pack_roots.read_file(item.path / name, root=item.root.parent) for name in ("STYLE.md", "tokens.json")}
+        files = {name: pack_roots.read_file(item.path / name, root=item.pack_dir) for name in ("STYLE.md", "tokens.json")}
         for name, data in files.items():
             (dst / name).write_bytes(data)
 

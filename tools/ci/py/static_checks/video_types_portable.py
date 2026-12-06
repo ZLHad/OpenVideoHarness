@@ -50,10 +50,11 @@ def aliases():
                      str(PureWindowsPath(kind["doc"]))):
             assert video_types.resolve(word) == kind, word
     assert video_types.resolve("unknown-video-type") is None
-    win = PureWindowsPath(r"C:\Pack folder\types")
-    item = pack_roots.Item(PACK, "community", "linked", win, NAME, win / NAME / "TYPE.md")
+    folder = PureWindowsPath(r"C:\Pack folder")
+    win = folder / "guide" / "video types"
+    item = pack_roots.Item(PACK, "community", "linked", win, NAME, win / NAME / "TYPE.md", "types", folder)
     serialized = json.loads(json.dumps(video_types._record({}, item)))
-    assert serialized["path"] == f"C:/Pack folder/types/{NAME}/TYPE.md"
+    assert serialized["path"] == f"C:/Pack folder/guide/video types/{NAME}/TYPE.md"
     assert serialized["reference"] == REFERENCE
 
 

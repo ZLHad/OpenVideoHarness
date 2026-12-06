@@ -1,6 +1,6 @@
 # 内容包
 
-内容包是带 `pack.json` 的本地文件夹。风格放在 `styles/<name>/`，组件放在 `components/<name>/`，视频类型放在 `types/<id>/`，配方和品味文档分别是 `recipes/**/*.md` 和 `taste/**/*.md`。风格、组件和配方沿用 Core 的文件格式。内置内容来自虚拟包 `@core/builtin`，等级为 `verified`。
+内容包是带 `pack.json` 的本地文件夹。默认情况下，风格放在 `styles/<name>/`，组件放在 `components/<name>/`，视频类型放在 `types/<id>/`，配方和品味文档分别是 `recipes/**/*.md` 和 `taste/**/*.md`。风格、组件和配方沿用 Core 的文件格式。内置内容来自虚拟包 `@core/builtin`，等级为 `verified`。
 
 ## 清单
 
@@ -12,6 +12,7 @@
   "pack_version": "1.0.0",
   "tier": "community",
   "kinds": ["styles", "taste"],
+  "layout": {"taste": "notes/taste"},
   "license": "CC-BY-4.0",
   "credits": "CREDITS.md",
   "requires": {"format": 1, "interface": 2},
@@ -20,6 +21,10 @@
 ```
 
 `id` 的命名空间和包名使用小写字母、数字及连字符，`pack_version` 使用 SemVer，`tier` 可填 `verified`、`community` 或 `draft`。用 `ovh version --json` 查看 Core 的项目格式与接口版本。`pack check` 和 `pack add` 要求项目格式相同，且 Core 的接口版本须达到包声明的最低值。`network_at_render` 记录包对渲染网络的依赖。关卡、预算、素材台账及渲染检查由 Core 执行。`domains`、`sounds` 和 `providers` 可声明，本阶段只检查这些内容的许可和文件大小。
+
+包的内容由 `pack.json`、署名文件（如有）和 `kinds` 中声明的各类目录组成。校验、安装副本、项目锁摘要和内容解析都以此为限。可以链接现有的工作目录，把项目文件和大体积素材留在声明的目录之外。
+
+可选的 `layout` 按 kind 指定目录。未映射的 kind 使用同名目录。路径相对于包根目录，各段用正斜杠分隔，不能有空段、`..`、盘符、开头的斜杠或反斜杠。每个 kind 使用各自的目录，已声明 kind 的映射必须指向包内已存在的普通目录。比如只声明 `taste` 时，`"layout": {"taste": "styles"}` 让 `@example/field-notes:taste/notes.md` 指向包里的 `styles/notes.md`。目录改名后，引用仍使用 `taste`。
 
 ## 解析顺序
 
@@ -44,23 +49,31 @@
 | `ovh pack remove ID` | 有链接则撤销登记，并报告是否还有已安装的副本。无链接时卸载该 ID 的所有版本。 |
 | `ovh pack verify <project>` | 核对项目记录的内容包和 HyperFrames，列出差异和恢复命令。 |
 
-同样的命令也可以用 `bin/vh pack`，每条子命令都支持 `--json`。包内每个文件最多 8 MB，链接通过 JSON 登记。风格和组件源码须通过确定性检查，代码须通过 Core 的 API 密钥读取规则。
+同样的命令也可以用 `bin/vh pack`，每条子命令都支持 `--json`。包内容的每个文件最多 8 MB，路径中不可有符号链接或目录联接（junction）。`pack add --link` 通过 JSON 登记工作目录。风格和组件源码须通过确定性检查，代码须通过 Core 的 API 密钥读取规则。
 
 `pack remove --json` 的 `dirs` 列出撤销链接或卸载所涉及的全部目录，`dir` 给出其中第一项，`installed_remaining` 表示是否还有已安装的副本。
 
-许可填写一个 SPDX 标识符。`styles`、`components`、`sounds` 只能使用 CC0-1.0、CC-BY-4.0、CC-BY-SA-4.0、MIT、Apache-2.0、BSD-2-Clause、BSD-3-Clause、OFL-1.1 或 ISC。拒绝 NC 和 ND，`PRIVATE` 仅限纯 `taste` 包。需要署名或保留通知的许可须附 `CREDITS.md`，默认放在包根目录，也可用 `credits` 指定包内相对路径。使用内容时依照其许可保留署名，并按项目要求登记素材。
+许可填写一个 SPDX 标识符或 `PRIVATE`，拒绝 NC 和 ND。
+
+| 声明的 kind | 许可 |
+|---|---|
+| 只有 `taste`、`types`、`domains` 中的类别 | 可以使用 `PRIVATE`，例如同时声明 `taste` 和 `types` 的个人资料包。 |
+| 包含 `styles`、`components` 或 `sounds` | 使用 CC0-1.0、CC-BY-4.0、CC-BY-SA-4.0、MIT、Apache-2.0、BSD-2-Clause、BSD-3-Clause、OFL-1.1 或 ISC。 |
+| 包含 `recipes` 或 `providers` | 使用 SPDX 标识符。若同时声明了风格、组件或声音，遵循上一行的许可范围。 |
+
+需要署名或保留通知的许可须附 `CREDITS.md`，默认放在包根目录，也可用 `credits` 指定包内相对路径。使用内容时依照其许可保留署名，并按项目要求登记素材。
 
 ## 项目锁
 
 `.ovh/packs.lock` 跟随项目保存。`new` 记录所选类型和 `--style` 引用的包，`style apply` 和 `components add` 分别记录实际附加的风格和组件。`new` 或 `hf-init` 完成 HyperFrames 脚手架时记录确切版本及安装方式（共享缓存 `shared` 或项目本地 `local`）。只用内置内容且未初始化 HyperFrames 的新项目无需锁文件。
 
-每条包记录包括包 ID、版本、等级、来源层、`used_for` 和整包 SHA-256。摘要按包内相对路径排序，路径用 UTF-8 和正斜杠，每个路径和每份文件原始字节分别以 8 字节大端长度开头。换行也参与计算，跨机器复现时请携带相同字节的包。重新附加某一项会更新它的记录，其他项仍保留原来使用的摘要。
+每条包记录包括包 ID、版本、等级、来源层、`used_for` 和包内容的 SHA-256。摘要按文件在包内的实际相对路径排序，路径用 UTF-8 和正斜杠，每个路径和每份文件原始字节分别以 8 字节大端长度开头。换行也参与计算，跨机器复现时请携带相同字节的包。以前的摘要若包含声明范围之外的文件，升级后核对会报告摘要变化。重新附加某一项会更新它的记录，其他项仍保留原来使用的摘要。
 
 `ovh pack verify <project> [--json]` 按包 ID 核对记录中的内容现在解析到的版本、摘要和来源层，并比较当前 HyperFrames 的版本与安装方式。包来源换到了更高层时会报告覆盖。全部匹配或项目无锁文件时退出 `0`，有差异时退出 `1`，用法错误时退出 `2`。`doctor <project>` 和 `status` 会提示锁异常并给出核对命令。核对只读取文件，渲染和检查照常运行，`clean` 保留锁文件。
 
 ## 视频类型
 
-在 `pack.json` 的 `kinds` 加入 `types`，把 `requires.interface` 设为 `3`。每种类型用一个文件夹，例如 `types/demo-explainer/`，内含 `type.json` 和 `TYPE.md`。`TYPE.md` 写该类型的制作方法，可以沿用内置文档的 `## 工作流`、`## 禁止` 和 `## Prompt 增量块` 小节。
+在 `pack.json` 的 `kinds` 加入 `types`，把 `requires.interface` 设为 `3`。在 `types` 的目录内，每种类型用一个文件夹，例如默认的 `types/demo-explainer/`，内含 `type.json` 和 `TYPE.md`。`TYPE.md` 写该类型的制作方法，可以沿用内置文档的 `## 工作流`、`## 禁止` 和 `## Prompt 增量块` 小节。
 
 ```json
 {
