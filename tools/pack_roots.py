@@ -111,14 +111,15 @@ def _content_schema(name):
     return schemalite.load(HERE / "schemas" / name)
 
 
-def read_json(path, schema, *, root=None):
-    """Read schema-checked content, with the pack's file constraints when it has a root."""
+def read_json(path, schema, definition, *, root=None):
+    """Read one schema definition, with the pack's file constraints when it has a root."""
     try:
         data = read_file(path, root=root) if root is not None else path.read_bytes()
         value = json.loads(data.decode("utf-8"))
     except (UnicodeError, RecursionError, json.JSONDecodeError):
         raise ValueError("expected UTF-8 JSON") from None
-    bad = schemalite.problems(_content_schema(schema), value)
+    shape = {"$ref": f"#/$defs/{definition}", "$defs": _content_schema(schema)["$defs"]}
+    bad = schemalite.problems(shape, value)
     if bad:
         raise ValueError("\n".join(bad))
     return value
@@ -127,10 +128,10 @@ def read_json(path, schema, *, root=None):
 @lru_cache(maxsize=1)
 def builtin_types():
     root = builtin_root("types")
-    data = read_json(root / "types.json", "types.schema.json")
-    if not isinstance(data, list) or not data:
-        raise ValueError("video-types/types.json: expected a nonempty array")
-    return data
+    catalog = read_json(root / "types.json", "types.schema.json", "catalog")
+    if not catalog["types"]:
+        raise ValueError("video-types/types.json: expected a nonempty types array")
+    return catalog["types"]
 
 
 def read_manifest(folder):

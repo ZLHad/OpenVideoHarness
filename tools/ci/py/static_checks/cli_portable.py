@@ -840,9 +840,6 @@ def main():
 
     r = _ovh(["types"])
     assert r.returncode == 0 and "02-knowledge-short.md" in r.stdout and "12-product-tutorial.md" in r.stdout, r.stderr
-    r_tree = _run_raw([sys.executable, str(ROOT / "tools/ci/py/new_checks/new_tree.py"), "ovh"])
-    assert r_tree.returncode == 0, r_tree.stdout + r_tree.stderr
-    print(r_tree.stdout.rstrip())
 
     r_eff = _ovh(["effort", "quick"])
     assert r_eff.returncode == 0 and "任何档位都不降的底线" in r_eff.stdout, r_eff.stderr

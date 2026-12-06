@@ -55,6 +55,7 @@
 
 ```json
 {
+  "version": 1,
   "id": "demo-explainer",
   "label": "示例讲解",
   "aliases": ["demo"],
@@ -67,6 +68,7 @@
 
 | 字段 | 用法 |
 |---|---|
+| `version` | `type.json` 的格式版本，必填，当前仅接受数字 `1`。 |
 | `id`、`label`、`aliases`、`num`、`doc` | `id` 必填，须与目录名相同。`label` 默认用 `id`，`aliases` 可填多个短名。`num` 可填两位数字，Core 的编号保留。`doc` 默认是 `TYPE.md`。 |
 | `default_engine`、`engine_label`、`scaffold` | `default_engine` 必填，可用 `hyperframes`、`canvas-film`、`page`、`manim`、`claude-animation` 或 `none`。`engine_label` 由 Core 按引擎给出。`scaffold` 默认与引擎相同，也可为 `hyperframes` 或 `canvas-film` 选 `edit-list`。所有脚手架都由 Core 提供。 |
 | `default_aspect`、`allowed_aspects`、`frame_size` | 默认画幅为 `16:9`，初始像素尺寸按画幅计算。可填 `9:16`、`1:1`、`4:5` 或 `3:4`，以及引擎可接受的 `--aspect` 值。`frame_size` 用 `1920x1080` 这样的字符串。 |

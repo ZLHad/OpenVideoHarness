@@ -31,7 +31,7 @@
    "writers": [],
    "readers": ["pack", "types", "new", "status", "gate", "rhythm", "style", "recipes", "know"],
    "required": null,
-   "version_key": null,
+   "version_key": "version",
    "schema": "tools/schemas/types.schema.json",
    "stale": null,
    "clean": "stays",

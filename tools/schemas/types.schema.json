@@ -1,11 +1,26 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Video type or Core video type catalog",
+  "title": "Core video type catalog or pack video type manifest v1",
   "anyOf": [
-    {"$ref": "#/$defs/type"},
-    {"type": "array", "items": {"$ref": "#/$defs/type"}}
+    {"$ref": "#/$defs/catalog"},
+    {"$ref": "#/$defs/pack"}
   ],
   "$defs": {
+    "version": {"enum": [1]},
+    "catalog": {
+      "type": "object",
+      "required": ["version", "note", "types"],
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "note": {"type": "string"},
+        "types": {"type": "array", "items": {"$ref": "#/$defs/type"}}
+      }
+    },
+    "pack": {
+      "$ref": "#/$defs/type",
+      "required": ["version"],
+      "properties": {"version": {"$ref": "#/$defs/version"}}
+    },
     "slug": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
     "aspect": {"enum": ["16:9", "9:16", "1:1", "4:5", "3:4"]},
     "resolution": {"enum": ["1080p", "4k"]},

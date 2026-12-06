@@ -120,8 +120,8 @@ def pack_types(root, problems=None):
             doc = pack_roots.relative_file(root, f"{name}/TYPE.md")
             if manifest is None or doc is None:
                 raise ValueError("expected regular type.json and TYPE.md files")
-            data = pack_roots.read_json(manifest, SCHEMA, root=root)
-            if not isinstance(data, dict) or data["id"] != name:
+            data = pack_roots.read_json(manifest, SCHEMA, "pack", root=root)
+            if data["id"] != name:
                 raise ValueError(f"expected an object with id {name!r}")
             kind = _with_defaults(data)
             _validate(kind, core=False)

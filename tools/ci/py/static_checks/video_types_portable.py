@@ -133,13 +133,26 @@ def main():
             else:
                 raise AssertionError("an alias collision in the linked layer was accepted")
 
+            unversioned = dict(kind)
+            del unversioned["version"]
+            for invalid, problem in (
+                    (unversioned, "no version"),
+                    (dict(kind, version=2), "$.version: 2 is none of [1]"),
+                    (dict(kind, version="1"), '$.version: "1" is none of [1]'),
+                    (dict(kind, version=True), "$.version: true is none of [1]"),
+                    ({"version": 1, "note": "Core catalog", "types": [kind]}, "no id")):
+                write(type_file, invalid)
+                error = json.loads(run(native, "pack", "check", linked, "--json", rc=1))["error"]
+                assert f"types/{NAME}/type.json:" in error["message"] and problem in error["message"], error
+                assert video_types.resolve(QUALIFIED)["layer"] == "installed"
+
             write(type_file, dict(kind, num="02"))
             denied = json.loads(run(native, "pack", "check", linked, "--json", rc=1))
             assert "cannot reuse a Core number" in denied["error"]["message"], denied
             assert video_types.resolve("02") == core and video_types.resolve(QUALIFIED)["layer"] == "installed"
             run(native, "pack", "remove", PACK)
             assert video_types.resolve(QUALIFIED)["layer"] == "installed"
-    print("type aliases, layers, reserved numbers, portable paths, and pack project flow pass")
+    print("type versions, aliases, layers, reserved numbers, portable paths, and pack project flow pass")
 
 
 if __name__ == "__main__":

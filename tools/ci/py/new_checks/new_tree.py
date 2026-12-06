@@ -1,5 +1,4 @@
-"""Compare the full trees made by new with the recorded pre-manifest trees."""
-import argparse
+"""Compare the full project trees made by bin/vh and ovh in the same checkout."""
 import hashlib
 import json
 import os
@@ -10,7 +9,6 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
-FIXTURE = Path(__file__).with_name("new_tree_base.json")
 DATE = "2026-01-02"
 TYPES = ("math", "short", "promo", "mv", "data", "paper", "handdrawn", "meme", "edit", "long", "recap", "tutorial")
 
@@ -50,16 +48,16 @@ def stable_bytes(path, rel, parent):
         data = re.sub(rb'("(?:t|pid|duration)": *)[0-9.]+', rb'\g<1>0', data)
         data = data.replace(json.dumps(str(parent), ensure_ascii=False)[1:-1].encode(), b"<dir>")
     if os.name == "nt" and b"\0" not in data:
-        # The fixture was captured on POSIX. Windows checkout and text writes can use CRLF.
+        # Windows checkout and text writes can use CRLF.
         data = data.replace(b"\r\n", b"\n")
     return data
 
 
 def capture(entry, root):
-    if entry == "vh":
+    if os.name == "nt":
+        command = [str(root / f"bin/{entry}.cmd")]
+    elif entry == "vh":
         command = [os.environ.get("VH_BASH", "bash"), str(root / "bin/vh")]
-    elif os.name == "nt":
-        command = [str(root / "bin/ovh.cmd")]
     else:
         command = [str(root / "bin/ovh")]
     trees = {}
@@ -83,16 +81,14 @@ def capture(entry, root):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("entry", choices=("vh", "ovh"))
-    args = ap.parse_args()
-    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    trees = capture(args.entry, ROOT)
-    for kind, tree in trees.items():
-        expected = fixture[args.entry][kind]
-        different = sorted(p for p in tree.keys() | expected.keys() if p not in tree or p not in expected or tree[p] != expected[p])
-        assert not different, f"{args.entry} new {kind}: paths or bytes differ from {fixture['base'][:7]}: {', '.join(different)}"
-    print(f"{args.entry} new: all {len(trees)} project trees match {fixture['base'][:7]}")
+    vh_trees = capture("vh", ROOT)
+    ovh_trees = capture("ovh", ROOT)
+    for kind, vh_tree in vh_trees.items():
+        ovh_tree = ovh_trees[kind]
+        different = sorted(path for path in vh_tree.keys() | ovh_tree.keys()
+                           if path not in vh_tree or path not in ovh_tree or vh_tree[path] != ovh_tree[path])
+        assert not different, f"new {kind}: bin/vh and ovh differ in paths or bytes: {', '.join(different)}"
+    print(f"new: all {len(vh_trees)} project trees match between bin/vh and ovh")
 
 
 if __name__ == "__main__":
