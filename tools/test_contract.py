@@ -22,7 +22,8 @@ import schemalite   # noqa: E402
 SCHEMAS = HERE / "schemas" / "output"
 ALL = ("status", "activity", "versions", "check", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
        "history-save", "history-diff", "history-restore", "gate", "new", "proxy", "thumbs", "words", "settings", "version", "studio",
-       "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage", "settings-keys")
+       "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage", "settings-keys",
+       "pack-list", "pack-check", "pack-remove")
 PAGE_TOOLS = ("textcheck", "determinism")   # these draw in a headless Chrome: run when the page tools find one (on CI, always)
 
 
@@ -49,6 +50,7 @@ def fixture(t, sh):
     log with each kind of line), z (the desk's fixture with a page and a submission), e (an edit list), and bad things for the
     failures. → (vh, p, z, e, whether there is a film)."""
     vh = VH(sh, {"OVH_PROJECTS": f"{t}/projects", "XDG_CONFIG_HOME": f"{t}/config",   # (settings: this run's own)
+                 "OVH_PACKS_DIR": f"{t}/packs",
                  "OVH_STUDIO_PREVIEW_DIR": f"{t}/no-preview",   # (bin/vh studio --where: no preview of this machine's)
                  "OVH_KEYSTORE": "none"})   # (no password store, as tools/ci.sh has it: settings keys asks no keychain of this machine's)
     r = vh("new", "math", "ci-contract")
@@ -119,8 +121,17 @@ def chrome(vh):
 
 def outputs(vh, p, z, e, has_film, t, browser):
     """{name: [(the command as a line, what it printed)]}: each --json output of the fixture. Exit status 0, but a failed check's."""
+    pack = Path(t) / "field-notes"
+    manifest = schemalite.load(HERE / "schemas" / "fixtures" / "pack.good-v1.json")
+    write(pack / "pack.json", json.dumps(manifest))
+    write(pack / "taste" / "example.md", "# Example\n\nA note about composition.\n")
+    linked = vh("pack", "add", str(pack), "--link")
+    if linked.returncode:
+        return {}, [f"pack fixture: {linked.stderr.strip()}"]
     runs = [("status", ["status", p]), ("status", ["status", z]), ("activity", ["activity", p]), ("activity", ["activity", z]), ("versions", ["versions", p]),
             ("commands", ["commands"]), ("commands", ["commands", "--stage", "8"]),
+            ("pack-list", ["pack", "list", "--kind", "taste"]), ("pack-check", ["pack", "check", str(pack)]),
+            ("pack-remove", ["pack", "remove", manifest["id"]]),
             ("edit-list", ["edit", "list", e]), ("edit-build", ["edit", "build", e]), ("assets-list", ["assets", "list", p]), ("artifacts-list", ["artifacts", "list", p]),
             ("artifacts-list", ["artifacts", "list", z]), ("projects", ["projects"]), ("cancel", ["cancel", p]), ("timeline", ["timeline", p, "--resolved"]), ("timeline", ["timeline", z, "--resolved"]), ("timeline", ["timeline", e, "--resolved"]), ("history", ["history", "list", p]),
             ("history-save", ["history", "save", p]), ("history-diff", ["history", "diff", p]), ("history-restore", ["history", "restore", p, "NOTES.md", "--at", "s1"]), ("gate", ["gate", z, "1", "--page"]), ("new", ["new", "math", "ci-contract-too"]),

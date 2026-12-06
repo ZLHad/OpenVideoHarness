@@ -27,10 +27,12 @@ tools/changes.py            plumbing_checks
 tools/land.py               land_checks
 tools/ci_select.py          plumbing_checks
 tools/ci-paths.txt          plumbing_checks
+tools/ci/py/static_checks/packs_portable.py static_checks
 .github/**
 
 # pages people read (a tool that names one of them puts its groups here)
 README.zh-CN.md             review_checks
+docs/packs.md               cancel_checks
 ACKNOWLEDGMENTS.md
 CONTRIBUTING.md             plumbing_checks review_checks hdri_checks
 CODE_OF_CONDUCT.md
@@ -48,6 +50,14 @@ skills/**                   smoke_checks cancel_checks assets_checks scout_check
 tools/model3d/**            model3d_checks
 tools/words.py              cancel_checks words_checks
 tools/components.py         components_checks hdri_checks
+tools/component_check.py    components_checks hdri_checks contract_checks cancel_checks
+tools/component_exports.mjs components_checks hdri_checks contract_checks cancel_checks
+tools/key_policy.py          components_checks hdri_checks contract_checks cancel_checks
+tools/packs.py               contract_checks cancel_checks
+tools/pack_check.py          contract_checks cancel_checks
+tools/schemas/fixtures/pack.*-v1.json contract_checks artifacts_checks
+tools/schemas/output/pack-*.schema.json contract_checks artifacts_checks
+tools/schemas/spdx-license-ids.txt contract_checks cancel_checks
 tools/assets/hdri.py        hdri_checks
 tools/hf.py                 hf_checks
 tools/know.py               gate_checks review_checks status_checks contract_checks cancel_checks history_checks know_checks artifacts_checks

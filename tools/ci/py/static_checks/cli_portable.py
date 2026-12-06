@@ -816,7 +816,8 @@ def main():
     args = ap.parse_args()
 
     # 1. Exact 1:1 dispatch table parity with tools/commands.json + wrapper files
-    table = {c["name"] for c in json.loads((ROOT / "tools" / "commands.json").read_text(encoding="utf-8"))["commands"]}
+    commands = json.loads((ROOT / "tools" / "commands.json").read_text(encoding="utf-8"))
+    table = {c["name"] for c in commands["commands"]}
     disp = set(cli.DISPATCH)
     assert disp == table, f"tools/cli.py DISPATCH drift: extra={sorted(disp - table)}, missing={sorted(table - disp)}"
     for rel in ("bin/ovh", "bin/ovh.cmd", "bin/vh.cmd"):
@@ -828,7 +829,7 @@ def main():
     r = _ovh(["version", "--json"])
     assert r.returncode == 0, f"ovh version failed: {r.stderr}"
     ver = json.loads(r.stdout)
-    assert ver["version"] == 1 and ver["interface"] == 1, ver
+    assert ver["version"] == 1 and ver["interface"] == commands["interface"], ver
 
     if sys.platform == "win32":
         rv = _vh_win(["version", "--json"])

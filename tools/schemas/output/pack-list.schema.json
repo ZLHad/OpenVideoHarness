@@ -1,0 +1,64 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/pack-list.schema.json",
+ "title": "ovh pack list --json",
+ "type": "object",
+ "required": ["version", "tool", "packs_root", "project", "kind", "packs", "problems"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"enum": ["pack list"]},
+  "packs_root": {"type": "string"},
+  "project": {"type": ["string", "null"]},
+  "kind": {"type": ["string", "null"]},
+  "packs": {"type": "array", "items": {"$ref": "#/$defs/pack"}},
+  "problems": {"type": "array", "items": {"type": "string"}, "description": "Store problems, including an unreadable link map."}
+ },
+ "$defs": {
+  "pack": {
+   "type": "object",
+   "required": ["id", "version", "tier", "layer", "dir", "kinds", "counts", "overrides", "conflicts", "problems"],
+   "properties": {
+    "id": {"type": "string"},
+    "version": {"type": ["string", "null"]},
+    "tier": {"enum": ["verified", "community", "draft", null]},
+    "layer": {"$ref": "#/$defs/layer"},
+    "dir": {"type": "string"},
+    "kinds": {"type": "array", "items": {"type": "string"}},
+    "counts": {"type": "object", "description": "Item count keyed by the kind in the manifest."},
+    "problems": {"type": "array", "items": {"type": "string"}, "description": "Manifest, compatibility or licence problems for this pack."},
+    "overrides": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["kind", "name", "items"],
+      "properties": {
+       "kind": {"type": "string"},
+       "name": {"type": "string"},
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": ["name", "layer"],
+         "properties": {"name": {"type": "string"}, "layer": {"$ref": "#/$defs/layer"}}
+        }
+       }
+      }
+     }
+    },
+    "conflicts": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["kind", "name", "items"],
+      "properties": {
+       "kind": {"type": "string"},
+       "name": {"type": "string"},
+       "items": {"type": "array", "items": {"type": "string"}}
+      }
+     }
+    }
+   }
+  },
+  "layer": {"enum": ["project", "linked", "installed", "builtin"]}
+ }
+}

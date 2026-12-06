@@ -1,0 +1,19 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/pack-check.schema.json",
+ "title": "ovh pack check --json",
+ "description": "A successful pack check. Failed checks use the common error record.",
+ "type": "object",
+ "required": ["version", "tool", "dir", "id", "pack_version", "tier", "kinds", "files", "verdict"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"enum": ["pack check"]},
+  "dir": {"type": "string"},
+  "id": {"type": "string"},
+  "pack_version": {"type": "string"},
+  "tier": {"enum": ["verified", "community", "draft"]},
+  "kinds": {"type": "array", "items": {"type": "string"}},
+  "files": {"type": "integer"},
+  "verdict": {"enum": ["pass"]}
+ }
+}

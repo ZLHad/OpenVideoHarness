@@ -283,7 +283,7 @@ Say what the film is about, who it's for and where it will be shown; a long brie
 
 ## What's in the box
 
-The tools follow the work: think, gather, make, check and deliver. Each name below is a `bin/vh` command; `bin/vh commands` lists all 74 commands by pipeline stage, and any command takes `-h`.
+The tools follow the work: think, gather, make, check and deliver. Each name below is a `bin/vh` command; `bin/vh commands` lists all 75 commands by pipeline stage, and any command takes `-h`.
 
 | | Command | What it does |
 |---|---|---|

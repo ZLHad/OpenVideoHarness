@@ -1630,7 +1630,7 @@ case "${2:-}" in -h|--help)   # `bin/vh <command> -h` prints its usage instead o
     *) cmd_usage "$1" && exit 0 ;; esac ;;
 esac
 case "${1:-}" in   # the activity log: every command that works on a project (act_start finds it) but the read-only views
-  ""|help|-h|--help|setup|install-skill|settings|sync-agents|types|effort|recipes|doctor|commands|status|activity|know|artifacts|projects|new|words|studio|version) ;;   # new logs once the project is made; studio hands the film to Studio, which logs its own
+  ""|help|-h|--help|setup|install-skill|settings|pack|sync-agents|types|effort|recipes|doctor|commands|status|activity|know|artifacts|projects|new|words|studio|version) ;;   # new logs once the project is made; studio hands the film to Studio, which logs its own
   components) [ "${2:-}" != add ] || act_start "$@" || true ;;   # list, check and sample touch no project
   versions) case "${2:-}" in compare|use) act_start "$@" || true ;; esac ;;   # the list is a read-only view
   sfx) [ "${2:-}" = search ] || act_start "$@" || true ;;   # search only reads
@@ -1658,6 +1658,7 @@ case "${1:-help}" in
   tts) shift; cmd_tts "$@" ;; pace) shift; cmd_pace "$@" ;; voices) shift; cmd_voices "$@" ;; captions) shift; cmd_captions "$@" ;; timeline) shift; cmd_timeline "$@" ;; remap) shift; cmd_remap "$@" ;; timemap) shift; cmd_timemap "$@" ;; music) shift; cmd_music "$@" ;; sfx) shift; cmd_sfx "$@" ;; beats) shift; cmd_beats "$@" ;; mix) shift; cmd_mix "$@" ;; qa) shift; cmd_qa "$@" ;; mux) shift; cmd_mux "$@" ;;
   install-skill) shift; cmd_install_skill "$@" ;;
   settings) shift; cmd_settings "$@" ;;
+  pack) shift; exec python3 "$ROOT/tools/packs.py" "$@" ;;
   recipes) shift; python3 "$ROOT/tools/recipes.py" "$@" ;;
   bgm) shift; cmd_bgm "$@" ;;
   sound) shift; cmd_sound "$@" ;;

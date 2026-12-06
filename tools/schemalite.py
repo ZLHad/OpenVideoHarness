@@ -1,7 +1,7 @@
 """A very small JSON Schema validator, for the tools that have no third-party dependency (stdlib only; Python 3.9).
 
 It takes the keywords tools/schemas/*.schema.json are written with: type (one, or a list), required, properties, items,
-enum, anyOf, and an internal $ref ("#", "#/$defs/x"), plus the ones that say nothing about a value ($schema, $id, title,
+enum, pattern, anyOf, and an internal $ref ("#", "#/$defs/x"), plus the ones that say nothing about a value ($schema, $id, title,
 description, $defs). It reads them as draft 2020-12 does: a required or properties on what is not an object says nothing
 about it, a true or false is not a number, 1.0 is an integer, an enum compares by value (1 is 1.0, not true).
 tools/ci.sh checks each schema against the real jsonschema, and the two against good and bad fixtures
@@ -9,10 +9,10 @@ tools/ci.sh checks each schema against the real jsonschema, and the two against 
 
 problems(schema, value) → ["$.a[2]: …"], empty when the value fits; keywords(schema) → the keywords it does not read.
 """
-import json
+import json, re
 from pathlib import Path
 
-READS = {"type", "required", "properties", "items", "enum", "anyOf", "$ref"}
+READS = {"type", "required", "properties", "items", "enum", "pattern", "anyOf", "$ref"}
 SAYS_NOTHING = {"$schema", "$id", "title", "description", "$defs"}
 MAX_REF_DEPTH = 64   # a $ref that goes round without reading any of the value
 
@@ -86,6 +86,8 @@ def _check(schema, value, root, at, out, depth):
             out.append(f"{at}: {_kind(value)}, not {' or '.join(names)}")
     if "enum" in schema and not any(_same(value, x) for x in schema["enum"]):
         out.append(f"{at}: {json.dumps(value, ensure_ascii=False)[:60]} is none of {json.dumps(schema['enum'], ensure_ascii=False)[:80]}")
+    if "pattern" in schema and isinstance(value, str) and not re.search(schema["pattern"], value):
+        out.append(f"{at}: does not match its pattern")
     if isinstance(value, dict):
         for k in schema.get("required", []):
             if k not in value:

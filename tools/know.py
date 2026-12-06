@@ -4,7 +4,7 @@ It answers "what do we have for this" without reading the documents first; the m
 
 usage: bin/vh know <words…> [--kind recipe,component,style,doc,case] [-n N] [--json]
        bin/vh know --index [--json]
-       bin/vh know --show "<file.md>#<section>" [--json]
+       bin/vh know --show "<file.md>#<section>" [--json]  (packs: "@namespace/pack:taste/file.md#<section>")
 
   the index   built each time from the files (no cache to go stale): every recipe, skeleton and shot-grammar card in
               recipes/ (its frontmatter: name, one_liner, family, role, intent, needs, types, engines, pitfalls; a
@@ -35,8 +35,8 @@ usage: bin/vh know <words…> [--kind recipe,component,style,doc,case] [-n N] [-
               file's sections
 
 --json: {"version": 1, "query", "terms", "strong", "hits": [{"kind", "id", "title", "file", "line", "summary", "tags",
-"score", "matched", "partial", "strong"}], "units": n, "by_kind": {kind: n}}; --index --json: {"version": 1, "units": [{"kind",
-"id", "title", "file", "line", "summary", "tags", "chars"}], "by_kind"}; --show --json: {"version": 1, "file", "section", "level",
+"pack", "tier", "score", "matched", "partial", "strong"}], "units": n, "by_kind": {kind: n}}; --index --json: {"version": 1, "units": [{"kind",
+"id", "title", "file", "line", "summary", "tags", "pack", "tier", "chars"}], "by_kind"}; --show --json: {"version": 1, "file", "section", "level",
 "line", "chars", "text"}, with no #section {"version": 1, "file", "sections": [{"section", "level", "line", "chars"}]}. Exit: 0 ·
 1 nothing matched, no such file or section · 2 usage.
 """
@@ -45,6 +45,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+import pack_roots   # noqa: E402
 import readpath   # noqa: E402
 
 KINDS = ("recipe", "component", "style", "doc", "case")
@@ -94,8 +95,11 @@ def first_sentence(text):
     return ""
 
 
-def unit(kind, uid, title, file, line, summary, tags, body):
-    return {"kind": kind, "id": uid, "title": title, "file": file, "line": line, "summary": summary,
+def unit(kind, uid, title, file, line, summary, tags, body, item=None, below=()):
+    origin = {"pack": item.pack, "tier": item.tier} if item else {"pack": pack_roots.BUILTIN, "tier": "verified"}
+    if below:
+        origin["overrides"] = below
+    return {"kind": kind, "id": uid, "title": title, "file": file, "line": line, "summary": summary, **origin,
             "tags": sorted({t for t in tags if t}), "body": body}
 
 
@@ -125,19 +129,32 @@ def flat(v):
     return [str(x) for x in v] if isinstance(v, list) else [str(v)] if v not in (None, "") else []
 
 
+def doc_units(path, rel, kind, item=None, below=()):
+    secs = readpath.outline(path)
+    title = next((h for lv, h, _, _ in secs if lv == 1 and h), path.stem)
+    for lv, h, line, body in secs:
+        name = title if lv == 1 else f"{title} › {h}"
+        yield unit(kind, f"{rel}#{line}", name, rel, line, first_sentence(body), own_tags(body), body, item, below)
+
+
 def build():
     """Every unit of the index, in a fixed order."""
     units = []
-    for f in sorted((ROOT / "recipes").rglob("*.md")):
+    for item, below in pack_roots.visible(pack_roots.item_index("recipes")):
+        f = item.path
         if f.name in ("README.md", "_TEMPLATE.md") or "LICENSES" in f.parts:
             continue
-        fm, body = frontmatter(f)
+        try:
+            fm, body = frontmatter(f)
+        except (OSError, UnicodeDecodeError):
+            continue
         if not fm:
             continue
-        rel = f.relative_to(ROOT).as_posix()
+        rel = item.reference
         tags = [t for k in RECIPE_TAGS for t in flat(fm.get(k))] + [fm.get("id", f.stem)] + own_tags(body)   # a card's other names too
-        units.append(unit("recipe", fm.get("id", f.stem), fm.get("name") or f.stem, rel, 1, fm.get("one_liner", ""), tags, body))
-    for f in sorted((ROOT / "components").glob("*/slots.json")):   # a component is a folder with its slots.json (components/README.md)
+        units.append(unit("recipe", fm.get("id", f.stem), fm.get("name") or f.stem, rel, 1, fm.get("one_liner", ""), tags, body, item, below))
+    for item, below in pack_roots.visible(pack_roots.item_index("components")):
+        f = item.path / "slots.json"
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -148,7 +165,7 @@ def build():
         slots = [x for x in d.get("slots") or [] if isinstance(x, dict)] if isinstance(d.get("slots"), list) else []
         tags = [name] + flat(d.get("painters")) + flat(d.get("tags")) + [str(x["name"]) for x in slots if x.get("name")]
         body = "\n".join(f"{x.get('name', '')}: {x.get('text', '')}" for x in slots)
-        units.append(unit("component", name, name, f.relative_to(ROOT).as_posix(), 1, str(d.get("summary") or ""), tags, body))
+        units.append(unit("component", name, name, f"{item.reference}/slots.json", 1, str(d.get("summary") or ""), tags, body, item, below))
     try:
         lib = json.loads((ROOT / "styles" / "families.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -161,11 +178,15 @@ def build():
         for dim, v in (tok.get("tags") or {}).items() if isinstance(tok.get("tags"), dict) else []:
             out += words.get((dim, v), [])
         return [w for w in out if w]
-    for d in sorted(p for p in (ROOT / "styles").iterdir() if p.is_dir() and not p.name.startswith("_")):
+    for item, below in pack_roots.visible(pack_roots.item_index("styles")):
+        d = item.path
         f = d / "STYLE.md"
         if not f.is_file():
             continue
-        text = f.read_text(encoding="utf-8")
+        try:
+            text = f.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
         head = re.search(r"^# (.+)$", text, re.M)
         one = re.search(r"^一句话：(.+)$", text, re.M)
         tags = [d.name]
@@ -176,18 +197,18 @@ def build():
             tags += flat((tok.get("texture") or {}).get("type")) + flat((tok.get("name") or {}).get("en"))
         except (OSError, ValueError, AttributeError):
             pass
-        units.append(unit("style", d.name, head.group(1).strip() if head else d.name, f.relative_to(ROOT).as_posix(), 1,
-                          one.group(1).strip() if one else first_sentence(text), tags, text))
+        units.append(unit("style", d.name, head.group(1).strip() if head else d.name, f"{item.reference}/STYLE.md", 1,
+                          one.group(1).strip() if one else first_sentence(text), tags, text, item, below))
     for folder, kind in (("playbook", "doc"), ("video-types", "doc"), ("engines", "doc"), ("cases", "case")):
         for f in sorted((ROOT / folder).glob("*.md")):
             if f.name == "README.md" and kind == "case":
                 continue
-            rel = f.relative_to(ROOT).as_posix()
-            secs = readpath.outline(rel)
-            title = next((h for lv, h, _, _ in secs if lv == 1 and h), f.stem)
-            for lv, h, line, body in secs:
-                name = title if lv == 1 else f"{title} › {h}"
-                units.append(unit(kind, f"{rel}#{line}", name, rel, line, first_sentence(body), own_tags(body), body))
+            units.extend(doc_units(f, f.relative_to(ROOT).as_posix(), kind))
+    for item, below in pack_roots.visible(pack_roots.item_index("taste")):
+        try:
+            units.extend(doc_units(item.path, item.reference, "doc", item, below))
+        except (OSError, UnicodeDecodeError):
+            continue
     return units
 
 
@@ -257,11 +278,17 @@ def show(target):
     """--show "<file.md>#<section>": (the file, the section's dict or None, the file's sections, candidates when it was
     not one). None for the file when it is not a markdown file in the repo."""
     rel, _, want = target.partition("#")
-    f = (ROOT / rel.strip()).resolve()
-    if not rel.strip() or f.suffix != ".md" or not f.is_file() or ROOT not in f.parents:
-        return None, None, [], []
-    rel = f.relative_to(ROOT).as_posix()
-    secs = readpath.outline(rel)
+    rel = rel.strip()
+    if rel.startswith("@"):
+        f = pack_roots.documentation(rel)
+        if f is None:
+            return None, None, [], []
+    else:
+        f = (ROOT / rel).resolve()
+        if not rel or f.suffix != ".md" or not f.is_file() or ROOT not in f.parents:
+            return None, None, [], []
+        rel = f.relative_to(ROOT).as_posix()
+    secs = readpath.outline(f)
     listed = [{"section": h, "level": lv, "line": n,
                "chars": sum(len(x[3]) for x in secs[i:next((j for j in range(i + 1, len(secs)) if secs[j][0] <= lv), len(secs))])}
               for i, (lv, h, n, _) in enumerate(secs) if h]
@@ -291,7 +318,11 @@ def show(target):
 def main_show(target, as_json):
     rel, sec, listed, cands = show(target)
     if rel is None:
-        print(f"bin/vh know --show: no such markdown file in the repo: {target.partition('#')[0] or target} (\"<file.md>#<section>\", the path from the repo's root)", file=sys.stderr)
+        path = target.partition("#")[0] or target
+        if path.strip().startswith("@"):
+            print(f"bin/vh know --show: no such markdown file in a pack: {path} (\"@namespace/pack:kind/file.md#<section>\")", file=sys.stderr)
+        else:
+            print(f"bin/vh know --show: no such markdown file in the repo: {path} (\"<file.md>#<section>\", the path from the repo's root)", file=sys.stderr)
         return 1
     want = target.partition("#")[2].strip()
     if sec:
@@ -389,3 +420,6 @@ if __name__ == "__main__":
         sys.exit(main(sys.argv[1:]))
     except BrokenPipeError:
         sys.exit(0)
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"bin/vh know: {e}", file=sys.stderr)
+        sys.exit(1)

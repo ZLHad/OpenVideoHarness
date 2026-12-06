@@ -4,7 +4,7 @@ the swatch videos kept out of git. Stdlib only; ffmpeg/ffprobe for the media che
 usage: python3 tools/styles.py list [--family F] [--type NN] [--pace P] [--aspect A] [--cost C] [--source S] [--json]
        python3 tools/styles.py readme [--check]        write styles/README.md's generated tables (--check: only compare)
        python3 tools/styles.py check [slug…] [--meta] [--text] [--json]
-       python3 tools/styles.py spec <style folder> [--aspect landscape|portrait] [--shell]
+       python3 tools/styles.py spec <style name or folder> [--aspect landscape|portrait] [--shell]
        python3 tools/styles.py page <staged index.html> <slug> '<spec json>'   (render.sh: the stage's page)
        python3 tools/styles.py register <slug>… [--dry-run]
 
@@ -208,7 +208,10 @@ def style_dirs():
 def load(d):
     """{slug, dir, tokens or None, error or None} for one style folder."""
     try:
-        return {"slug": d.name, "dir": d, "tokens": json.loads((d / "tokens.json").read_text(encoding="utf-8")), "error": None}
+        tokens = json.loads((d / "tokens.json").read_text(encoding="utf-8"))
+        if not isinstance(tokens, dict):
+            raise ValueError("expected an object")
+        return {"slug": d.name, "dir": d, "tokens": tokens, "error": None}
     except (OSError, ValueError) as e:
         return {"slug": d.name, "dir": d, "tokens": None, "error": f"tokens.json: {e}"}
 
@@ -233,8 +236,10 @@ def registered():
 def media_state(st, reg=None):
     """'here' (the landscape swatch is on disk), 'release' (registered, not fetched), or '—'."""
     rel = f"styles/{st['slug']}/media/swatch.mp4"
-    if (ROOT / rel).is_file():
+    if (st["dir"] / "media" / "swatch.mp4").is_file():
         return "here"
+    if st.get("external"):
+        return "—"
     return "release" if rel in (reg if reg is not None else registered()) else "—"
 
 
@@ -389,10 +394,12 @@ def media_problems(st, need):
         sp = spec_of(t)
     except ValueError:
         return bad, notes, nums          # meta_problems says why
-    media, reg = d / "media", registered()
+    builtin = not st.get("external")
+    media, reg = d / "media", registered() if builtin else {}
     poster = media / "poster.jpg"
     if not poster.is_file():
-        bad.append("no media/poster.jpg (it stays in git: render the swatch)")
+        if builtin:
+            bad.append("no media/poster.jpg (it stays in git: render the swatch)")
     else:
         nums["poster_bytes"] = poster.stat().st_size
         try:
@@ -403,16 +410,18 @@ def media_problems(st, need):
             bad.append(f"media/poster.jpg: {e}")
         if nums["poster_bytes"] > sp["poster_bytes"]:
             bad.append(f"media/poster.jpg is {nums['poster_bytes'] // 1000} KB, over {sp['poster_bytes'] // 1000} KB")
-    tracked = set(subprocess.run(["git", "ls-files", f"styles/{s}/media"], cwd=ROOT, capture_output=True, text=True).stdout.split())
+    tracked = set(subprocess.run(["git", "ls-files", f"styles/{s}/media"], cwd=ROOT, capture_output=True, text=True).stdout.split()) if builtin else set()
     for aspect in sp["aspects"]:
         a = spec_of(t, aspect)
         name = "swatch.mp4" if aspect == "landscape" else "swatch-portrait.mp4"
         rel, f = f"styles/{s}/media/{name}", media / name
         if sp["spec"] >= 2 and rel in tracked:
             bad.append(f"{rel} is in git: spec-2 swatches live in the release (git rm --cached {rel}; bin/vh style register {s})")
-        if sp["spec"] >= 2 and f.is_file() and rel not in reg:
+        if builtin and sp["spec"] >= 2 and f.is_file() and rel not in reg:
             bad.append(f"{rel} is not in tools/media.txt: bin/vh style register {s}")
         if not f.is_file():
+            if not builtin:
+                continue
             if rel in reg:
                 (bad if need else notes).append(f"{rel} is in the release, not here: tools/fetch_media.sh {s}")
             else:
@@ -439,7 +448,7 @@ def media_problems(st, need):
             elif pp.stat().st_size > sp["poster_bytes"]:
                 bad.append(f"media/poster-portrait.jpg is {pp.stat().st_size // 1000} KB, over {sp['poster_bytes'] // 1000} KB")
     pv = media / "preview.mp4"
-    if sp["preview"] is not None or pv.is_file():
+    if (builtin and sp["preview"] is not None) or pv.is_file():
         if not pv.is_file():
             bad.append("no media/preview.mp4 (the 2 s, 480p loop for the gallery; render.sh writes it)")
         else:
@@ -568,20 +577,26 @@ def pad(s, n):
 
 
 # ── list ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-def rows(filters=None):
+def rows(filters=None, *, builtin_only=False):
+    import pack_roots
+
     fams, tags = families()
     order = {f["id"]: i for i, f in enumerate(fams)}
     reg = registered()
     out = []
-    for d in style_dirs():
-        st = load(d)
+    sources = ((d, pack_roots.BUILTIN, "verified", []) for d in style_dirs()) if builtin_only else (
+        (item.path, item.pack, item.tier, below) for item, below in pack_roots.visible(pack_roots.item_index("styles")))
+    for d, pack, tier, overrides in sources:
+        st = dict(load(d), external=pack != pack_roots.BUILTIN)
         t = st["tokens"] or {}
         tg = t.get("tags") or {}
         sw = t.get("swatch") or {}
-        r = {"slug": st["slug"], "family": t.get("family"), "zh": (t.get("name") or {}).get("zh", ""),
+        r = {"slug": st["slug"], "pack": pack, "tier": tier, "family": t.get("family"), "zh": (t.get("name") or {}).get("zh", ""),
              "en": (t.get("name") or {}).get("en", ""), "video_types": t.get("video_types") or [], "tags": tg,
              "engine": engine_of(st), "swatch": {"spec": sw.get("spec", 1), "duration": sw.get("duration", 5),
                                                  "media": media_state(st, reg)}}
+        if overrides:
+            r["overrides"] = overrides
         if filters:
             f = filters
             if f.get("family") and r["family"] != f["family"]:
@@ -596,6 +611,8 @@ def rows(filters=None):
 
 
 def cmd_list(a):
+    import pack_roots
+
     fams, tags = families()
     flt = {"family": a.family, "type": a.type, **{k: getattr(a, k) for k in tags if getattr(a, k, None)}}
     for k, voc in tags.items():
@@ -620,7 +637,9 @@ def cmd_list(a):
         sw = r["swatch"]
         media = {"here": f"{sw['duration']:g}s swatch", "release": f"{sw['duration']:g}s in release", "—": "no swatch"}[sw["media"]]
         tg = " ".join(word(k, r["tags"].get(k)) for k in ("pace", "aspect", "cost"))
-        print(f"  {r['slug']:22} {pad(r['zh'], 14)} {pad(tg, 16)} {' '.join(r['video_types']):14} {media}")
+        label = r["slug"] if r["pack"] == pack_roots.BUILTIN else f"{r['pack']}:{r['slug']}"
+        overrides = " · overrides " + ", ".join(r["overrides"]) if r.get("overrides") else ""
+        print(f"  {label:22} {pad(r['zh'], 14)} {pad(tg, 16)} {' '.join(r['video_types']):14} {media}{overrides}")
     if not rs:
         print("no style matches", file=sys.stderr)
         return 1
@@ -637,7 +656,7 @@ SBEGIN, SEND = "<!-- generated: swatch sound", "<!-- end generated: swatch sound
 
 def readme_blocks():
     """(the family tables, the sound table) as styles/README.md holds them."""
-    fams, tags, rs = rows()
+    fams, tags, rs = rows(builtin_only=True)
     by = {s["slug"]: load(STYLES / s["slug"])["tokens"] or {} for s in rs}
     word = lambda dim, v: tags[dim]["values"].get(v, {}).get("zh", "?")
     a = [f"{BEGIN} — python3 tools/styles.py readme; edit styles/families.json and styles/<slug>/tokens.json, not these tables -->", ""]
@@ -765,20 +784,48 @@ def tracked_swatch_problems():
 
 
 # ── check ────────────────────────────────────────────────────────────────────────────────────────────────────────
+def pack_problems(root):
+    """Check a pack's style metadata and any swatch media shipped with it."""
+    import pack_roots
+
+    fams, tags = families()
+    types = video_types()
+    bad = []
+    for name, path in pack_roots.item_paths("styles", root):
+        st = dict(load(path), external=True)
+        try:
+            problems = meta_problems(st, fams, tags, types)
+        except (OSError, ValueError, TypeError) as e:
+            problems = [f"cannot read style metadata ({e})"]
+        if not problems and (path / "media").is_dir():
+            if shutil.which("ffprobe"):
+                problems, _, _ = media_problems(st, need=False)
+            else:
+                problems = ["the media checks need ffmpeg/ffprobe"]
+        bad += [f"styles/{name}: {p}" for p in problems]
+    return bad
+
+
 def cmd_check(a):
+    import pack_roots
+
     try:
         fams, tags = families()
     except ValueError as e:
         print(f"✗ {e}")
         return 1
     types = video_types()
-    dirs = style_dirs()
+    index = pack_roots.item_index("styles")
+    items = [item for matches in index.values() for item in matches]
     if a.slugs:
-        names = {d.name for d in dirs}
-        unknown = [s for s in a.slugs if s not in names]
+        try:
+            selected = [pack_roots.find(index, s) for s in a.slugs]
+        except pack_roots.NameConflict as e:
+            return usage(str(e))
+        unknown = [s for s, item in zip(a.slugs, selected) if item is None]
         if unknown:
             return usage(f"no such style: {', '.join(unknown)} (bin/vh style list)")
-        dirs = [d for d in dirs if d.name in a.slugs]
+        items = [item for item in items if item in selected]
     media = not a.meta
     if media and not shutil.which("ffprobe"):
         if a.slugs:
@@ -787,8 +834,8 @@ def cmd_check(a):
         media = False
         print("- media not checked: no ffmpeg/ffprobe here")
     report, fails = [], 0
-    for d in dirs:
-        st = load(d)
+    for item in items:
+        st = dict(load(item.path), external=item.pack != pack_roots.BUILTIN)
         bad = meta_problems(st, fams, tags, types)
         meta_ok = not bad
         notes, nums = [], {}
@@ -803,14 +850,15 @@ def cmd_check(a):
                 except ValueError:
                     pass
         fails += bool(bad)
-        report.append({"slug": st["slug"], "problems": bad, "notes": notes, "media": nums})
+        origin = {"pack": item.pack, "tier": item.tier} if item.pack != pack_roots.BUILTIN else {}
+        report.append({"slug": st["slug"], **origin, "problems": bad, "notes": notes, "media": nums})
         if not a.json:
             if bad:
-                print(f"✗ {st['slug']}")
+                print(f"✗ {item.label}")
                 for b in bad:
                     print(f"   {b}")
             for n in notes:
-                print(f"   - {st['slug']}: {n}")
+                print(f"   - {item.label}: {n}")
     if not a.slugs:   # the library as a whole: tools/media.txt and the videos in git
         lib_bad = media_txt_problems() + tracked_swatch_problems()
         fails += bool(lib_bad)
@@ -819,16 +867,16 @@ def cmd_check(a):
             print("✗ the library")
             for b in lib_bad:
                 print(f"   {b}")
-    used = {(load(d)["tokens"] or {}).get("family") for d in style_dirs()}
+    used = {(load(item.path)["tokens"] or {}).get("family") for matches in index.values() for item in matches}
     empty = [f["id"] for f in fams if f["id"] not in used]
     if a.json:
         print(json.dumps({"styles": report, "empty_families": empty}, ensure_ascii=False, indent=1))
     else:
         what = "metadata" + (", swatch media" if media else "") + (", text in the safe frame" if a.text and media else "")
         if fails:
-            print(f"✗ {fails} of {len(dirs)} style{'s' if len(dirs) != 1 else ''}{' (or the library)' if not a.slugs else ''} with a problem ({what})")
+            print(f"✗ {fails} of {len(items)} style{'s' if len(items) != 1 else ''}{' (or the library)' if not a.slugs else ''} with a problem ({what})")
         else:
-            print(f"✓ {len(dirs)} style{'s' if len(dirs) != 1 else ''}: {what} as styles/families.json, video-types/ and the swatch spec say"
+            print(f"✓ {len(items)} style{'s' if len(items) != 1 else ''}: {what} as styles/families.json, video-types/ and the swatch spec say"
                   + ("; tools/media.txt and the videos in git" if not a.slugs else "")
                   + (f" · families with no style yet: {', '.join(empty)}" if empty and not a.slugs else ""))
     return 1 if fails else 0
@@ -880,6 +928,12 @@ def cmd_register(a):
 # ── spec ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def cmd_spec(a):
     p = Path(a.folder)
+    if a.folder.startswith("@") or (p.name == a.folder and not p.exists()):
+        import pack_roots
+        try:
+            p = pack_roots.resolve("styles", a.folder) or p
+        except pack_roots.NameConflict as e:
+            return usage(str(e))
     f = p / "tokens.json" if p.is_dir() else p
     try:
         t = json.loads(f.read_text(encoding="utf-8"))

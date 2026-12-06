@@ -5,6 +5,7 @@ usage: bin/vh recipes list [--intent X[,Y]] [--energy N|A-B] [--engine E] [--fam
                            [--sound S] [--ids | --json | --md]
        bin/vh recipes list --grammar [size|angle|axis|move[,…]] [--ids | --json | --md]
        bin/vh recipes list --sequences [--type T] [--aspect A] [--seconds S|A-B] [--ids | --json | --md]
+       bin/vh recipes show <id>
        bin/vh recipes check [file.md …]
        bin/vh recipes sample <id> [--style PRESET] [--draft] [--force]
        (no subcommand = list; python3 tools/recipes.py … is the same thing)
@@ -54,6 +55,7 @@ Exit: 0 fine · 1 check found problems · 2 bad usage (unknown flag or vocabular
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile, unicodedata
 from pathlib import Path
 
+import pack_roots
 from platform_env import resolve_exe
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -515,7 +517,7 @@ def frontmatter_problems(fm):
     return probs
 
 
-def check_file(path, lib=None):
+def check_file(path, lib=None, *, root=LIB):
     """→ (frontmatter or None, [problems]). lib: {id: (path, fm)} of the whole library, for cross-references."""
     try:
         fm, body = read(path)
@@ -537,7 +539,7 @@ def check_file(path, lib=None):
     src_text = section(body, "## 来源")
     for s in kept_sources(fm):   # Apache-2.0 §4 (a) and (b): the licence travels with the file, which says it was modified
         lic = licence_copy(s)
-        if not (LIB / lic).is_file():
+        if not (root / lic).is_file():
             probs.append(f"derived_from: {s['repo']} is {s['license']}: put a copy of its licence at recipes/{lic}")
         if lic not in src_text or "修改自" not in src_text:
             probs.append(f"## 来源: say that the file is modified from {s['repo']} (修改自 …) and link recipes/{lic}")
@@ -545,7 +547,7 @@ def check_file(path, lib=None):
             probs.append(f"## 来源: name the upstream commit {s['commit'][:7]} of {s['repo']}")
     probs += check_sketches(body)
     p = Path(path).resolve()
-    inside = LIB in p.parents
+    inside = root in p.parents
     if inside and isinstance(fm.get("id"), str):
         if p.stem != fm["id"]:
             probs.append(f"file name {p.name} does not match id {fm['id']!r}")
@@ -595,31 +597,30 @@ def span_text(v, scale=1):
     return f(a) if a == b else f"{f(a)}–{f(b)}"
 
 
-def index_row(rid, p, fm):
-    return (f"| [{rid}]({rel(p)[len('recipes/'):]}) | {fm.get('one_liner', '')} | {span_text(fm['energy'])} | "
+def index_row(rid, p, fm, target=None):
+    return (f"| [{rid}]({target or rel(p)[len('recipes/'):]}) | {fm.get('one_liner', '')} | {span_text(fm['energy'])} | "
             f"{span_text(fm['duration_f'], FPS)} s | {fm['status']} |")
 
 
 def rel(p):
     try:
-        return str(Path(p).resolve().relative_to(ROOT))
+        return Path(p).resolve().relative_to(ROOT).as_posix()
     except ValueError:
-        return str(p)
+        return Path(p).as_posix()
 
 
 def not_a_recipe(p):
-    """README.md, NOTICE.md and other upper-case docs, the _TEMPLATE and anything under a _folder."""
-    return Path(p).stem.isupper() or any(part.startswith("_") for part in Path(p).parts)
+    return pack_roots.not_a_recipe(Path(p))
 
 
-def library_files():
+def library_files(root=LIB):
     """Every recipe and sequence: *.md under recipes/ that is not a doc or a template."""
-    return sorted(p for p in LIB.rglob("*.md") if not not_a_recipe(p.relative_to(LIB)))
+    return [path for _, path in pack_roots.item_paths("recipes", root)]
 
 
-def load_library():
+def load_library(root=LIB):
     lib = {}
-    for p in library_files():
+    for p in library_files(root):
         try:
             fm, _ = read(p)
         except (FMError, OSError, UnicodeDecodeError):
@@ -672,13 +673,6 @@ def library_checks(lib, readme=None):
     for target in sorted(linked):
         if not (LIB / target).exists():
             probs.append(f"recipes/README.md: links {target}, which does not exist")
-    codes = {}   # a shot table's camera value names one grammar card: a code once in its grammar
-    for rid, (p, fm) in sorted(lib.items()):
-        if fm.get("kind") == "grammar" and isinstance(fm.get("code"), str):
-            k = (fm.get("grammar"), fm["code"].lower())
-            if k in codes:
-                probs.append(f"{rel(p)}: code {fm['code']!r} is {codes[k]}'s too, in the same grammar ({fm.get('grammar')})")
-            codes.setdefault(k, rid)
     tpl = LIB / "_TEMPLATE.md"   # the template must stay a valid recipe (only its file name and folder are exempt)
     if tpl.exists():
         _, tp = check_file(tpl)
@@ -687,12 +681,24 @@ def library_checks(lib, readme=None):
         missing = [w for w in words if f"`{w}`" not in readme]
         if missing:
             probs.append(f"recipes/README.md: vocabulary {field!r} is missing {missing} (document each term in `backticks`)")
-    notice = (LIB / "NOTICE.md").read_text(encoding="utf-8") if (LIB / "NOTICE.md").exists() else ""
+    return probs + library_content_problems(lib, LIB)
+
+
+def library_content_problems(lib, root):
+    """Checks shared by Core recipes and the recipes shipped together in a pack."""
+    probs, codes = [], {}   # a shot table's camera value names one grammar card: a code once in its grammar
+    for rid, (p, fm) in sorted(lib.items()):
+        if fm.get("kind") == "grammar" and isinstance(fm.get("code"), str):
+            k = (fm.get("grammar"), fm["code"].lower())
+            if k in codes:
+                probs.append(f"{rel(p)}: code {fm['code']!r} is {codes[k]}'s too, in the same grammar ({fm.get('grammar')})")
+            codes.setdefault(k, rid)
+    notice = (root / "NOTICE.md").read_text(encoding="utf-8") if (root / "NOTICE.md").exists() else ""
     for rid, (p, fm) in sorted(lib.items()):   # Apache-2.0 §4: one place that lists every derived file and its upstream
         srcs = kept_sources(fm)
         if not srcs:
             continue
-        target = rel(p)[len("recipes/"):]
+        target = p.relative_to(root).as_posix()
         rows = "\n".join(ln for ln in notice.splitlines() if f"`{target}`" in ln or f"({target})" in ln)
         if not rows:
             probs.append(f"recipes/NOTICE.md: {target} is derived from {srcs[0]['repo']} ({srcs[0]['license']}) but not listed")
@@ -726,11 +732,21 @@ def library_checks(lib, readme=None):
         if sk is not None and fm.get("sketch_sha") != sketch_sha(sk):
             probs.append(f"{rel(p)}: " + ("its sheet has no sketch_sha in the frontmatter" if not fm.get("sketch_sha") else
                                           "its sketch changed since its sheet was rendered") + f" (bin/vh recipes sample {rid} --draft)")
-    for sheet in sorted(LIB.glob("*/media/*.jpg")):
+    for sheet in sorted(root.rglob("media/*.jpg")):
         owner = lib.get(sheet.stem)
         if not owner or sample_path(owner[0], sheet.stem).resolve() != sheet.resolve():
             probs.append(f"{rel(sheet)}: no recipe {sheet.stem} in {sheet.parent.parent.name}/ (a sheet left behind)")
     return probs
+
+
+def pack_problems(root):
+    local = load_library(root)
+    refs = {**load_library(), **local}
+    bad = []
+    for p in library_files(root):
+        _, problems = check_file(p, refs, root=root)
+        bad += [f"recipes/{p.relative_to(root).as_posix()}: {x}" for x in problems]
+    return bad + library_content_problems(local, root)
 
 
 def cmd_check(files):
@@ -738,14 +754,25 @@ def cmd_check(files):
     if flags:
         return usage(f"check takes file names, not options: {' '.join(flags)}")
     lib = load_library()
-    todo = [Path(f) for f in files] if files else library_files()
-    skipped = [p for p in todo if not_a_recipe(p.name)]
-    for p in skipped:   # `check recipes/*/*.md` also matches READMEs, NOTICE.md and the template: not recipes
-        print(f"- {rel(p)}  (skipped: not a recipe)")
-    todo = [p for p in todo if p not in skipped]
+    roots = [root for ident, _, _, root in pack_roots.iter_roots("recipes") if ident != pack_roots.BUILTIN]
+    index = pack_roots.item_index("recipes") if files else {}
+    todo = []
+    for f in files:
+        p = Path(f)
+        item = pack_roots.find(index, f) if not p.is_file() else None
+        todo.append(item.path if item else p.resolve())
+    if not files:
+        todo = library_files()
     bad = 0
+    n = 0
     for p in todo:
-        fm, probs = check_file(p, lib)
+        if not_a_recipe(p.name):   # a glob can include the README, NOTICE and template
+            print(f"- {rel(p)}  (skipped: not a recipe)")
+            continue
+        n += 1
+        root = next((r for r in roots if p.is_relative_to(r)), LIB)
+        refs = {**lib, **load_library(root)} if root != LIB else lib
+        fm, probs = check_file(p, refs, root=root)
         if probs:
             bad += 1
             print(f"\033[31m✗\033[0m {rel(p)}")
@@ -753,7 +780,7 @@ def cmd_check(files):
                 print(f"    {x}")
         else:
             print(f"\033[32m✓\033[0m {rel(p)}  ({fm.get('kind', 'recipe')} {fm['id']})")
-    n, lib_probs = len(todo), (library_checks(lib) if not files else [])
+    lib_probs = [] if files else library_checks(lib) + [f"{root.parent.as_posix()}: {x}" for root in roots for x in pack_problems(root)]
     for x in lib_probs:
         print(f"\033[31m✗\033[0m {x}")
     print(f"{n - bad}/{n} files pass" + (f"; {len(lib_probs)} library problem(s)" if lib_probs else ""))
@@ -789,36 +816,69 @@ def parse_span(text, flag):
     return a, b
 
 
-def grammar_cards():
-    """The shot-grammar cards that validate: [(id, path, frontmatter)] by grammar, then id."""
-    out = []
-    for p in library_files():
+def listed_cards(kind):
+    """Matching cards, with the item that supplied each card and the names it shadows."""
+    for item, below in pack_roots.visible(pack_roots.item_index("recipes")):
         try:
-            fm, _ = read(p)
+            fm, _ = read(item.path)
         except (FMError, OSError, UnicodeDecodeError):
+            fm = None
+        if fm is not None and fm.get("kind", "recipe") != kind:
             continue
-        if fm.get("kind") == "grammar" and not frontmatter_problems(fm):
-            out.append((fm["id"], p, fm))
+        if fm is None or frontmatter_problems(fm):
+            if kind == "recipe":
+                print(f"bin/vh recipes: skipped {item.reference}: it does not pass `bin/vh recipes check`", file=sys.stderr)
+            continue
+        yield item, fm, below
+
+
+def card_json(item, fm, below, *, sample=False):
+    out = dict(fm, path=item.reference)
+    if item.pack != pack_roots.BUILTIN:
+        out.update(pack=item.pack, tier=item.tier)
+    if below:
+        out["overrides"] = below
+    sheet = sample_path(item.path, fm["id"])
+    if sample and sheet.exists():
+        out["sample"] = rel(sheet)
+    return out
+
+
+def card_link(item):
+    return item.reference[len("recipes/"):] if item.pack == pack_roots.BUILTIN else item.reference
+
+
+def card_label(item, below):
+    return item.label + (" (overrides " + ", ".join(below) + ")" if below else "")
+
+
+def grammar_items():
+    """The visible shot-grammar cards that validate, by grammar, then id."""
     order = {g: i for i, g in enumerate(VOCAB["grammar"])}
-    return sorted(out, key=lambda r: (order.get(r[2]["grammar"], 99), r[0]))
+    return sorted(listed_cards("grammar"), key=lambda r: (order.get(r[1]["grammar"], 99), r[0].name))
 
 
-def grammar_row(rid, p, fm):
-    return f"| [{rid}]({rel(p)[len('recipes/'):]}) | `{fm['code']}` | {fm['name']} | {fm['one_liner']} |"
+def grammar_cards():
+    """The (id, path, frontmatter) rows used by the edit list's camera validation."""
+    return [(fm["id"], item.path, fm) for item, fm, _ in grammar_items()]
+
+
+def grammar_row(rid, p, fm, target=None):
+    return f"| [{rid}]({target or rel(p)[len('recipes/'):]}) | `{fm['code']}` | {fm['name']} | {fm['one_liner']} |"
 
 
 def cmd_grammar(classes, out):
     """list --grammar [size,angle…]: the shot-grammar cards of those grammars (recipes/shot/), all four by default."""
-    rows = [r for r in grammar_cards() if r[2]["grammar"] in classes]
+    rows = [r for r in grammar_items() if r[1]["grammar"] in classes]
     if out == "ids":
-        print("\n".join(r[0] for r in rows))
+        print("\n".join(item.label for item, _, _ in rows))
     elif out == "json":
-        print(json.dumps([dict(fm, path=rel(p)) for _, p, fm in rows], ensure_ascii=False, indent=1))
+        print(json.dumps([card_json(*r) for r in rows], ensure_ascii=False, indent=1))
     elif out == "md":
-        print("\n".join(grammar_row(*r) for r in rows))
+        print("\n".join(grammar_row(item.label, item.path, fm, card_link(item)) for item, fm, _ in rows))
     else:
         head = ("id", "grammar", "code", "name", "one_liner")
-        table = [head] + [(rid, fm["grammar"], fm["code"], fm["name"], fm["one_liner"]) for rid, _, fm in rows]
+        table = [head] + [(card_label(item, below), fm["grammar"], fm["code"], fm["name"], fm["one_liner"]) for item, fm, below in rows]
         cols = lambda s: sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in s)   # noqa: E731  a terminal's columns
         widths = [max(cols(r[c]) for r in table) for c in range(len(head) - 1)]
         for r in table:
@@ -834,13 +894,7 @@ SEQ_FILTERS = ("--type", "--aspect", "--seconds")   # the fields a skeleton has 
 def cmd_sequences(want, out):
     """list --sequences: the whole-film skeletons (recipes/sequences/), filtered by --type, --aspect and --seconds."""
     rows = []
-    for p in library_files():
-        try:
-            fm, _ = read(p)
-        except (FMError, OSError, UnicodeDecodeError):
-            continue
-        if fm.get("kind") != "sequence" or frontmatter_problems(fm):
-            continue
+    for item, fm, below in listed_cards("sequence"):
         ok = True
         for flag, cond in want.items():
             field = FILTERS[flag][0]
@@ -852,17 +906,18 @@ def cmd_sequences(want, out):
             if not ok:
                 break
         if ok:
-            rows.append((fm["id"], p, fm))
-    rows.sort(key=lambda r: r[0])
+            rows.append((item, fm, below))
+    rows.sort(key=lambda r: r[0].name)
     if out == "ids":
-        print("\n".join(r[0] for r in rows))
+        print("\n".join(item.label for item, _, _ in rows))
     elif out == "json":
-        print(json.dumps([dict(fm, path=rel(p)) for _, p, fm in rows], ensure_ascii=False, indent=1))
+        print(json.dumps([card_json(*r) for r in rows], ensure_ascii=False, indent=1))
     elif out == "md":
-        print("\n".join(f"| [{rid}]({rel(p)[len('recipes/'):]}) | {span_text(fm['duration_f'], FPS)} s | {fm['name']} | {fm['one_liner']} |" for rid, p, fm in rows))
+        print("\n".join(f"| [{item.label}]({card_link(item)}) | {span_text(fm['duration_f'], FPS)} s | {fm['name']} | {fm['one_liner']} |" for item, fm, _ in rows))
     else:
         head = ("id", "seconds", "types", "name")
-        table = [head] + [(rid, span_text(fm["duration_f"], FPS), ",".join(fm["types"]), fm["name"]) for rid, _, fm in rows]
+        table = [head] + [(card_label(item, below), span_text(fm["duration_f"], FPS), ",".join(fm["types"]), fm["name"])
+                          for item, fm, below in rows]
         cols = lambda s: sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in s)   # noqa: E731  a terminal's columns
         widths = [max(cols(r[c]) for r in table) for c in range(len(head) - 1)]
         for r in table:
@@ -941,22 +996,9 @@ def cmd_list(args):
         if want:
             return usage(f"--grammar lists the shot-grammar cards, which {', '.join(want)} do not filter (those are for recipes)")
         return cmd_grammar(grammar, out)
-    rows, recipes, broken = [], [], []
-    for p in library_files():   # list only what validates, so a half-written recipe cannot crash the table
-        try:
-            fm, _ = read(p)
-        except (FMError, OSError, UnicodeDecodeError):
-            broken.append(p)
-            continue
-        if fm.get("kind", "recipe") != "recipe":
-            continue
-        if frontmatter_problems(fm):
-            broken.append(p)
-            continue
-        recipes.append((fm["id"], p, fm))
-    for p in broken:
-        print(f"bin/vh recipes: skipped {rel(p)}: it does not pass `bin/vh recipes check`", file=sys.stderr)
-    for rid, p, fm in sorted(recipes, key=lambda r: (r[2]["family"], r[0])):
+    rows = []
+    recipes = sorted(listed_cards("recipe"), key=lambda r: (r[1]["family"], r[0].name))
+    for item, fm, below in recipes:
         ok = True
         for flag, cond in want.items():
             field, voc = FILTERS[flag]
@@ -979,20 +1021,19 @@ def cmd_list(args):
             if not ok:
                 break
         if ok:
-            rows.append((rid, p, fm))
+            rows.append((item, fm, below))
     if out == "ids":
-        print("\n".join(r[0] for r in rows))
+        print("\n".join(item.label for item, _, _ in rows))
         return 0
     if out == "json":
-        print(json.dumps([dict(fm, path=rel(p), **({"sample": rel(sample_path(p, rid))} if sample_path(p, rid).exists() else {}))
-                          for rid, p, fm in rows], ensure_ascii=False, indent=1))
+        print(json.dumps([card_json(*r, sample=True) for r in rows], ensure_ascii=False, indent=1))
         return 0
     if out == "md":
-        print("\n".join(index_row(rid, p, fm) for rid, p, fm in rows))
+        print("\n".join(index_row(item.label, item.path, fm, card_link(item)) for item, fm, _ in rows))
         return 0
     head = ("id", "family", "energy", "seconds", "intent", "engines", "status")
-    table = [head] + [(rid, fm["family"], span_text(fm["energy"]), span_text(fm["duration_f"], FPS), ",".join(fm["intent"]),
-                       ",".join(fm["engines"]), fm["status"]) for rid, _, fm in rows]
+    table = [head] + [(card_label(item, below), fm["family"], span_text(fm["energy"]), span_text(fm["duration_f"], FPS),
+                       ",".join(fm["intent"]), ",".join(fm["engines"]), fm["status"]) for item, fm, below in rows]
     widths = [max(len(r[c]) for r in table) for c in range(len(head))]
     for r in table:
         print("  " + "  ".join(x.ljust(w) for x, w in zip(r, widths)).rstrip())
@@ -1071,6 +1112,16 @@ def cmd_sample(args):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def cmd_show(args):
+    if len(args) != 1 or args[0].startswith("-"):
+        return usage("show <id>")
+    path = pack_roots.resolve("recipes", args[0])
+    if path is None:
+        return usage(f"no recipe {args[0]!r} (bin/vh recipes list --ids)")
+    print(path.read_text(encoding="utf-8"), end="")
+    return 0
+
+
 def main(argv):
     if argv[:1] == ["help"] or any(a in ("-h", "--help") for a in argv):   # `recipes list -h` too, not an unknown option
         print(__doc__.strip())
@@ -1081,10 +1132,18 @@ def main(argv):
         return cmd_list(argv[1:])
     if argv[0] == "check":
         return cmd_check(argv[1:])
+    if argv[0] == "show":
+        return cmd_show(argv[1:])
     if argv[0] == "sample":
         return cmd_sample(argv[1:])
     return usage(f"unknown subcommand {argv[0]!r}")
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except pack_roots.NameConflict as e:
+        sys.exit(usage(str(e)))
+    except (OSError, ValueError) as e:
+        print(f"bin/vh recipes: {e}", file=sys.stderr)
+        sys.exit(1)
