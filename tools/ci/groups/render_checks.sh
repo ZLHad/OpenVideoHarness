@@ -35,7 +35,8 @@ render_checks() {
     # sub-frames, while an unblurred one draws only grid times. It is stopped as a Ctrl-C would stop it (SIGTERM, which
     # keeps the finished chunks) once its first chunk is on disk, not by a timeout, so a slow machine stops it at the same
     # place (a --frame-timeout of 2 s failed on CI's macOS when the first chunk took longer). bin/vh execs node, so $! is
-    # the render. One stopped render: its chunk and record copied back before each of the two
+    # the render. One stopped render: its chunk and record copied back before each of the two. The browser is a change too
+    # when Chrome's updater put a new version in place between them (CI's macOS runner; see the resume checks below)
     sed 's|frame(t) {|frame(t) { if (t > 0.1 \&\& Math.abs(t * 30 - Math.round(t * 30)) > 1e-6) return new Promise(() => {});|' tools/film/fixture/blur.html > "$t/mb/stops.html"
     "$VH_BASH" "$ROOT/bin/vh" render "$t/mb/stops.html" --motion-blur 4 --gop 3 --workers 1 --frame-timeout 600 --no-estimate --out "$t/mb/resume.mp4" >/dev/null 2>"$t/mb/stop.err" & pid=$!
     for _ in $(seq 1 3000); do [ -s "$t/mb/.resume.mp4.parts/part0000.mp4" ] && break; kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
@@ -47,7 +48,7 @@ render_checks() {
       # shellcheck disable=SC2086
       a=$(vh render "$t/mb/stops.html" $flag --gop 3 --workers 1 --no-estimate --out "$t/mb/resume.mp4" 2>&1); rc2=$?
       if [ "$rc:$rc2" = 143:0 ] && [ -s "$t/mb/stopped/part0000.mp4" ] && [ ! -e "$t/mb/stopped/part0001.mp4" ] \
-         && grep -q "the 1 chunks kept from an earlier render are not used (changed: the motion blur); starting over" <<<"$a" \
+         && grep -Eq "the 1 chunks kept from an earlier render are not used \(changed: (browser, )?the motion blur\); starting over" <<<"$a" \
          && python3 "$ROOT/tools/ci/py/render_checks/sharp_frame.py" "$t/mb/resume.mp4" </dev/null
       then ok "render, $say: the blurred chunk a stopped render kept is not taken (the motion blur changed), the film drawn sharp"
       else bad "render, $say, over a blurred chunk a stopped render kept (exit $rc:$rc2; kept: $(ls "$t/mb/stopped" 2>/dev/null | tr '\n' ' ')): $(printf '%s' "$a" | grep -v '^render: ' | head -c 400) | the stopped render: $(tail -c 300 "$t/mb/stop.err")"; fi
@@ -108,19 +109,29 @@ render_checks() {
     # the same command then draws only the last chunk, and the video is the one a whole render makes. The disk floor of a
     # resume is what it writes: the chunk left and the joined copy, the kept chunks' bytes in it (a disk 1000 bytes over
     # those refuses it, the chunks kept); its glyph check (the page writes a word) says the kept chunks' frames were not checked
-    mkdir -p "$t/q" && sed 's|x.fillStyle = "#fc0";|x.font = "16px sans-serif"; x.fillStyle = "#fff"; x.fillText("chunk", 8, 24); x.fillStyle = "#fc0";|' tools/film/fixture/uneven.html > "$t/q/u.html"
-    vh render "$t/q/u.html" --workers 1 --gop 15 --out "$t/q/one.mp4" >/dev/null 2>&1
-    a=$(vh render "$t/q/u.html" --workers 3 --gop 15 --out "$t/q/three.mp4" 2>&1); rc=$?
-    b=$(vh render "$t/q/u.html" --workers 2 --gop 15 --frame-timeout 8 --out "$t/q/r.mp4" 2>&1); rc2=$?
-    kb=$(python3 -c 'import os, sys; d = sys.argv[1]; print(sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d) if f.startswith("part")))' "$t/q/.r.mp4.parts" 2>/dev/null || echo 0)
-    e=$(OVH_FREE_BYTES=$((kb + 1000)) vh render "$t/q/u.html" --workers 2 --gop 15 --frame-timeout 8 --out "$t/q/r.mp4" 2>&1); rc5=$?
+    mkdir -p "$t/q" && sed 's|x.fillStyle = "#fc0";|x.font = "16px sans-serif"; x.fillStyle = "#fff"; x.fillText("chunk", 8, 24); x.fillStyle = "#fc0";|' tools/film/fixture/uneven.html > "$t/q/u0.html"
+    # Chrome's own updater on CI's macOS runner can put a new version in place between two of the renders below (158.0.8127.89
+    # to .108 on 2026-12-06, between the stopped render and its resume, on three runners at once, a few minutes after Chrome's
+    # first start there): the kept chunks are then rightly not used ("changed: browser") and the resume is not what these check.
+    # Seen once, they all run again with the page as it was, the whole renders they are compared with too
+    for try in 1 2; do
+      cp "$t/q/u0.html" "$t/q/u.html"; rm -rf "$t/q/.r.mp4.parts"
+      vh render "$t/q/u.html" --workers 1 --gop 15 --out "$t/q/one.mp4" >/dev/null 2>&1
+      a=$(vh render "$t/q/u.html" --workers 3 --gop 15 --out "$t/q/three.mp4" 2>&1); rc=$?
+      b=$(vh render "$t/q/u.html" --workers 2 --gop 15 --frame-timeout 8 --out "$t/q/r.mp4" 2>&1); rc2=$?
+      kb=$(python3 -c 'import os, sys; d = sys.argv[1]; print(sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d) if f.startswith("part")))' "$t/q/.r.mp4.parts" 2>/dev/null || echo 0)
+      e=$(OVH_FREE_BYTES=$((kb + 1000)) vh render "$t/q/u.html" --workers 2 --gop 15 --frame-timeout 8 --out "$t/q/r.mp4" 2>&1); rc5=$?
+      kn=0; for kf in "$t/q/.r.mp4.parts"/part*.mp4; do [ ! -e "$kf" ] || kn=$((kn + 1)); done
+      printf '<!-- edited -->\n' >> "$t/q/u.html"
+      c=$(vh render "$t/q/u.html" --workers 2 --gop 15 --frame-timeout 8 --out "$t/q/r.mp4" 2>&1); rc3=$?
+      d=$(vh render "$t/q/u.html" --workers 2 --gop 15 --out "$t/q/r.mp4" 2>&1); rc4=$?
+      [ $try = 1 ] && grep -q 'not used (changed: browser' <<<"$e$c$d" || break
+      printf '  (the browser was updated between these renders: %s; they run once more)\n' "$(grep -o 'not used (changed: [^)]*)' <<<"$e$c$d" | head -n 1)"
+    done
     case "$rc5:$e" in 2:*"needed at the peak for the 15 frames left to draw and the joined copy (5 chunks kept"*)
-        kn=0; for kf in "$t/q/.r.mp4.parts"/part*.mp4; do [ ! -e "$kf" ] || kn=$((kn + 1)); done; [ $kn = 5 ] && ok "render: a resume's disk floor is the chunk left and the joined copy with the kept chunks' bytes; refused, it keeps them" \
-          || bad "render: a resume refused for the disk did not keep its chunks: $(ls "$t/q/.r.mp4.parts" 2>&1)" ;;
-      *) bad "render resume on a disk with room for the kept chunks only (exit $rc5, $kb bytes kept): $(printf '%s' "$e" | tail -c 500)" ;; esac
-    printf '<!-- edited -->\n' >> "$t/q/u.html"
-    c=$(vh render "$t/q/u.html" --workers 2 --gop 15 --frame-timeout 8 --out "$t/q/r.mp4" 2>&1); rc3=$?
-    d=$(vh render "$t/q/u.html" --workers 2 --gop 15 --out "$t/q/r.mp4" 2>&1); rc4=$?
+        [ $kn = 5 ] && ok "render: a resume's disk floor is the chunk left and the joined copy with the kept chunks' bytes; refused, it keeps them" \
+          || bad "render: a resume refused for the disk did not keep its chunks: $kn of them" ;;
+      *) bad "render resume on a disk with room for the kept chunks only (exit $rc5, $kb bytes kept): $(printf '%s' "$e" | head -c 400) … $(printf '%s' "$e" | tail -c 400)" ;; esac
     if [ "$rc:$rc2:$rc3:$rc4" = 0:1:1:0 ] && printf '%s' "$b" | grep -q '5 of 6 chunks are kept' && printf '%s' "$c" | grep -q 'not used (changed: .*u\.html)' \
       && printf '%s' "$d" | grep -q 'resuming: 5 of 6 chunks kept' && printf '%s' "$d" | grep -q 'glyphs: checked in the 15 frames drawn now; the 75 frames of the 5 kept' \
       && [ ! -e "$t/q/.r.mp4.parts" ] && python3 "$ROOT/tools/ci/py/render_checks/render_chunks.py" "$t/q" </dev/null
