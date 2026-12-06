@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "engines": {"hyperframes": {"version": "0.8.202", "mode": "shared"}},
+ "packs": [{
+  "id": "@example/field-notes",
+  "pack_version": "1.0.0",
+  "tier": "community",
+  "layer": "linked",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "used_for": ["styles:editorial-dark"]
+ }]
+}

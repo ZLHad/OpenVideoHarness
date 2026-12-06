@@ -582,61 +582,6 @@ ctrl_c_exit() { # Ctrl-C: vh_exit's work (the run's end says 130), then bin/vh e
   # it sees a Ctrl-C (a loop stops; an exit 130 would read as a command that handled it). $? is 130 there all the same
   ACT_RC=130; vh_exit; trap - INT EXIT; kill -INT $$; exit 130
 }
-parse_styles() { # parse_styles "<a,b>": the preset names, one per line (spaces and empty items dropped). Fails with a message
-  # on a name that is not a lower-case slug of a preset in styles/ (no paths, no _swatch, no glob), or when the list is empty.
-  local s n=0 IFS=,
-  set -f; set -- $1; set +f
-  for s in "$@"; do s=$(printf '%s' "$s" | tr -d ' \t'); [ -z "$s" ] && continue
-    case $s in *[!abcdefghijklmnopqrstuvwxyz0123456789-]*|-*) echo "unknown style: $s" >&2; return 1 ;; esac   # spelled out: a-z ranges follow the locale (bash 3.2) and can match capitals
-    [ -f "$ROOT/styles/$s/STYLE.md" ] || { echo "unknown style: $s" >&2; return 1; }
-    printf '%s\n' "$s"; n=$((n+1))
-  done
-  [ "$n" -gt 0 ] || { echo "no style given" >&2; return 1; }
-}
-attach_style() { # attach_style <project-dir> <preset>: attach a preset as a reference, not a template. Its STYLE.md and tokens.json
-  # are copied to style-refs/<preset>/, the BRIEF's "Style refs" line and the note at the top of STYLE.md list it, and DECISIONS.md
-  # gets a line to fill in with what it lends. Nothing is pasted into the BRIEF as instructions. Several presets can be attached;
-  # attaching one again changes nothing. (Projects made before this keep their STYLE_PRESET.md; the old pasted block goes.)
-  local dir=$1 style=$2 old=""
-  if [ -f "$dir/STYLE_PRESET.md" ]; then   # attached the old way (before 2026-10): it was the project's base; keep it, as a reference
-    old=$(sed -n '1s/.* · \([a-z0-9-]*\)$/\1/p' "$dir/STYLE_PRESET.md")
-    if [ -n "$old" ]; then
-      mkdir -p "$dir/style-refs/$old"; mv "$dir/STYLE_PRESET.md" "$dir/style-refs/$old/STYLE.md"
-      [ -f "$dir/style.tokens.json" ] && mv "$dir/style.tokens.json" "$dir/style-refs/$old/tokens.json"
-      echo "   migrated : styles/$old was this project's base (the old way); it is now a reference in style-refs/$old/ — STYLE.md's notes were written as changes to it"
-    fi
-  fi
-  [ -f "$dir/DECISIONS.md" ] || cp "$ROOT/templates/DECISIONS.md" "$dir/DECISIONS.md"
-  mkdir -p "$dir/style-refs/$style"
-  cp "$ROOT/styles/$style/STYLE.md" "$dir/style-refs/$style/STYLE.md"; cp "$ROOT/styles/$style/tokens.json" "$dir/style-refs/$style/tokens.json"
-  python3 - "$dir/BRIEF.md" "$dir/STYLE.md" "$dir/DECISIONS.md" "$style" "$old" <<'PY'
-import datetime, os, re, sys
-brief, style, dec, slug, old = sys.argv[1:6]
-b = open(brief).read()
-b = re.sub(r"\n\n## Style preset: [^\n]*\n\n```text\n.*?```\n", "", b, flags=re.S)   # pasted by bin/vh before 2026-10: an instruction block
-m = re.search(r"^- Style refs \(repo presets\): (.*)$", b, re.M)
-refs = re.findall(r"styles/([a-z0-9-]+)", m.group(1).split("<!--")[0]) if m else []
-for r in ([old] if old else []) + [slug]:
-    if r not in refs: refs.append(r)
-line = "- Style refs (repo presets): " + ", ".join(f"`styles/{r}`" for r in refs) + "  <!-- 参考，不是规定：副本在 style-refs/，借了什么记进 DECISIONS.md，和它们不一样不用解释 -->"
-if m: b = b[:m.start()] + line + b[m.end():]
-elif "\n## Style\n" in b: b = b.replace("\n## Style\n", "\n## Style\n" + line + "\n", 1)
-else: b += "\n" + line + "\n"
-open(brief, "w").write(b)
-s = open(style).read()
-s = re.sub(r"\A> 本项目以风格预设 `styles/[^`]*` 为底：[^\n]*\n\n", "", s)
-s = re.sub(r"\A> 参考的风格预设：[^\n]*\n\n", "", s)
-note = "> 参考的风格预设：" + "、".join(f"`styles/{r}`" for r in refs) + "（副本在 `style-refs/`）。只是参考：借了什么写进 `DECISIONS.md`，和它们不一样不用解释；本片的风格从立意来，写在下面。\n\n"
-open(style, "w").write(note + s)
-d = open(dec).read()
-for r in ([old] if old else []) + [slug]:
-    if f"风格参考 · `styles/{r}`" not in d:
-        d = d.rstrip("\n") + f"\n- {datetime.date.today():%Y-%m-%d} 风格参考 · `styles/{r}` — 借了：{{色板 / 字体 / 转场 / 声音 / 质感，写具体；没借就删掉这一行}}\n"
-open(dec, "w").write(d)
-PY
-  return 0
-}
-
 cmd_new() {
   local x; for x in "$@"; do case "$x" in -h|--help) cmd_usage new; return ;; esac; done   # also as the slug or among the options: not a name for a folder
   VH_OWN=new; [ -z "$VH_JSON" ] || vh_trap   # (a step that stops it unsaid: vh_exit says so)
@@ -679,7 +624,7 @@ cmd_new() {
   case "$engine" in ""|canvas-film|page) ;; *) vh_fail usage 2 "unknown --engine: $engine (canvas-film | page; leave it out for the type's own engine)" ;; esac
   [ -z "$fromdir" ] || [ "$engine" != canvas-film ] || [ ! -f "$fromdir/three/layer.js" ] || three=1   # an episode keeps the series' Three.js layer
   [ -z "$three" ] || [ "$engine" = canvas-film ] || vh_fail usage 2 "--three is canvas-film's Three.js layer: add --engine canvas-film (engines/canvas-film/README.md, Three.js 层)"
-  local s styles=""; if [ -n "$style" ]; then styles=$(parse_styles "$style") || { cmd_style list >&2; vh_said usage "--style $style: no such preset" "bin/vh style list shows the presets"; exit 2; }; fi
+  local styles=""; if [ -n "$style" ]; then styles=$(python3 "$ROOT/tools/style_refs.py" get "$style") || { cmd_style list >&2; vh_said usage "--style $style: no such preset" "bin/vh style list shows the presets"; exit 2; }; fi
   case "${effort:-standard}" in quick|standard|studio) ;; *) vh_fail usage 2 "unknown effort: $effort (quick | standard | studio)" ;; esac
   x=$(python3 "$ROOT/tools/video_types.py" spec "$VT_FULL_NAME" --shell --engine="$engine" --aspect="$aspect" --watch="$watch" --resolution="$outres" --from-frame="$fromframe") || vh_fail usage 2 "${x:-could not read the type spec: $type}"
   eval "$x"
@@ -713,14 +658,16 @@ cmd_new() {
   mkdir -p "$dir/audio" "$dir/assets" "$dir/out/check"
   for f in BRIEF STYLE STORYBOARD REVIEW DECISIONS NOTES LESSONS; do cp "$ROOT/templates/$f.md" "$dir/$f.md"; done
   # The doc's reference survives moving the project or its pack.
-  python3 - "$ROOT/tools" "$dir/BRIEF.md" "$VT_BRIEF" "${lang:-zh}" <<'PY'
+  python3 - "$ROOT/tools" "$dir/BRIEF.md" "$VT_BRIEF" "${lang:-zh}" "$VT_PACK" "$VT_LAYER" "$VT_TIER" "$VT_PATH" "$VT_ID" <<'PY'
 import json, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-import video_types
+import packs_lock, video_types
 path = Path(sys.argv[2])
+kind = dict(zip(("pack", "layer", "tier", "path", "id"), sys.argv[5:]))
 text = video_types.prepare_brief(path.read_text(encoding="utf-8"), json.loads(sys.argv[3]), sys.argv[4])
-path.write_text(text, encoding="utf-8")
+with packs_lock.record(path.parent, uses=packs_lock.type_use(kind)):
+    path.write_text(text, encoding="utf-8")
 PY
   if [ "$engine" = canvas-film ]; then
     python3 - "$dir/BRIEF.md" <<'PY'
@@ -758,7 +705,7 @@ PY
     sedi "s/^- Effort: standard /- Effort: $effort /" "$dir/BRIEF.md"
     [ "$effort" = quick ] && printf '\n> **Effort: quick**（%s，建项目时选定）：按 CLAUDE.md"努力程度"，人工关卡豁免，直接出片；人点名要拍板的事照样停（导演模式）；需求有歧义时最多问 1 个问题。\n' "$(date +%F)" >> "$dir/REVIEW.md"
   fi
-  for s in $styles; do attach_style "$dir" "$s"; done   # presets as references: copies in style-refs/, listed in BRIEF, a DECISIONS line
+  [ -z "$styles" ] || python3 "$ROOT/tools/style_refs.py" attach "$dir" "$styles"
   if [ -n "$fromdir" ]; then fromsaid=$(python3 "$ROOT/tools/series.py" carry "$fromdir" "$dir" --given "$given") || exit 1; fi   # the lines to show
   python3 "$ROOT/tools/identity.py" "$dir" >/dev/null || echo "$c_wa no .ovh/project.json was written: bin/vh projects --assign gives $(rel "$dir") its id" >&2
   eff=$(sed -n 's/^- Effort: \([a-z]*\).*/\1/p' "$dir/BRIEF.md" | head -1); eff=${eff:-${effort:-standard}}   # as the BRIEF has it now
@@ -772,7 +719,7 @@ PY
   [ -n "$wh" ] && echo "   frame    : $wh${VT_FRAME_DESC:+ ($VT_FRAME_DESC)}"
   [ "$VT_EDIT_FRAME" != true ] || echo "              its pages stay 16:9, and the film goes through edit.json at $wh ($doc)"
   echo "   watch on : $watch · ${outres:-1080p}  (text-size floor and readability check: playbook/03 §4)"
-  [ -n "$styles" ] && echo "   style ref: $(printf '%s\n' $styles | sed 's|^|styles/|' | paste -sd, - | sed 's/,/, /g') (copies in style-refs/; references, not rules: note in DECISIONS.md what each lends)"
+  [ -z "$styles" ] || python3 "$ROOT/tools/style_refs.py" summary "$styles"
   [ -n "$fromdir" ] && echo "   from     : $(rel "$fromdir"): its BRIEF's spec (not its length, budget, effort or director)$([ -n "$style" ] || printf ', style'), outline skeleton,$([ -n "$style" ] || printf ' STYLE.md,') recipes and sound (series.json); the content left behind"
   [ -n "$fromsaid" ] && printf '%s\n' "$fromsaid"
   echo "   effort   : $eff  (bin/vh effort $eff shows what that means)"
@@ -986,14 +933,7 @@ cmd_style() { # style library: styles/<preset>/{STYLE.md,tokens.json,swatch.js,m
       python3 "$ROOT/tools/styles.py" readme "$@" ;;
     compare) shift; [ $# -gt 0 ] || { echo "usage: bin/vh style compare a,b,c [--frame t] [--out file.png]" >&2; exit 2; }
       on_ctrl_c uv run -q --no-project --with pillow python "$ROOT/tools/style_compare.py" "$@" ;;
-    apply) shift; local u="usage: bin/vh style apply <preset[,preset]> <project>   (bin/vh style list shows the presets)" s styles x
-      for x in "$@"; do case "$x" in -h|--help) echo "$u"; return ;; esac; done
-      [ $# -eq 2 ] || { echo "$u" >&2; exit 2; }
-      styles=$(parse_styles "$1") || { cmd_style list >&2; exit 2; }
-      local dir; dir=$(project_dir "$2") || exit 2
-      [ -f "$dir/BRIEF.md" ] && [ -f "$dir/STYLE.md" ] || { echo "$(rel "$dir") has no BRIEF.md and STYLE.md: not a bin/vh project" >&2; exit 2; }
-      for s in $styles; do attach_style "$dir" "$s"
-        echo "$c_ok styles/$s attached to $(rel "$dir") as a reference (style-refs/$s/, BRIEF Style refs, a DECISIONS line to fill in)"; done ;;
+    apply) shift; python3 "$ROOT/tools/style_refs.py" apply "$@" ;;
     *) swatch_deps "$1"
       # every aspect the swatch has (spec 2: landscape, then portrait for a style that suits it), unless the call names
       # one or asks for less than a whole render (--png, --stage-only, --stamp)

@@ -16,6 +16,7 @@ KINDS = ("styles", "components", "recipes", "types", "domains", "sounds", "provi
 WIRED = ("styles", "components", "recipes", "types", "taste")
 ID = re.compile(r"@[a-z0-9-]+/[a-z0-9-]+")
 MAX_BYTES = 8_000_000
+LOCK_PATH = Path(".ovh/packs.lock")
 _warned_links = False
 
 
@@ -109,6 +110,24 @@ def read_file(path, *, root):
 @lru_cache(maxsize=None)
 def _content_schema(name):
     return schemalite.load(HERE / "schemas" / name)
+
+
+def read_lock(project):
+    """Read a project's lock, or None if absent. An invalid lock supplies no pins."""
+    path = project / LOCK_PATH
+    try:
+        data = read_file(path, root=project)
+        record = json.loads(data.decode("utf-8"))
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except (ValueError, RecursionError) as e:
+        raise ValueError(f"{path.as_posix()}: {e}") from None
+    bad = schemalite.problems(_content_schema("packs-lock.schema.json"), record)
+    if bad:
+        raise ValueError(f"{path.as_posix()}: {bad[0]}")
+    if any(not pack["used_for"] for pack in record["packs"]):
+        raise ValueError(f"{path.as_posix()}: every pack must name a use")
+    return record
 
 
 def read_json(path, schema, definition, *, root=None):
@@ -244,8 +263,21 @@ def discover(project, root, links):
     for ident, folder in sorted(links.items()):
         pack = _load(folder, "linked", ident)
         yield pack, pack.manifest is not None
+    pins = defaultdict(set)
+    if project is not None:
+        try:
+            lock = read_lock(project)
+        except (OSError, ValueError):
+            lock = None  # pack verify reports this; ordinary resolution can still proceed
+        if lock:
+            for pack in lock["packs"]:
+                pins[pack["id"]].add(pack["pack_version"])
+    paths = install_paths(root)
+    if pins:
+        # Stable sort within each ID: keep SemVer order among pins and among the fallback versions.
+        paths = sorted(paths, key=lambda p: (p[0], p[1] not in pins.get(p[0], ())))
     chosen = set()
-    for ident, ver, folder in install_paths(root):
+    for ident, ver, folder in paths:
         pack = _load(folder, "installed", ident, ver)
         active = pack.manifest is not None and ident not in chosen
         if active:

@@ -9,6 +9,7 @@ OpenVideoHarness 做出来的每支片子是一个文件夹，这个文件夹就
 | 层 | 例子 | 谁写 | 能不能重建 |
 |---|---|---|---|
 | 身份 | `.ovh/project.json`：`{"version": 1, "id", "created"}` | `bin/vh new`、`bin/vh projects --assign` | 不能：id 随机、永远不变，搬文件夹也不变，客户端拿它认片子 |
+| 项目锁 | `.ovh/packs.lock`，记录所用内容包及 HyperFrames 的版本和安装方式 | `bin/vh new`、`hf-init`、`components add`、`style apply` | 随项目保存，可用 `bin/vh pack verify` 核对。[项目锁](packs.md#项目锁) |
 | 人写的文档 | `BRIEF.md`、`STORYBOARD.md`、`SCRIPT.md`、`NOTES.md`、`DECISIONS.md`、`REVIEW.md`、`PACKAGING.md` | 人和 agent | 不能；读法见下面"人写的文档怎么读" |
 | 机器记录 | `shots.json`、`edit.json`、`out/review/gate-<n>.json`、`audio/timeline.<lang>.json`、`assets/ledger.json`、`out/versions/versions.json`…… | agent 和 `bin/vh` 的命令 | 大多不能；有 schema 的按 schema 写 |
 | 产物 | `out/` 下的渲染、代理、缩略图、检查记录 | `bin/vh` 的命令 | 能（`bin/vh clean` 知道哪些能删） |

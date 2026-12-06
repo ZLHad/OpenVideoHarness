@@ -236,15 +236,42 @@ def _remove(ident):
     raise PackError("not_found", f"no linked or installed pack {ident}")
 
 
-def _result(a, record, line):
+def _result(a, record, line, rc=0):
     if a.json:
         print(json.dumps({"version": 1, "tool": f"{PROG} {a.command}", **record}, ensure_ascii=False, indent=1))
     else:
         print(line)
-    return 0
+    return rc
+
+
+def _verify(a):
+    import packs_lock
+    from projects import project_dir, Usage
+
+    try:
+        project = project_dir(a.project)
+    except (Usage, RuntimeError, ValueError) as e:
+        raise PackError("no_project", str(e), 2) from None
+    if not ((project / "BRIEF.md").is_file() or os.path.lexists(project / packs_lock.LOCK)):
+        raise PackError("no_project", f"{project.as_posix()} is not a project folder", 2)
+    report = packs_lock.verify(project)
+    lines = [f"pack verify: {project.as_posix()} · " + (report["verdict"] if report["lock"] else "no .ovh/packs.lock")]
+    rows = [(f"{row['id']} {row['locked']['pack_version']} ({', '.join(row['used_for'])})", row["differences"])
+            for row in report["packs"]]
+    if hf := report["engines"].get("hyperframes"):
+        rows.append((f"HyperFrames {hf['locked']['version']} ({hf['locked']['mode']})", hf["differences"]))
+    for label, differences in rows:
+        lines.append(f"  {label} · {'differs' if differences else 'matches'}")
+        for issue in differences:
+            lines.append(f"    {issue['message']} Run {issue['fix']}")
+    for issue in report["problems"]:
+        lines.append(f"  {issue['message']} Run {issue['fix']}")
+    return _result(a, report, "\n".join(lines), int(report["verdict"] == "fail"))
 
 
 def _run(a):
+    if a.command == "verify":
+        return _verify(a)
     if a.command == "list":
         project = pack_roots.project_root(a.project)
         if a.project and not project.is_dir():
@@ -303,7 +330,9 @@ def main(argv):
     remove.add_argument("id")
     chk = subs.add_parser("check", help="validate a local pack")
     chk.add_argument("dir", metavar="DIR")
-    for p in (ls, add, remove, chk):
+    verify = subs.add_parser("verify", help="compare a project's lock with the packs and engine that resolve now")
+    verify.add_argument("project", metavar="PROJECT")
+    for p in (ls, add, remove, chk, verify):
         p.add_argument("--json", action="store_true", help="write a machine-readable result or error")
     a = parser.parse_args(argv)
     try:

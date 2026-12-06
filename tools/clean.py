@@ -29,7 +29,7 @@ then go), and every copy bin/vh deliver wrote with the master it came from (name
 out/publish/ stay, but do not count as the film. A project with no film found keeps its videos and its sound: name the
 film with --final. --keep protects a path, also inside a folder that would otherwise go (the folder is then cleared item
 by item around it).
-What stays besides: out/review/, every other file in out/ that is not a video, timelines, scripts, src/,
+What stays besides: .ovh/packs.lock, out/review/, every other file in out/ that is not a video, timelines, scripts, src/,
 assets/, lookdev/, tools/, the markdown, any folder below the project that is a project of its own (has a BRIEF.md), and
 whatever the asset ledger has on record (bin/vh assets; a file moved by hand fails bin/vh assets check: run it after).
 A folder directly in out/ that this tool has no word for (out/ch01, out/samples: one the project made) is treated like
@@ -400,7 +400,7 @@ def main():
         if str(r).startswith(".."):
             print(f"clean: {x} is not inside the project", file=sys.stderr); sys.exit(2)
         return r
-    keeps = [inproj(k) for k in a.keep]
+    keeps = [inproj(k) for k in a.keep] + [Path(".ovh/packs.lock"), Path(".ovh/.packs-write.lock")]
     finals = [inproj(f) for f in a.final]
     for f in finals:
         if f.suffix.lower() not in VIDEO or not (root / f).is_file():

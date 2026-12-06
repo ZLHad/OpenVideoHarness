@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools"))
 import pack_roots  # noqa: E402
 import packs  # noqa: E402
+import packs_lock  # noqa: E402
 import schemalite  # noqa: E402
 
 BASE_STYLE = "swiss-grid-type"
@@ -65,8 +66,8 @@ def component(folder):
 
 
 def run(*args, rc=0, cwd=ROOT, entry="cli"):
-    script = ROOT / "tools" / f"{entry}.py"
-    r = subprocess.run([sys.executable, str(script), *map(str, args)], cwd=cwd, capture_output=True,
+    launch = [os.environ.get("VH_BASH", "bash"), str(ROOT / "bin/vh")] if entry == "vh" else [sys.executable, str(ROOT / "tools" / f"{entry}.py")]
+    r = subprocess.run([*launch, *map(str, args)], cwd=cwd, capture_output=True,
                        encoding="utf-8", timeout=60, stdin=subprocess.DEVNULL)
     assert r.returncode == rc, f"{args}: exit {r.returncode}, wanted {rc}\n{r.stdout}\n{r.stderr}"
     return r
@@ -302,18 +303,105 @@ def check_entry_points(tmp):
     assert not any(u["pack"] == PACK for u in record("know", "--index")["units"])
 
 
+def check_project_lock(tmp):
+    folder = manifest(tmp / "locked pack", kinds=["styles", "components", "types"])
+    preset = style(folder)
+    other = style(folder, "another-style")
+    component(folder)
+    kind = folder / "types" / "demo-explainer"
+    shutil.copyfile(ROOT / "tools/schemas/fixtures/types.good-pack.json", write(kind / "type.json", ""))
+    write(kind / "TYPE.md", "# Demo explainer\n")
+    binary = folder / "bytes.bin"
+    binary.write_bytes(b"one\r\n\x00\xff")
+    digest = packs_lock.digest(folder)
+    assert packs_lock.digest(folder / "styles" / "..") == digest
+    assert packs_lock.digest(shutil.copytree(folder, tmp / "another location")) == digest
+    binary.write_bytes(b"One\r\n\x00\xff")
+    assert packs_lock.digest(folder) != digest
+    binary.write_bytes(b"one\n\x00\xff")
+    assert packs_lock.digest(folder) != digest
+    binary.write_bytes(b"one\r\n\x00\xff")
+    assert packs_lock.digest(folder) == digest
+    pack_record("add", folder, "--link")
+
+    lock_schema = schemalite.load(ROOT / "tools/schemas/packs-lock.schema.json")
+    verify_schema = schemalite.load(ROOT / "tools/schemas/output/pack-verify.schema.json")
+    entries = ["cli", "vh"] if os.name != "nt" else ["cli"]
+    for entry in entries:
+        made = record("new", f"{PACK}:demo-explainer", entry, "--style", STYLE, "--engine", "canvas-film",
+                      "--dir", tmp / "locked projects", entry=entry)
+        project = Path(made["project"])
+        lock = project / packs_lock.LOCK
+        first = schemalite.load(lock)
+        assert not schemalite.problems(lock_schema, first), first
+        assert first == {"version": 1, "engines": {}, "packs": [{"id": PACK, "pack_version": "1.0.0", "tier": "community",
+                         "layer": "linked", "sha256": digest, "used_for": [f"styles:{STYLE}", "types:demo-explainer"]}]}, first
+        assert (project / "style-refs" / STYLE / "STYLE.md").read_bytes() == (preset / "STYLE.md").read_bytes()
+        run("style", "apply", f"{PACK}:another-style", project, entry=entry)
+        run("components", "add", project, f"{PACK}:{COMPONENT}", entry=entry)
+        assert (project / "style-refs/another-style/STYLE.md").read_bytes() == (other / "STYLE.md").read_bytes()
+        after = schemalite.load(lock)
+        assert after["packs"] == [dict(first["packs"][0], used_for=[f"components:{COMPONENT}", "styles:another-style",
+                                                                  f"styles:{STYLE}", "types:demo-explainer"])], after
+        assert pack_record("verify", project, entry=entry)["verdict"] == "pass"
+
+    binary.write_bytes(b"One\r\n\x00\xff")
+    changed = pack_record("verify", project, rc=1)
+    assert not schemalite.problems(verify_schema, changed) and not schemalite.undeclared(verify_schema, changed), changed
+    assert [d["code"] for d in changed["packs"][0]["differences"]] == ["digest_changed"], changed
+    assert "digest changed" in run("pack", "verify", project, rc=1).stdout
+    assert record("status", project)["pack_lock_warning"].count("pack verify") == 1
+    assert "pack verify" in run("doctor", project).stdout  # the engine comparison still exits zero
+    assert schemalite.load(lock) == after
+    binary.write_bytes(b"one\r\n\x00\xff")
+    assert pack_record("verify", project)["verdict"] == "pass"
+    assert "pack_lock_warning" not in record("status", project)
+    pack_record("remove", PACK)
+    assert pack_record("verify", project, rc=1)["packs"][0]["differences"][0]["code"] == "missing"
+
+    plain = Path(record("new", "math", "plain", "--style", BASE_STYLE, "--dir", tmp / "plain projects")["project"])
+    assert not (plain / packs_lock.LOCK).exists() and not (plain / packs_lock.GUARD).exists()
+    assert pack_record("verify", plain)["lock"] is None
+    assert pack_record("verify", tmp / "missing project", rc=2)["error"]["code"] == "no_project"
+
+
+def check_installed_pin(tmp):
+    folder = manifest(tmp / "install for lock", kinds=["styles"])
+    style(folder)
+    first = pack_record("add", folder)["dir"]
+    project = Path(record("new", "math", "pin", "--style", STYLE, "--dir", tmp / "pinned projects")["project"])
+    manifest(folder, kinds=["styles"], pack_version="2.0.0")
+    second = pack_record("add", folder)["dir"]
+    assert pack_roots.resolve("styles", STYLE).parents[1].as_posix() == second
+    assert pack_roots.resolve("styles", STYLE, project).parents[1].as_posix() == first
+    run("style", "apply", STYLE, project)
+    assert pack_record("verify", project)["verdict"] == "pass"
+
+    pack_record("add", folder, "--link")
+    changed = pack_record("verify", project, rc=1)["packs"][0]
+    assert changed["resolved"]["layer"] == "linked", changed
+    assert {d["code"] for d in changed["differences"]} == {"shadowed", "version_changed", "digest_changed"}, changed
+    pack_record("remove", PACK)
+    shutil.rmtree(first)
+    changed = pack_record("verify", project, rc=1)["packs"][0]
+    assert changed["resolved"]["pack_version"] == "2.0.0", changed
+    assert {d["code"] for d in changed["differences"]} == {"version_changed", "digest_changed"}, changed
+
+
 def main():
     assert shutil.which("node"), "the component check uses Node"
     with tempfile.TemporaryDirectory(prefix="ovh packs ") as d:
         tmp = Path(d).resolve()
         with patch.dict(os.environ, {"OVH_PACKS_DIR": str(tmp / "store"), "XDG_CONFIG_HOME": str(tmp / "config"),
-                                     "OVH_KEYSTORE": "none", "PYTHONUTF8": "1"}):
+                                     "OVH_ENGINE_CACHE": str(tmp / "engines"), "OVH_KEYSTORE": "none", "PYTHONUTF8": "1"}):
             check_layers(tmp)
             check_rules(tmp)
             check_entry_points(tmp)
             with patch.dict(os.environ, {"OVH_PACKS_DIR": str(tmp / "diagnostics")}):
                 check_problem_reporting(tmp)
-    print("four layers, SemVer, collisions, link and install lifecycle, pack diagnostics, copy checks and command discovery")
+            check_project_lock(tmp)
+            check_installed_pin(tmp)
+    print("four layers, SemVer, collisions, pack validation, project lock writers, byte digests, verification and installed pins")
 
 
 if __name__ == "__main__":

@@ -70,6 +70,10 @@ def main():
     proj = Path(sys.argv[1])
     if not proj.is_dir():
         print(f"doctor: no such project folder: {proj}", file=sys.stderr); sys.exit(2)
+    import packs_lock
+
+    if note := packs_lock.warning(proj):
+        print(note)
     name = next((k for k, (_, marks, *_r) in ENGINES.items() if all((proj / m).is_file() for m in marks)), None)
     if not name:
         from status import basics, hyperframes_install

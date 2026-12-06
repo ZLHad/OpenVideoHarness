@@ -25,6 +25,7 @@
    }
   },
   "paused": {"type": "boolean"},
+  "pack_lock_warning": {"type": "string", "description": "Advisory with the pack verify command, present only when the lock does not verify."},
   "hyperframes": {
    "type": "object",
    "required": ["folder", "cli", "source", "version", "pin", "reason", "fix", "note"],

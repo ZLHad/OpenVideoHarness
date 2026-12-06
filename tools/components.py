@@ -29,6 +29,7 @@ from pathlib import Path
 
 import keys
 import pack_roots
+import packs_lock
 import purity
 from component_check import COMP, check, names, slots_of
 from key_policy import SECRET_NAME, env_reads
@@ -82,7 +83,7 @@ def add(project, wanted):
     unknown = [n for n, item in selected if item is None]
     if unknown:
         raise Usage(f"no such component: {', '.join(unknown)} (bin/vh components list)")
-    pack_components = {item.root for _, item in selected if item.pack != pack_roots.BUILTIN}
+    pack_components = {item.root: item for _, item in selected if item.pack != pack_roots.BUILTIN}
     sources = {}
     checked_files = {}
 
@@ -108,16 +109,18 @@ def add(project, wanted):
             remember(source)
 
     dest = project / "components"
-    dest.mkdir(exist_ok=True)
-    shutil.copytree(COMP / "lib", dest / "lib", dirs_exist_ok=True)
-    for n, source in sources.items():
-        (dest / n).mkdir(exist_ok=True)
-        for f in COPY_FILES:
-            target = dest / n / f
-            if source in checked_files:
-                target.write_bytes(checked_files[source][f])
-            else:
-                shutil.copy2(source / f, target)
+    uses = {f"components:{n}": pack_components.get(source.parent) for n, source in sources.items()}
+    with packs_lock.record(project, uses=uses):
+        dest.mkdir(exist_ok=True)
+        shutil.copytree(COMP / "lib", dest / "lib", dirs_exist_ok=True)
+        for n, source in sources.items():
+            (dest / n).mkdir(exist_ok=True)
+            for f in COPY_FILES:
+                target = dest / n / f
+                if source in checked_files:
+                    target.write_bytes(checked_files[source][f])
+                else:
+                    shutil.copy2(source / f, target)
     got = ["lib", *sources]
     print(f"{PROG} add: {', '.join(got)} → {dest}")
     first = next((x for x in got if x != "lib"), None)

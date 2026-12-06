@@ -1,0 +1,73 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/pack-verify.schema.json",
+ "title": "ovh pack verify --json",
+ "type": "object",
+ "required": ["version", "tool", "project", "lock", "verdict", "packs", "engines", "problems"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"enum": ["pack verify"]},
+  "project": {"type": "string"},
+  "lock": {"type": ["string", "null"]},
+  "verdict": {"enum": ["pass", "fail"]},
+  "packs": {"type": "array", "items": {"$ref": "#/$defs/pack"}},
+  "engines": {"type": "object", "properties": {"hyperframes": {"$ref": "#/$defs/hyperframes"}}},
+  "problems": {"$ref": "#/$defs/differences"}
+ },
+ "$defs": {
+  "differences": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["code", "message", "fix"],
+    "properties": {"code": {"type": "string"}, "message": {"type": "string"}, "fix": {"type": "string"}}
+   }
+  },
+  "pack": {
+   "type": "object",
+   "required": ["id", "used_for", "locked", "resolved", "differences"],
+   "properties": {
+    "id": {"type": "string"},
+    "used_for": {"type": "array", "items": {"type": "string"}},
+    "locked": {"$ref": "#/$defs/packSnapshot"},
+    "resolved": {"anyOf": [
+     {"type": "null"},
+     {"$ref": "#/$defs/packSnapshot", "required": ["dir"]}
+    ]},
+    "differences": {"$ref": "#/$defs/differences"}
+   }
+  },
+  "packSnapshot": {
+   "type": "object",
+   "required": ["pack_version", "tier", "layer", "sha256"],
+   "properties": {
+    "pack_version": {"type": "string"},
+    "tier": {"enum": ["verified", "community", "draft"]},
+    "layer": {"enum": ["project", "linked", "installed"]},
+    "sha256": {"type": ["string", "null"]},
+    "dir": {"type": "string"}
+   }
+  },
+  "hyperframes": {
+   "type": "object",
+   "required": ["locked", "resolved", "differences"],
+   "properties": {
+    "locked": {
+     "type": "object", "required": ["version", "mode"],
+     "properties": {"version": {"type": "string"}, "mode": {"enum": ["local", "shared"]}}
+    },
+    "resolved": {
+     "type": "object",
+     "required": ["folder", "cli", "source", "version", "pin", "reason", "fix"],
+     "properties": {
+      "folder": {"type": ["string", "null"]}, "cli": {"type": ["string", "null"]},
+      "source": {"enum": ["local", "shared", "swatch", "missing"]},
+      "version": {"type": ["string", "null"]}, "pin": {"type": ["string", "null"]},
+      "reason": {"type": "string"}, "fix": {"type": ["string", "null"]}
+     }
+    },
+    "differences": {"$ref": "#/$defs/differences"}
+   }
+  }
+ }
+}
