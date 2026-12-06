@@ -28,6 +28,7 @@ tools/land.py               land_checks
 tools/ci_select.py          plumbing_checks
 tools/ci-paths.txt          plumbing_checks
 tools/ci/py/static_checks/packs_portable.py static_checks
+tools/ci/py/static_checks/video_types_portable.py static_checks
 .github/**
 
 # pages people read (a tool that names one of them puts its groups here)

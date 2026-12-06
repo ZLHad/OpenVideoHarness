@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "demo-explainer",
+  "label": "示例讲解",
+  "doc": "TYPE.md",
+  "aliases": ["demo"],
+  "default_engine": "page",
+  "scaffold": "page",
+  "concept_card_packaging": true,
+  "requires_gate2": true,
+  "payoff": {"seconds": 6, "note": "每 6 秒一个新的视觉回报"}
+}

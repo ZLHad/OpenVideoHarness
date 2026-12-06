@@ -9,9 +9,11 @@ know_checks() {   # bin/vh know: the index of recipes, styles and the sections r
   else bad "know --index (exit $rc): $(tail -c 300 "$t/index.json")"; fi
   # a component from its slots.json (lib/ and LICENSES/ are not components) and a section by its own tags, in a small tree
   # of their own (main has no components/ yet); then the sections tagged in the playbook, found by their tags
-  mkdir -p "$t/tree/tools/schemas" "$t/tree/styles" "$t/tree/playbook" "$t/tree/components/page-turn" "$t/tree/components/lib" "$t/tree/components/LICENSES"
-  cp tools/know.py tools/readpath.py tools/pack_roots.py tools/ovh_filelock.py tools/platform_env.py tools/schemalite.py "$t/tree/tools/"
-  cp tools/schemas/pack.schema.json "$t/tree/tools/schemas/"
+  mkdir -p "$t/tree/tools/schemas" "$t/tree/styles" "$t/tree/playbook" "$t/tree/video-types" "$t/tree/components/page-turn" "$t/tree/components/lib" "$t/tree/components/LICENSES"
+  cp tools/know.py tools/readpath.py tools/video_types.py tools/pack_roots.py tools/ovh_filelock.py tools/platform_env.py tools/schemalite.py "$t/tree/tools/"
+  cp tools/schemas/pack.schema.json tools/schemas/types.schema.json "$t/tree/tools/schemas/"
+  cp video-types/types.json "$t/tree/video-types/"
+  for x in video-types/*.md; do : > "$t/tree/$x"; done
   printf '{"version": 1, "name": "page-turn", "summary": "A book page turns over in perspective.", "painters": ["canvas"], "slots": [{"name": "ease", "type": "string", "default": "inOutCubic", "text": "how the turn runs"}]}' > "$t/tree/components/page-turn/slots.json"
   : > "$t/tree/components/lib/core.js"; : > "$t/tree/components/LICENSES/MIT.txt"
   printf '# 03 运动\n\n## 6. 转场\n<!-- know: 翻页, 纸面转场 -->\n\n方向连续。\n\n## 7. 别的\n\n别的。\n' > "$t/tree/playbook/03-x.md"

@@ -30,6 +30,8 @@ import html as html_lib
 import ast, json, os, re, sys, unicodedata
 from pathlib import Path
 
+import video_types
+
 ROOT = Path(__file__).resolve().parent.parent
 
 EN_WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
@@ -99,7 +101,7 @@ def counts():
         "grammar": kinds.get("grammar", 0),
         "components": sum(1 for p in (ROOT / "components").glob("*/slots.json")),
         "showcase": sum(1 for p in (ROOT / "showcase").glob("*/README.md")),
-        "types": sum(1 for p in (ROOT / "video-types").glob("[0-9][0-9]-*.md")),
+        "types": len(video_types.core_types()),
         "cases": sum(1 for p in (ROOT / "cases").glob("*.md") if p.name != "README.md"),
         "playbook": sum(1 for p in (ROOT / "playbook").glob("[0-9][0-9]-*.md")),
         "templates": sum(1 for p in (ROOT / "templates").glob("*.md")),

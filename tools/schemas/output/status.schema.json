@@ -16,6 +16,7 @@
     "slug": {"type": "string"},
     "title": {"type": "string"},
     "type": {"type": ["string", "null"]},
+    "type_doc": {"type": "string", "description": "Qualified type documentation reference for an external video type"},
     "effort": {"type": "string"},
     "effort_from": {"type": "string"},
     "director": {"type": "string"},

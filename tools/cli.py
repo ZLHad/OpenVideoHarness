@@ -28,24 +28,10 @@ import jsonerr
 import platform_env
 import procutil
 import settings as S
+import video_types
 
 ROOT = Path(__file__).resolve().parent.parent
 HYPERFRAMES_VERSION = os.environ.get("HYPERFRAMES_VERSION") or "0.8.202"
-
-TYPES = (
-    ("math", "01-math-science-explainer", "数学/科学原理讲解（Manim）"),
-    ("short", "02-knowledge-short", "知识科普短视频，含竖屏（HyperFrames）"),
-    ("promo", "03-product-promo", "产品宣传/发布片（HyperFrames）"),
-    ("mv", "04-lyric-music-video", "歌词视频/MV（ClaudeAnimationBase 或 HyperFrames）"),
-    ("data", "05-data-story", "数据叙事/动画图表（HyperFrames + SVG）"),
-    ("paper", "06-paper-explainer", "论文讲解/会议视频（Manim + HyperFrames）"),
-    ("handdrawn", "07-hand-drawn", "手绘/水彩/白板/剪纸/角色短片（ClaudeAnimationBase）"),
-    ("meme", "08-brutalist-meme", "网络梗/野兽派快剪（HyperFrames）"),
-    ("edit", "09-editing-talking-head", "真人素材剪辑/口播，用户自己的素材（实验中；HyperFrames）"),
-    ("long", "10-long-explainer", "长讲解，10 分钟以上的横屏（canvas-film）"),
-    ("recap", "11-photo-recap", "照片回顾，用户自己的照片和片段：婚礼、旅行、一年回顾（实验中；canvas-film + 剪辑表）"),
-    ("tutorial", "12-product-tutorial", "产品使用教程，操作用代码重做、不录屏，一步一镜（canvas-film + ui-stage 组件）"),
-)
 
 # Commands whose own parser prints fuller -h / --help output (matches bin/vh).
 OWN_HELP_CMDS = frozenset({
@@ -204,26 +190,6 @@ def _project_of(path_like):
         if d.parent == d:
             return None
         d = d.parent
-
-
-def _type_key(word):
-    w = word
-    if w.startswith("video-types/"):
-        w = w[len("video-types/"):]
-    if w.endswith(".md"):
-        w = w[:-3]
-    for k, doc, _ in TYPES:
-        num, _, stem = doc.partition("-")
-        if w in (k, doc, num, stem):
-            return k
-    return None
-
-
-def _type_doc(key):
-    for k, doc, _ in TYPES:
-        if k == key:
-            return doc
-    return None
 
 
 def _arg_dir(argv):
@@ -762,10 +728,8 @@ def cmd_help(_args, _act):
     return _run_py("tools/commands.py", ["help"])
 
 
-def cmd_types(_args, _act, *, out=sys.stdout):
-    for k, doc, desc in TYPES:
-        print(f"  {k:<10} video-types/{doc + '.md':<32} {desc}", file=out)
-    print("  bin/vh new takes any of: short, 02, 02-knowledge-short, knowledge-short", file=out)
+def cmd_types(args, _act, *, out=None):
+    video_types.print_list(as_json="--json" in args, out=out)
     return 0
 
 
@@ -1050,18 +1014,21 @@ def cmd_new(args, act):
         return 2
     if args[1].startswith("-"):
         return _fail("usage", f"bin/vh new: {args[1]} is no slug: bin/vh new <type> <slug> [options]")
-    vtype = _type_key(args[0])
-    if not vtype:
+    try:
+        kind = video_types.resolve(args[0])
+    except (OSError, ValueError) as exc:
+        return _fail("usage", str(exc))
+    if not kind:
         print(f"unknown type: {args[0]}", file=sys.stderr)
         cmd_types([], act, out=sys.stderr)
         jsonerr.report("usage", f"unknown type: {args[0]}", "bin/vh types lists them")
         return 2
-    doc = _type_doc(vtype)
+    vtype, doc = kind["id"], kind["reference"]
     slug = args[1]
     t0 = time.time()
     typed = list(args)
 
-    style = effort = aspect = res = parent = wh = watch = outres = lang = frameh = engine = from_arg = ""
+    style = effort = aspect = parent = watch = outres = lang = engine = from_arg = ""
     three = want_json = noinst = False
     i = 2
     opts_help = {
@@ -1114,6 +1081,7 @@ def cmd_new(args, act):
 
     out = sys.stderr if want_json else sys.stdout
     fromdir = None
+    from_frame = ""
     given_list = []
     if from_arg:
         fromdir, err = _project_dir(from_arg)
@@ -1132,15 +1100,9 @@ def cmd_new(args, act):
             elif re.search(r"^- Engine: page", fb, re.M):
                 engine = "page"
         m_out = re.search(r"^- Output: (\d+x\d+)", fb, re.M)
-        fwh = m_out.group(1) if m_out else ""
-        wh_to_aspect = {"1920x1080": "16:9", "1080x1920": "9:16", "1080x1080": "1:1", "1080x1350": "4:5", "1080x1440": "3:4"}
-        if not aspect and not engine and vtype in ("short", "promo", "data", "meme") and fwh in wh_to_aspect:
-            aspect = wh_to_aspect[fwh]
-        if not aspect and vtype == "recap" and fwh in wh_to_aspect and fwh != "1920x1080":
-            aspect = wh_to_aspect[fwh]
+        from_frame = m_out.group(1) if m_out else ""
 
-    if not engine and vtype in ("long", "recap", "tutorial"):
-        engine = "canvas-film"
+    engine = video_types.engine_option(kind, engine)
     if lang not in ("", "zh", "en"):
         return _fail("usage", f"unknown --lang: {lang} (zh | en: the language of the review pages, from the user's first request)")
     if engine not in ("", "canvas-film", "page"):
@@ -1158,88 +1120,12 @@ def cmd_new(args, act):
             return 2
     if (effort or "standard") not in ("quick", "standard", "studio"):
         return _fail("usage", f"unknown effort: {effort} (quick | standard | studio)")
-    if watch not in ("", "phone", "feed", "desktop"):
-        return _fail("usage", f"unknown --watch: {watch} (phone: a vertical phone · feed: landscape in a phone feed, not rotated · desktop: a computer, or a phone turned sideways)")
-    if outres in ("4k", "4K", "2160p"):
-        outres = "4k"
-    elif outres not in ("", "1080p"):
-        return _fail("usage", f"unknown --res: {outres} (1080p | 4k)")
-    if outres == "4k" and not engine and vtype in ("handdrawn", "mv"):
-        return _fail("usage", "--res 4k: the hand-drawn engine (ClaudeAnimationBase) has no 4K output yet; use 1080p, or another engine (engines/README.md)")
-
-    if engine == "canvas-film":
-        if aspect in ("", "16:9", "landscape"):
-            res = "landscape"
-        elif vtype == "recap" and aspect in ("9:16", "portrait"):
-            res, aspect = "portrait", "9:16"
-        elif vtype == "recap" and aspect in ("1:1", "square"):
-            res, aspect = "square", "1:1"
-        elif vtype == "recap" and aspect == "4:5":
-            res, frameh = "portrait", "1350"
-        elif vtype == "recap" and aspect == "3:4":
-            res, frameh = "portrait", "1440"
-        elif vtype == "recap":
-            return _fail("usage", f"unknown aspect: {aspect} (16:9 | 9:16 | 1:1 | 4:5 | 3:4)")
-        else:
-            return _fail("usage", "--aspect: the canvas-film engine draws 16:9 (1920x1080); another frame means editing its template (engines/canvas-film/README.md, 局限)")
-    elif engine == "page":
-        if aspect in ("16:9", "landscape"):
-            res, aspect = "landscape", "16:9"
-        elif aspect in ("9:16", "portrait"):
-            res, aspect = "portrait", "9:16"
-        elif aspect in ("1:1", "square"):
-            res, aspect = "square", "1:1"
-        elif aspect == "4:5":
-            res, frameh = "portrait", "1350"
-        elif aspect == "3:4":
-            res, frameh = "portrait", "1440"
-        elif aspect:
-            return _fail("usage", f"unknown aspect: {aspect} (16:9 | 9:16 | 1:1 | 4:5 | 3:4)")
-        if not res:
-            res = "portrait" if vtype in ("short", "edit") else "landscape"
-    elif aspect:
-        if aspect in ("16:9", "landscape"):
-            res, aspect = "landscape", "16:9"
-        elif aspect in ("9:16", "portrait"):
-            res, aspect = "portrait", "9:16"
-        elif aspect in ("1:1", "square"):
-            res, aspect = "square", "1:1"
-        elif aspect == "4:5":
-            res, frameh = "portrait", "1350"
-        elif aspect == "3:4":
-            res, frameh = "portrait", "1440"
-        else:
-            return _fail("usage", f"unknown aspect: {aspect} (16:9 | 9:16 | 1:1 | 4:5 | 3:4)")
-        if vtype in ("math", "paper"):
-            return _fail("usage", "--aspect: Manim renders 16:9 here; for a vertical film set pixel_width/pixel_height in manim.cfg (engines/README.md, Manim 竖屏)")
-        if vtype in ("handdrawn", "mv"):
-            return _fail("usage", "--aspect: the hand-drawn engine (ClaudeAnimationBase) draws 1920x1080 only")
-        if vtype not in ("short", "promo", "data", "meme"):
-            return _fail("usage", f"--aspect works for short, promo, data and meme (HyperFrames); {vtype} follows its footage (video-types/09-editing-talking-head.md)")
-        if frameh and outres == "4k":
-            return _fail("usage", f"--res 4k: HyperFrames has no 4K preset for {aspect}; it renders 1080x{frameh} only")
-
-    if not res:
-        if vtype == "short":
-            res = "portrait"
-        elif vtype in ("promo", "data", "meme"):
-            res = "landscape"
-    wh = {"portrait": f"1080x{frameh or '1920'}", "square": "1080x1080", "landscape": "1920x1080"}.get(res, "")
-    if not wh:
-        wh = "1080x1920" if vtype == "edit" else "1920x1080" if vtype in ("math", "paper", "handdrawn", "mv") else ""
-    res4k = "1080p, 4k" if outres == "4k" else ""
-    if not watch:
-        if res in ("portrait", "square") or (not res and vtype == "edit"):
-            watch = "phone"
-        elif res == "landscape" and vtype in ("meme", "recap"):
-            watch = "feed"
-        else:
-            watch = "desktop"
-    frame_kind = res or ("landscape" if vtype in ("math", "paper") else "")
-    if watch == "feed" and frame_kind in ("portrait", "square"):
-        return _fail("usage", f"--watch feed is for a landscape film shown in a phone feed; a {aspect or 'vertical'} frame is already --watch phone")
-    if watch == "phone" and frame_kind == "landscape":
-        return _fail("usage", "--watch phone is for a vertical or square frame; a landscape film watched on a phone is --watch feed (in a feed, not rotated) or desktop (turned sideways)")
+    try:
+        spec = video_types.new_spec(kind, engine, aspect, watch, outres, from_frame)
+    except video_types.SpecError as exc:
+        return _fail("usage", str(exc))
+    wh, watch, outres = spec["frame"], spec["watch"], spec["resolution"]
+    scaffold, hf_frame = spec["scaffold"], spec["hf_frame"]
 
     base = _projects_base(parent)
     try:
@@ -1270,7 +1156,7 @@ def cmd_new(args, act):
         elif engine == "page":
             shutil.copy2(ROOT / "engines" / "page" / "template" / "film.html", proj / "film.html")
             shutil.copy2(ROOT / "engines" / "page" / "README.md", proj / "ENGINE_README.md")
-        elif vtype in ("handdrawn", "mv"):
+        elif scaffold == "claude-animation":
             _copy_tree(ROOT / "engines" / "ClaudeAnimationBase", proj, exclude=("node_modules", "out"))
             shutil.move(str(proj / "README.md"), str(proj / "ENGINE_README.md"))
             if noinst:
@@ -1287,40 +1173,9 @@ def cmd_new(args, act):
             shutil.copy2(ROOT / "templates" / f"{name}.md", proj / f"{name}.md")
 
         brief_p = proj / "BRIEF.md"
-        btxt = brief_p.read_text(encoding="utf-8")
-        btxt = btxt.replace("- Type doc: {type doc}", f"- Type doc: `video-types/{doc}.md`", 1)
-        btxt = btxt.rstrip("\n") + f"\n<!-- from {doc}.md -->\n"
-        if wh:
-            btxt = re.sub(r"(?m)^- Output: \{W\}x\{H\},", f"- Output: {wh},", btxt)
-        fps_def = "24" if (not engine and vtype in ("handdrawn", "mv")) else "" if (not engine and vtype == "edit") else "30"
-        if fps_def:
-            btxt = re.sub(r"(?m)^(- Output: [^,]*,) \{fps\} fps,", rf"\1 {fps_def} fps,", btxt)
-        eng_name = {"short": "HyperFrames", "promo": "HyperFrames", "data": "HyperFrames", "meme": "HyperFrames",
-                    "edit": "HyperFrames", "math": "Manim CE", "paper": "Manim CE",
-                    "handdrawn": "ClaudeAnimationBase (p5.brush)", "mv": "ClaudeAnimationBase (p5.brush)"}.get(vtype, "")
-        if not engine and eng_name:
-            btxt = re.sub(r"(?m)^- Engine: \{[^}]*\}", f"- Engine: {eng_name}", btxt)
-        btxt = re.sub(r"(?m)^- Watch on: \{watch\}", f"- Watch on: {watch}", btxt)
-        btxt = re.sub(r"(?m)^- Resolution: \{res\}", f"- Resolution: {res4k or '1080p'}", btxt)
-        btxt = re.sub(r"(?m)^- Review language: zh ", f"- Review language: {lang or 'zh'} ", btxt)
-
-        nframe = "类型文档 Prompt 增量块写的画幅，以及按它算的尺寸（安全框、每行字数、字号），以这一行为准按新画幅重算。"
-        if engine == "canvas-film":
-            if vtype in ("short", "edit"):
-                btxt += f"\n> **画幅 16:9（{wh}，canvas-film 引擎）**：{nframe}\n"
-            if vtype == "recap" and res != "landscape":
-                btxt += f"\n> **画幅 {aspect or res}（{wh}，建项目时用 --aspect 选定）**：页面（`film.html`）还是 16:9，片子走 `edit.json`，`size` 按这一行（`video-types/11-photo-recap.md` 的\"竖屏\"）。{nframe}\n"
-        elif engine == "page":
-            is_default = (vtype in ("short", "edit") and res == "portrait" and not frameh) or (vtype not in ("short", "edit") and res == "landscape" and not frameh)
-            if not is_default:
-                btxt += f"\n> **画幅 {aspect}（{wh}，建项目时用 --aspect 选定）**：{nframe}\n"
-        else:
-            is_default = (not aspect and not frameh) or (vtype == "short" and res == "portrait" and not frameh) or (vtype in ("promo", "data", "meme") and res == "landscape" and not frameh)
-            if not is_default:
-                btxt += f"\n> **画幅 {aspect}（{wh}，建项目时用 --aspect 选定）**：{nframe}\n"
+        btxt = video_types.prepare_brief(brief_p.read_text(encoding="utf-8"), spec["brief"], lang or "zh")
 
         if engine == "canvas-film":
-            btxt = re.sub(r"(?m)^- Engine: \{[^}]*\}", "- Engine: canvas-film (ENGINE_README.md)", btxt)
             note = ("> **本项目用 canvas-film 引擎**（`ENGINE_README.md`，和 `engines/canvas-film/README.md` 是同一份）：镜头、字幕、章节的时间写成挂在旁白字上的 cue，"
                     "`src/50-shots.js` 是这支片子，其余 `src/` 是引擎。现在的 `src/50-shots.js` 和 `audio/timeline.zh.json` 是一支示例片，开工时一起换掉。\n"
                     "> 取帧 `bin/vh frames <项目> --at …`，查字 `bin/vh textcheck <项目>`，成片画面 `bin/vh render <项目>`。\n\n")
@@ -1329,7 +1184,6 @@ def cmd_new(args, act):
             if three:
                 print("   three.js : the Three.js layer in three/ (a pinned three.js with it): FILM.three in src/50-shots.js turns it on (ENGINE_README.md, Three.js 层)", file=out)
         elif engine == "page":
-            btxt = re.sub(r"(?m)^- Engine: \{[^}]*\}", "- Engine: page (ENGINE_README.md)", btxt)
             w_s, h_s = wh.split("x", 1)
             fp = proj / "film.html"
             ft = fp.read_text(encoding="utf-8").replace("width=1920, height=1080", f"width={w_s}, height={h_s}")
@@ -1340,32 +1194,19 @@ def cmd_new(args, act):
                     "> 取帧 `bin/vh frames <项目> --at …`，查每一帧是不是 t 的函数 `bin/vh determinism <项目>`，成片画面 `bin/vh render <项目>`。\n\n")
             btxt = btxt.replace("# BRIEF\n", "# BRIEF\n\n" + note, 1)
             print(f"   engine   : page (ENGINE_README.md) · no engine: film.html is the film, an empty page to replace; bin/vh frames {_rel(proj)} --at 1,5,9 draws it", file=out)
-        else:
-            if vtype in ("short", "promo", "data", "meme"):
-                x = aspect if frameh else res
-                if noinst:
-                    todo = f"bin/vh hf-init {_rel(proj)} {x}"
-                elif cmd_hf_init([str(proj), x], act, out=out) != 0:
-                    todo = f"bin/vh hf-init {_rel(proj)} {x}"
-            elif vtype in ("math", "paper"):
-                print(f"   engine   : Manim → cd {_rel(proj)} && uv init --bare --python 3.12 && uv add manim   (see engines/README.md)", file=out)
-            elif vtype == "edit":
-                print(f"   engine   : HyperFrames → bin/vh hf-init {_rel(proj)} portrait   (or landscape; see video-types/09-editing-talking-head.md)", file=out)
-            if vtype in ("handdrawn", "mv"):
-                note = ("> **本项目用 ClaudeAnimationBase：`ANIMATION_GUIDE.md` 的规则优先于 playbook/03 的运动默认值和 TASTE_CHECKLIST #12。**\n"
-                        "> 卡通语域下，预备动作、挤压拉伸、overshoot、表情 take 和踩拍的 idle 动作都是必需的；不写字的影片可以删掉 Style 里的 Type 一行和 Text rules 一节。\n"
-                        "> 成片输出为 `node render.mjs --clip --out=out/final.mp4`（长片用 `--frames` 再 `--encode --out=out/final.mp4`）。\n\n")
-                btxt = btxt.replace("# BRIEF\n", "# BRIEF\n\n" + note, 1)
+        elif scaffold == "hyperframes":
+            if noinst or cmd_hf_init([str(proj), hf_frame], act, out=out) != 0:
+                todo = f"bin/vh hf-init {_rel(proj)} {hf_frame}"
+        elif scaffold == "manim":
+            print(f"   engine   : Manim → cd {_rel(proj)} && uv init --bare --python 3.12 && uv add manim   (see engines/README.md)", file=out)
+        elif scaffold == "edit-list":
+            print(f"   engine   : HyperFrames → bin/vh hf-init {_rel(proj)} {hf_frame}   (or landscape; see {doc})", file=out)
 
         if effort:
             btxt = re.sub(r"(?m)^- Effort: standard ", f"- Effort: {effort} ", btxt)
             if effort == "quick":
                 rev = proj / "REVIEW.md"
                 rev.write_text(rev.read_text(encoding="utf-8") + f"\n> **Effort: quick**（{today}，建项目时选定）：按 CLAUDE.md\"努力程度\"，人工关卡豁免，直接出片；人点名要拍板的事照样停（导演模式）；需求有歧义时最多问 1 个问题。\n", encoding="utf-8")
-        if vtype in ("math", "paper", "long", "recap"):
-            btxt = re.sub(r"(?m)^- Pace: normal ", "- Pace: relaxed ", btxt)
-        elif vtype == "meme":
-            btxt = re.sub(r"(?m)^- Pace: normal ", "- Pace: brisk ", btxt)
         brief_p.write_text(btxt, encoding="utf-8")
 
         for s in styles:
@@ -1394,13 +1235,11 @@ def cmd_new(args, act):
                 next_step = st["next_step"]
             except (ValueError, KeyError, TypeError) as ve:
                 raise RuntimeError(f"status check returned invalid payload: {ve}") from ve
-            own = {"short": "hyperframes", "promo": "hyperframes", "data": "hyperframes", "meme": "hyperframes",
-                   "edit": "hyperframes", "math": "manim", "paper": "manim", "handdrawn": "ClaudeAnimationBase", "mv": "ClaudeAnimationBase"}
             payload = {
                 "version": 1, "project": activity._text(str(proj)), "id": proj_id, "type": vtype,
-                "doc": f"video-types/{doc}.md", "effort": eff, "lang": lang or "zh",
+                "doc": doc, "effort": eff, "lang": lang or "zh",
                 "frame": wh or None, "watch": watch, "resolution": outres or "1080p",
-                "engine": engine or own.get(vtype),
+                "engine": spec["engine"] or None,
                 "scaffold": {"ok": not todo, "finish": todo or None, "skipped": bool(noinst and todo)},
                 "next": next_step,
             }
@@ -1428,12 +1267,12 @@ def cmd_new(args, act):
         print(f"{NO} created {_rel(proj)}, but its engine's scaffold did not finish; this finishes it: {todo}", file=out)
     else:
         print(f"{OK} created {_rel(proj)}", file=out)
-    print(f"   type doc : video-types/{doc}.md", file=out)
+    print(f"   type doc : {doc}", file=out)
     if wh:
-        fdesc = f"{aspect}, {res}" if frameh else res
+        fdesc = spec["frame_desc"]
         print(f"   frame    : {wh}{f' ({fdesc})' if fdesc else ''}", file=out)
-    if vtype == "recap" and res != "landscape":
-        print(f"              its pages stay 16:9, and the film goes through edit.json at {wh} (video-types/11-photo-recap.md)", file=out)
+    if spec["edit_frame"]:
+        print(f"              its pages stay 16:9, and the film goes through edit.json at {wh} ({doc})", file=out)
     print(f"   watch on : {watch} · {outres or '1080p'}  (text-size floor and readability check: playbook/03 §4)", file=out)
     if styles:
         print(f"   style ref: {', '.join(f'styles/{s}' for s in styles)} (copies in style-refs/; references, not rules: note in DECISIONS.md what each lends)", file=out)

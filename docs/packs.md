@@ -1,6 +1,6 @@
 # 内容包
 
-内容包是带 `pack.json` 的本地文件夹。风格放在 `styles/<name>/`，组件放在 `components/<name>/`，配方和品味文档分别是 `recipes/**/*.md` 和 `taste/**/*.md`。风格、组件和配方沿用 Core 的文件格式。内置内容来自虚拟包 `@core/builtin`，等级为 `verified`。
+内容包是带 `pack.json` 的本地文件夹。风格放在 `styles/<name>/`，组件放在 `components/<name>/`，视频类型放在 `types/<id>/`，配方和品味文档分别是 `recipes/**/*.md` 和 `taste/**/*.md`。风格、组件和配方沿用 Core 的文件格式。内置内容来自虚拟包 `@core/builtin`，等级为 `verified`。
 
 ## 清单
 
@@ -19,7 +19,7 @@
 }
 ```
 
-`id` 的命名空间和包名使用小写字母、数字及连字符，`pack_version` 使用 SemVer，`tier` 可填 `verified`、`community` 或 `draft`。用 `ovh version --json` 查看 Core 的项目格式与接口版本。`pack check` 和 `pack add` 要求项目格式相同，且 Core 的接口版本须达到包声明的最低值。`network_at_render` 记录包对渲染网络的依赖。关卡、预算、素材台账及渲染检查仍由 Core 执行。`types`、`domains`、`sounds` 和 `providers` 可声明，本阶段只检查这些内容的许可和文件大小。
+`id` 的命名空间和包名使用小写字母、数字及连字符，`pack_version` 使用 SemVer，`tier` 可填 `verified`、`community` 或 `draft`。用 `ovh version --json` 查看 Core 的项目格式与接口版本。`pack check` 和 `pack add` 要求项目格式相同，且 Core 的接口版本须达到包声明的最低值。`network_at_render` 记录包对渲染网络的依赖。关卡、预算、素材台账及渲染检查由 Core 执行。`domains`、`sounds` 和 `providers` 可声明，本阶段只检查这些内容的许可和文件大小。
 
 ## 解析顺序
 
@@ -48,3 +48,36 @@
 `pack remove --json` 的 `dirs` 列出撤销链接或卸载所涉及的全部目录，`dir` 给出其中第一项，`installed_remaining` 表示是否还有已安装的副本。
 
 许可填写一个 SPDX 标识符。`styles`、`components`、`sounds` 只能使用 CC0-1.0、CC-BY-4.0、CC-BY-SA-4.0、MIT、Apache-2.0、BSD-2-Clause、BSD-3-Clause、OFL-1.1 或 ISC。拒绝 NC 和 ND，`PRIVATE` 仅限纯 `taste` 包。需要署名或保留通知的许可须附 `CREDITS.md`，默认放在包根目录，也可用 `credits` 指定包内相对路径。使用内容时依照其许可保留署名，并按项目要求登记素材。
+
+## 视频类型
+
+在 `pack.json` 的 `kinds` 加入 `types`，把 `requires.interface` 设为 `3`。每种类型用一个文件夹，例如 `types/demo-explainer/`，内含 `type.json` 和 `TYPE.md`。`TYPE.md` 写该类型的制作方法，可以沿用内置文档的 `## 工作流`、`## 禁止` 和 `## Prompt 增量块` 小节。
+
+```json
+{
+  "version": 1,
+  "id": "demo-explainer",
+  "label": "示例讲解",
+  "aliases": ["demo"],
+  "default_engine": "page",
+  "concept_card_packaging": true,
+  "requires_gate2": true,
+  "payoff": {"seconds": 6, "note": "每 6 秒一个新的视觉回报"}
+}
+```
+
+| 字段 | 用法 |
+|---|---|
+| `version` | `type.json` 的格式版本，必填，当前仅接受数字 `1`。 |
+| `id`、`label`、`aliases`、`num`、`doc` | `id` 必填，须与目录名相同。`label` 默认用 `id`，`aliases` 可填多个短名。`num` 可填两位数字，Core 的编号保留。`doc` 默认是 `TYPE.md`。 |
+| `default_engine`、`engine_label`、`scaffold` | `default_engine` 必填，可用 `hyperframes`、`canvas-film`、`page`、`manim`、`claude-animation` 或 `none`。`engine_label` 由 Core 按引擎给出。`scaffold` 默认与引擎相同，也可为 `hyperframes` 或 `canvas-film` 选 `edit-list`。所有脚手架都由 Core 提供。 |
+| `default_aspect`、`allowed_aspects`、`frame_size` | 默认画幅为 `16:9`，初始像素尺寸按画幅计算。可填 `9:16`、`1:1`、`4:5` 或 `3:4`，以及引擎可接受的 `--aspect` 值。`frame_size` 用 `1920x1080` 这样的字符串。 |
+| `default_resolution`、`allowed_resolutions`、`fps` | 默认 `1080p`。Core 根据引擎接受 `1080p` 和 `4k`。`fps` 默认 `30`，手绘引擎默认 `24`，填 `null` 时由项目填写。 |
+| `default_watch`、`default_pace` | 观看场景可填 `phone`、`feed` 或 `desktop`，默认随画幅。阅读节奏可填 `normal`、`relaxed` 或 `brisk`，默认 `normal`。 |
+| `concept_card_packaging`、`requires_gate2`、`payoff` | 两个开关默认关闭。前者给每张立意卡加两个标题和一个封面栏，后者把分镜列入关卡计划，`quick` 仍按 Core 规则跳过人工审阅。`payoff` 可填正的秒数和说明，供节奏检查读取。 |
+| `experimental`、`brief_intro`、`edit_frame_note`、`aspect_error` | `experimental` 记录类型仍在实验中。补充说明用单行文本，`brief_intro` 是加入 BRIEF 的引用段落列表，`edit_frame_note` 补充剪辑表画幅说明，`aspect_error` 解释该类型拒绝某个画幅的原因。 |
+| `recipe_tags`、`recipe_borrows`、`long_form` | `recipe_tags` 默认允许按类型 ID 标记配方，`recipe_borrows` 可列出筛选时一并查找的类型 ID。`long_form` 默认关闭，开启后状态页按长片提示阅读。 |
+
+用 `ovh pack add DIR --link` 登记后，`ovh types` 会列出带包名的类型，`ovh new demo-explainer sample` 或 `ovh new @example/field-notes:demo-explainer sample` 都可建项目。BRIEF 引用 `@example/field-notes:types/demo-explainer/TYPE.md`，`ovh status --json` 在 `project.type_doc` 中报告该引用。可用 `ovh know --show` 读取引用指向的文档。项目级的包在该项目的上下文中解析。
+
+`ovh types --json` 列出类型定义、来源层 `layer`、包 ID `pack`、全名 `full_name`、文档引用 `reference`、文档路径 `path` 和被盖过的来源 `overrides`。短名和别名按四层规则解析，内置编号和 BRIEF 中已有的内置文档引用仍指向 Core。

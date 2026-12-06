@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "id": "demo-explainer",
+  "default_engine": "page",
+  "scaffold": "setup.sh"
+}

@@ -7,6 +7,7 @@ Chinese labels draw as boxes; the tools still run and say so once.
 import json, os, re, subprocess, sys
 from pathlib import Path
 import projects
+import video_types
 
 ROOT = Path(__file__).resolve().parents[1]
 # a mistake in what a command was given, and a path as the user reads it: tools/projects.py has them; the names stay
@@ -181,14 +182,6 @@ def lang_for(texts, forced=None):
         return forced
     return "zh" if any(has_cjk(t) for t in texts) else "en"
 
-# the pace rule of each video type: "a new payoff every N s" (upper bound), quoted from video-types/*.md
-PAYOFF = {
-    "01": (15.0, "01: 每 5–15 秒一个视觉观点"),
-    "02": (5.0, "02: 之后每 3–5 秒给一个新的视觉回报"),
-    "04": (4.0, "04: 每句歌词对应一个镜头，每镜 1.4–4 秒"),
-    "08": (1.5, "08: 每 0.5–1.5 秒一个硬切"),
-}
-
 def payoff_limit(project, override=None):
     """(seconds or None, where the number comes from). --max wins; then a 'payoff every A–B s' line in BRIEF.md;
     then the type the project was made from (bin/vh new writes '<!-- from NN-….md -->' into BRIEF.md)."""
@@ -199,9 +192,9 @@ def payoff_limit(project, override=None):
     m = re.search(r"payoff every\s*(?:[\d.]+\s*[–-]\s*)?([\d.]+)\s*s", s, re.I)
     if m:
         return float(m.group(1)), f"BRIEF.md: {m.group(0)}"
-    m = re.search(r"<!-- from (\d\d)-", s)
-    if m and m.group(1) in PAYOFF:
-        return PAYOFF[m.group(1)]
+    kind = video_types.from_brief(project, s, annotated_marker=True)
+    if kind and kind["payoff"]:
+        return float(kind["payoff"]["seconds"]), kind["payoff"]["note"]
     return None, "no payoff interval in the type doc: pass --max N to flag long shots"
 
 def load_json(path):

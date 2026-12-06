@@ -69,7 +69,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 import activity, checkrec as C, gatecheck as G, identity, jsonerr, proxy as P, review as R, versions as V   # noqa: E402,E401
-import project_reader as reader, review_feedback as F, standing   # noqa: E402,E401
+import project_reader as reader, review_feedback as F, standing, video_types   # noqa: E402,E401
 from speccheck import output_blanks, spec_line   # noqa: E402
 
 ORDER = ["1", "E0", "E1", "2", "E2", "E3", "E4", "3", "E5"]
@@ -95,7 +95,7 @@ R_CANVAS, R_HANDDRAWN, R_EDIT, R_EDITING = "engines/canvas-film/README.md", "eng
 R_OWN_PAGE = "engines/page/README.md"   # no engine (bin/vh new --engine page): the page contract, the tools and the floors they check
 R_4K = "engines/README.md#出 4K"   # read only for a film delivered in 4K (the BRIEF's Resolution)
 R_TYPE = "playbook/03-motion-design.md#4."   # the text-size floors by Watch on (a floor at every effort), read where the BRIEF is filled
-TYPE_ENGINE = {"01": "manim", "06": "manim", "02": "hf", "03": "hf", "05": "hf", "08": "hf", "09": "hf", "04": "p5", "07": "p5", "10": "canvas", "11": "canvas", "12": "canvas"}
+ENGINE_KEYS = {"hyperframes": "hf", "manim": "manim", "claude-animation": "p5", "canvas-film": "canvas", "page": "page"}
 OWN_STOP = G.OWN_STOP   # what a Director line can keep for the person (x=own), and its stop (tools/gatecheck.py)
 READS = (R_PAGE, R_STOPS, R_READS, R_RECORD, R_SAID, R_DIRECTOR, R_ANIMATIC, R_LONG, R_LOOKDEV, R_ROLES, R_IDEAS, R_CARDS, R_FRAMES, R_PHONE, R_SILENT, R_BUDGET, R_PURE, R_COLOUR, R_AUDIO_QA, R_FACTS,
          R_PITFALLS, R_SCORES, R_LAYERS, R_QUICK, R_NARRATIVE, R_SOUND, R_HF, R_MANIM, R_CANVAS, R_OWN_PAGE, R_HANDDRAWN, R_EDIT, R_EDITING, R_4K, R_TYPE)
@@ -118,10 +118,16 @@ def basics(project):
     brief = reader.strip_comments(raw)
     spec = {k: reader.plain(v) for k, v, _ in reader.bullets(reader.section(brief, r"^Spec", r"^规格"))}
     title = (re.search(r"^#\s+BRIEF\s*[：:—–·|-]+\s*(.+)$", brief, re.M) or [None, ""])[1].strip().strip("\"“”'「」") or project.name   # "# BRIEF：片名", or an older "# BRIEF — 片名"
-    m = re.search(r"video-types/(\d\d-[\w-]+)\.md", brief) or re.search(r"<!-- from (\d\d-[\w-]+)\.md -->", raw)
+    kind = video_types.from_brief(project, raw, legacy_mention=True)
+    external = kind and kind["layer"] != "builtin"
+    name = (kind["full_name"] if external else Path(kind["doc"]).stem) if kind else None
     effort, src = G.effort_of(project)
-    return {"id": identity.id_of(project), "path": str(project), "slug": project.name, "title": title, "type": m.group(1) if m else None, "effort": effort,
-            "effort_from": src, "director": spec.get("Director") or "default", "lang": R.review_lang(project) or "zh", "spec": spec}
+    project_info = {"id": identity.id_of(project), "path": str(project), "slug": project.name, "title": title, "type": name, "effort": effort,
+                    "effort_from": src, "director": spec.get("Director") or "default", "lang": R.review_lang(project) or "zh", "spec": spec,
+                    "_type": kind or {}}
+    if external:
+        project_info["type_doc"] = kind["reference"]
+    return project_info
 
 
 director_stops, director_own = G.director_stops, G.director_own   # the Director line's stops and what it keeps (tools/gatecheck.py)
@@ -448,7 +454,7 @@ def engine_named(proj):
     filled in, the type's own, or None."""
     line = (proj["spec"].get("Engine") or "").lower()
     if not line or "{" in line:
-        return TYPE_ENGINE.get((proj["type"] or "")[:2])
+        return ENGINE_KEYS.get(proj["_type"].get("default_engine"))
     if re.match(r"page\b", line.strip()):
         return "page"
     m = re.search(r"hyperframes|manim|claudeanimationbase|p5|canvas", line)
@@ -478,7 +484,7 @@ def scaffold_todo(project, proj):
     if (project / "film.html").is_file() or (project / "edit.json").is_file():
         return None
     engine = engine_named(proj)
-    if engine == "hf" and (proj["type"] or "")[:2] != "09" and not (project / "hyperframes.json").is_file() and not (project / "index.html").is_file():
+    if engine == "hf" and not footage_edit(proj) and not (project / "hyperframes.json").is_file() and not (project / "index.html").is_file():
         return hf_init(project, proj)
     if engine == "p5" and (project / "render.mjs").is_file() and not (project / "node_modules").is_dir():
         return f"(cd {shown(project)} && npm install)"
@@ -486,7 +492,7 @@ def scaffold_todo(project, proj):
 
 
 def engine_setup(project, proj):
-    """What bin/vh new only names and the first picture needs, when it is not done yet: Manim's project, HyperFrames in type 09."""
+    """What bin/vh new only names and the first picture needs: Manim's project or a HyperFrames scaffold."""
     engine = engine_here(project, proj)
     if engine == "manim" and not (project / "pyproject.toml").is_file():
         return f"(cd {shown(project)} && uv init --bare --python 3.12 && uv add manim)"
@@ -583,12 +589,18 @@ def hf_chrome_note(project, proj):
             f" shown; {chrome_fetch(project)} fetches it beforehand and shows the download)")
 
 
+def footage_edit(proj):
+    kind = proj["_type"]
+    return kind.get("scaffold") == "edit-list" and kind["default_engine"] == "hyperframes"
+
+
 def engine_docs(project, proj):
     """What to read for this project's engine at the first picture: its section or guide, and the edit list's where it goes through one."""
-    kind, engine = (proj["type"] or "")[:2], engine_here(project, proj)
+    kind, engine = proj["_type"], engine_here(project, proj)
     doc = {"canvas": R_CANVAS, "hf": R_HF, "p5": R_HANDDRAWN, "manim": R_MANIM, "page": R_OWN_PAGE}.get(engine)
     k4 = engine == "hf" and re.search(r"4k|2160p|uhd", (proj["spec"].get("Resolution") or "").lower())   # HyperFrames' 4K steps; the others' are in their own docs
-    return [doc, R_EDITING if kind == "09" else None, R_EDIT if kind == "11" or (project / "edit.json").is_file() else None, R_4K if k4 else None]
+    edit_list = (kind and video_types.canvas_edit(kind)) or (project / "edit.json").is_file()
+    return [doc, R_EDITING if footage_edit(proj) else None, R_EDIT if edit_list else None, R_4K if k4 else None]
 
 
 def film_state(project, by_video):
@@ -641,8 +653,9 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
     state = {x["id"]: x["state"] for x in st}
     own = {k: v for k, v in own_unsettled(project, proj).items() if state.get(v) not in ("done", "skipped")}   # what the person keeps, still open
     quick = proj["effort"] == "quick"
-    doc = f"video-types/{proj['type']}.md" if proj["type"] else None
-    long_film = (proj["type"] or "").startswith("10-")
+    kind = proj["_type"]
+    doc = kind.get("reference")
+    long_film = kind.get("long_form", False)
     m = re.search(r"(\d+)\s*s\b", proj["spec"].get("Output") or "")
     if m and int(m.group(1)) > 180:
         long_film = True
@@ -715,9 +728,9 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
 
     def first_scenes():
         """What the first picture is made of: an edit list for a recap, or a cut, with no edit.json yet; else scenes."""
-        kind, chrome = (proj["type"] or "")[:2], hf_chrome_note(project, proj)
-        if kind in ("09", "11") and not (project / "edit.json").is_file():
-            return ("write the cut as edit.json" if kind == "09" else "write the photos and clips in their order as edit.json") + " (engines/EDIT.md), look at its frames, then render a draft" + chrome
+        chrome = hf_chrome_note(project, proj)
+        if kind.get("scaffold") == "edit-list" and not (project / "edit.json").is_file():
+            return ("write the cut as edit.json" if footage_edit(proj) else "write the photos and clips in their order as edit.json") + " (engines/EDIT.md), look at its frames, then render a draft" + chrome
         return "write the scenes, look at their frames, then render a draft" + chrome
 
     two_stop = "2" not in state and not quick   # no storyboard stop: the storyboard is written all the same, and shown on gate ③'s page
@@ -1038,7 +1051,7 @@ def collect(project, now=None, light=False):
                 "delivery": {"master": text(dl.get("master")), "time": text(dl.get("time"))} if dl else None,
                 "check": check_summary(project, *c) if c else None, "version": cur_of.get(rel(project, v))}
     plan = G.plan_of(project)
-    out = {"version": 1, "project": proj, "paused": paused, "waiting_on": waiting_on, "next": nxt, "stations": st,
+    out = {"version": 1, "project": {key: val for key, val in proj.items() if key != "_type"}, "paused": paused, "waiting_on": waiting_on, "next": nxt, "stations": st,
            "stops": {"gates": plan["gates"], "checkpoints": plan["checkpoints"], "line": plan["line"], "costly": [c["say"] for c in plan["costly"]],
                      "kept": plan["kept"], "note": G.plan_note(plan)},
            "review": {"current": cur, "page": cur_stop["page"] if cur_stop else None, "desk": None, "unread": unread,

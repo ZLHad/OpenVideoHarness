@@ -15,9 +15,8 @@ Exit 0: published or initialized. Exit 1: page written with errors, so nothing i
 Exit 2: missing or invalid data, a refused stop, or incorrect usage.
 """
 import argparse, contextlib, json, re, sys
-from pathlib import Path
 
-import activity, jsonerr, review   # noqa: E402,E401
+import activity, jsonerr, review, video_types   # noqa: E402,E401
 import gatecheck   # noqa: E402
 from gatecheck import effort_of, local_md, stop_of   # noqa: E402
 
@@ -32,23 +31,10 @@ CHECKPOINT_WHAT = {  # what a checkpoint puts in front of the person (playbook/0
     "E5": ("锁画面：bin/vh qa 的结果和请听的几处", "the picture lock: bin/vh qa's result and the places to listen to")}
 
 
-PACKAGED = ("02",)   # the types whose concept cards carry 2 titles and a cover layout (video-types/02, playbook/10 §1)
-
-
-def type_of(project):
-    """The project's type number ("02"), as its BRIEF names its type doc or bin/vh new marked it; None when it says none."""
-    try:
-        s = (Path(project) / "BRIEF.md").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-    m = re.search(r"video-types/(\d\d)-[\w-]+\.md", s) or re.search(r"<!-- from (\d\d)-[\w-]+\.md -->", s)
-    return m.group(1) if m else None
-
-
-def skeleton(gate, lang, plan=None, kind=None):
+def skeleton(gate, lang, plan=None, packaging=False):
     """A gate JSON to fill in, for this stop. Each {填：…} says what goes there; bin/vh gate takes it once none is left.
     plan: the film's stops (gatecheck.plan_of); with no gate ② in it, gate ③'s page carries the storyboard.
-    kind: the project's type number (type_of); a type in PACKAGED gets each concept card's titles and cover."""
+    packaging: each concept card carries two draft titles and a cover layout (playbook/10 §5, §6)."""
     zh = lang != "en"
 
     def f(a, b):
@@ -61,7 +47,7 @@ def skeleton(gate, lang, plan=None, kind=None):
              "pro": f("推出的画面、钩子、首尾，各一句一行（JSON 里用 \\n 换行）；写人看得见的东西（「人人见过涨潮，第一秒就有画面」），不写评语（「代入感强」）",
                       "the picture, the hook and the ending it leads to, a sentence a line (\\n in the JSON); what the person will see, not a verdict"),
              "con": f("风险或代价，一句", "its risk or cost, in a sentence")}
-        if kind in PACKAGED:   # what goes out with the film: two draft titles and a cover layout a card (playbook/10 §5, §6)
+        if packaging:
             c["titles"] = [f(f"立意卡 {k} 的标题 {n}（数字和断言在 NOTES.md 有出处）", f"card {k}'s title {n} (its numbers and claims sourced in NOTES.md)") for n in (1, 2)]
             c["cover"] = f(f"立意卡 {k} 的封面版式：playbook/10 第 6 节的 C1–C5 之一，加主文案", f"card {k}'s cover layout: one of playbook/10 §6's C1–C5, and its main words")
         return c
@@ -121,10 +107,11 @@ def init_page(project, gate_arg, shown, as_json=False):
         return jsonerr.fail("usage", f"gate: --init needs the stop it is for: bin/vh gate {shown} 1 --init (1, 2, 3, E0–E5, 2b …)")
     path = project / "out" / "review" / f"gate-{g}.json"
     lang = review.review_lang(project) or "zh"
+    kind = video_types.from_brief(project, legacy_mention=True)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "x", encoding="utf-8") as out:   # "x": never over a page someone wrote
-            out.write(json.dumps(skeleton(g, lang, gatecheck.plan_of(project), type_of(project)), ensure_ascii=False, indent=2) + "\n")
+            out.write(json.dumps(skeleton(g, lang, gatecheck.plan_of(project), bool(kind and kind["concept_card_packaging"])), ensure_ascii=False, indent=2) + "\n")
     except FileExistsError:
         return jsonerr.fail("exists", f"gate: {path} is already there, and --init does not overwrite: edit it, then bin/vh gate {shown} {g}")
     except OSError as e:

@@ -8,6 +8,7 @@ import jsonerr
 import ovh_filelock
 import pack_roots
 import version
+import video_types
 
 HERE = Path(__file__).resolve().parent
 OPEN = {"CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "MIT", "Apache-2.0", "BSD-2-Clause",
@@ -88,7 +89,10 @@ def list_packs(project=None):
         rows.append(row)
         for kind in row["kinds"]:
             source = pack_roots.builtin_root(kind) if pack is core else pack.dir / kind
-            names = list(pack_roots.item_paths(kind, source))
+            if kind == "types" and pack is not core:
+                names = [(entry["id"], doc) for entry, doc in video_types.pack_types(source, bad)]
+            else:
+                names = list(pack_roots.item_paths(kind, source))
             row["counts"][kind] = len(names)
             if active and kind in pack_roots.WIRED:
                 for name, _ in names:

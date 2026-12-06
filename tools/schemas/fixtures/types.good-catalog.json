@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "note": "Built-in video types and their defaults, read by Core for project creation and review.",
+  "types": [
+    {"id": "math", "num": "01", "doc": "video-types/01-math-science-explainer.md", "default_engine": "manim"}
+  ]
+}
