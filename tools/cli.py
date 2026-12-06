@@ -30,6 +30,7 @@ import jsonerr
 import platform_env
 import procutil
 import settings as S
+import style_refs
 import video_types
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -810,77 +811,6 @@ def cmd_doctor(args, _act):
     return _run_py("tools/doctor.py", ["--chrome", chrome, "--hf-chrome", hfc, "--hf-pin", pin, "--webgl", gl, *args])
 
 
-def _parse_styles(raw):
-    out = []
-    for part in raw.split(","):
-        s = part.strip()
-        if not s:
-            continue
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", s) or not (ROOT / "styles" / s / "STYLE.md").is_file():
-            print(f"unknown style: {s}", file=sys.stderr)
-            return None
-        out.append(s)
-    if not out:
-        print("no style given", file=sys.stderr)
-        return None
-    return out
-
-
-def _attach_style(proj_dir, style_slug, out=sys.stdout):
-    proj = Path(proj_dir)
-    old = ""
-    preset_md = proj / "STYLE_PRESET.md"
-    if preset_md.is_file():
-        first = preset_md.read_text(encoding="utf-8").splitlines()[0:1]
-        m = re.search(r" · ([a-z0-9-]+)$", first[0]) if first else None
-        if m:
-            old = m.group(1)
-            (proj / "style-refs" / old).mkdir(parents=True, exist_ok=True)
-            shutil.move(str(preset_md), str(proj / "style-refs" / old / "STYLE.md"))
-            old_tok = proj / "style.tokens.json"
-            if old_tok.is_file():
-                shutil.move(str(old_tok), str(proj / "style-refs" / old / "tokens.json"))
-            print(f"   migrated : styles/{old} was this project's base (the old way); it is now a reference in style-refs/{old}/ — STYLE.md's notes were written as changes to it", file=out)
-    dec_path = proj / "DECISIONS.md"
-    if not dec_path.is_file():
-        shutil.copy2(ROOT / "templates" / "DECISIONS.md", dec_path)
-    dst = proj / "style-refs" / style_slug
-    dst.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / "styles" / style_slug / "STYLE.md", dst / "STYLE.md")
-    shutil.copy2(ROOT / "styles" / style_slug / "tokens.json", dst / "tokens.json")
-
-    brief_path = proj / "BRIEF.md"
-    style_path = proj / "STYLE.md"
-    b = brief_path.read_text(encoding="utf-8")
-    b = re.sub(r"\n\n## Style preset: [^\n]*\n\n```text\n.*?```\n", "", b, flags=re.S)
-    m = re.search(r"^- Style refs \(repo presets\): (.*)$", b, re.M)
-    refs = re.findall(r"styles/([a-z0-9-]+)", m.group(1).split("<!--")[0]) if m else []
-    for r in ([old] if old else []) + [style_slug]:
-        if r not in refs:
-            refs.append(r)
-    line = "- Style refs (repo presets): " + ", ".join(f"`styles/{r}`" for r in refs) + "  <!-- 参考，不是规定：副本在 style-refs/，借了什么记进 DECISIONS.md，和它们不一样不用解释 -->"
-    if m:
-        b = b[:m.start()] + line + b[m.end():]
-    elif "\n## Style\n" in b:
-        b = b.replace("\n## Style\n", "\n## Style\n" + line + "\n", 1)
-    else:
-        b += "\n" + line + "\n"
-    brief_path.write_text(b, encoding="utf-8")
-
-    s = style_path.read_text(encoding="utf-8")
-    s = re.sub(r"\A> 本项目以风格预设 `styles/[^`]*` 为底：[^\n]*\n\n", "", s)
-    s = re.sub(r"\A> 参考的风格预设：[^\n]*\n\n", "", s)
-    note = "> 参考的风格预设：" + "、".join(f"`styles/{r}`" for r in refs) + "（副本在 `style-refs/`）。只是参考：借了什么写进 `DECISIONS.md`，和它们不一样不用解释；本片的风格从立意来，写在下面。\n\n"
-    style_path.write_text(note + s, encoding="utf-8")
-
-    d = dec_path.read_text(encoding="utf-8")
-    today = datetime.date.today().strftime("%Y-%m-%d")
-    for r in ([old] if old else []) + [style_slug]:
-        if f"风格参考 · `styles/{r}`" not in d:
-            d = d.rstrip("\n") + f"\n- {today} 风格参考 · `styles/{r}` — 借了：{{色板 / 字体 / 转场 / 声音 / 质感，写具体；没借就删掉这一行}}\n"
-    dec_path.write_text(d, encoding="utf-8")
-
-
 def _copy_tree(src, dst, exclude=()):
     shutil.copytree(src, dst, symlinks=(sys.platform != "win32"), dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns(*exclude) if exclude else None)
@@ -1009,8 +939,10 @@ def cmd_new(args, act):
         return _fail("usage", "--three is canvas-film's Three.js layer: add --engine canvas-film (engines/canvas-film/README.md, Three.js 层)")
     styles = []
     if style:
-        styles = _parse_styles(style)
-        if styles is None:
+        try:
+            styles = style_refs.resolve(style)
+        except (OSError, ValueError) as exc:
+            print(exc, file=sys.stderr)
             subprocess.run([sys.executable, str(ROOT / "tools" / "styles.py"), "list"], stdout=sys.stderr, env=_child_env())
             jsonerr.report("usage", f"--style {style}: no such preset", "bin/vh style list shows the presets")
             return 2
@@ -1107,8 +1039,7 @@ def cmd_new(args, act):
                 rev.write_text(rev.read_text(encoding="utf-8") + f"\n> **Effort: quick**（{today}，建项目时选定）：按 CLAUDE.md\"努力程度\"，人工关卡豁免，直接出片；人点名要拍板的事照样停（导演模式）；需求有歧义时最多问 1 个问题。\n", encoding="utf-8")
         brief_p.write_text(btxt, encoding="utf-8")
 
-        for s in styles:
-            _attach_style(proj, s, out=out)
+        style_refs.attach(proj, styles, kind=kind, out=out)
         if fromdir:
             sr = _run([sys.executable, str(ROOT / "tools" / "series.py"), "carry", str(fromdir), str(proj), "--given", ",".join(given_list)], capture=True)
             if sr.returncode != 0:
@@ -1173,7 +1104,7 @@ def cmd_new(args, act):
         print(f"              its pages stay 16:9, and the film goes through edit.json at {wh} ({doc})", file=out)
     print(f"   watch on : {watch} · {outres or '1080p'}  (text-size floor and readability check: playbook/03 §4)", file=out)
     if styles:
-        print(f"   style ref: {', '.join(f'styles/{s}' for s in styles)} (copies in style-refs/; references, not rules: note in DECISIONS.md what each lends)", file=out)
+        print(style_refs.summary(item.reference for item in styles), file=out)
     if fromdir:
         extra_s = "" if style else ", style"
         extra_m = "" if style else " STYLE.md,"
@@ -2042,28 +1973,7 @@ def cmd_style(args, _act):
             return 2
         return _run_uv(["pillow"], "tools/style_compare.py", rest)
     if sub == "apply":
-        u = "usage: bin/vh style apply <preset[,preset]> <project>   (bin/vh style list shows the presets)"
-        if any(x in ("-h", "--help") for x in rest):
-            print(u)
-            return 0
-        if len(rest) != 2:
-            print(u, file=sys.stderr)
-            return 2
-        styles = _parse_styles(rest[0])
-        if styles is None:
-            subprocess.run([sys.executable, str(ROOT / "tools" / "styles.py"), "list"], stdout=sys.stderr, env=_child_env())
-            return 2
-        proj, err = _project_dir(rest[1])
-        if not proj:
-            print(err, file=sys.stderr)
-            return 2
-        if not ((proj / "BRIEF.md").is_file() and (proj / "STYLE.md").is_file()):
-            print(f"{_rel(proj)} has no BRIEF.md and STYLE.md: not a bin/vh project", file=sys.stderr)
-            return 2
-        for s in styles:
-            _attach_style(proj, s)
-            print(f"{OK} styles/{s} attached to {_rel(proj)} as a reference (style-refs/{s}/, BRIEF Style refs, a DECISIONS line to fill in)")
-        return 0
+        return style_refs.apply(rest)
     if any(x in ("-h", "--help") for x in args):
         return _run_py("tools/swatch_render.py", args)
     rc = _swatch_deps(args[0])

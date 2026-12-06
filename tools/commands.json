@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 4,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution.",
+  "interface": 5,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs.",
   "stages": [
     {
       "id": "env",
@@ -66,7 +66,8 @@
         "references/repos/",
         "LOCAL.md",
         "CLAUDE.md, AGENTS.md",
-        "the project's copy of its engine, against engines/ (doctor <project>)"
+        "the project's copy of its engine, against engines/ (doctor <project>)",
+        "<project>/.ovh/packs.lock (doctor <project>)"
       ],
       "writes": ["LOCAL.md (--fill-local: its machine lines that still hold the template; LOCAL.example.md copied first when there is none)"],
       "usage": [
@@ -90,7 +91,7 @@
           "text": [
             "a canvas-film or hand-drawn project's copy of its engine against the engine now: changed, missing and extra files and",
             "the command to see a file's diff (read-only; exit 1 when it differs); a HyperFrames project reports its install,",
-            "version and the command to restore its pin if the shared install is missing"
+            "version and the command to restore its pin if the shared install is missing. Warns if the project lock does not verify."
           ]
         }
       ]
@@ -165,10 +166,10 @@
     },
     {
       "name": "pack",
-      "summary": "List, validate, install, link and remove local content packs.",
+      "summary": "List, validate, install, link and remove local content packs, or verify a project's pack and engine lock.",
       "when": "adding styles, motion components, recipe cards or taste documents from another folder",
       "stages": ["env"],
-      "reads": ["<project>/.ovh/packs/", "local pack folders and their pack.json", "the pack store, including links.json (OVH_PACKS_DIR overrides its location)"],
+      "reads": ["<project>/.ovh/packs/", "<project>/.ovh/packs.lock", "local pack folders and their pack.json", "the pack store, including links.json (OVH_PACKS_DIR overrides its location)"],
       "writes": ["the pack store (add, remove): installed pack folders and links.json"],
       "usage": [
         {
@@ -183,13 +184,21 @@
             "remove drops the link if present and reports whether installed copies remain. With no link, it removes every installed version of that ID",
             "remove JSON includes id, layer, dir (the first affected directory), dirs (every affected directory), and installed_remaining"
           ]
+        },
+        {
+          "synopsis": "pack verify <project> [--json]",
+          "text": [
+            "compare the locked packs and HyperFrames with what resolves now. Exit 0 when they match or there is no lock, 1 for differences, 2 for usage.",
+            "JSON reports project, lock, verdict, packs, engines and problems. Each difference gives a code, message and fix command."
+          ]
         }
       ],
       "subcommands": [
         {"name": "list", "summary": "list packs, their items' overrides or conflicts, and problems"},
         {"name": "check", "summary": "validate a local pack and report the result"},
         {"name": "add", "summary": "check and install a local folder, or link it"},
-        {"name": "remove", "summary": "unlink a pack or uninstall all its installed versions"}
+        {"name": "remove", "summary": "unlink a pack or uninstall all its installed versions"},
+        {"name": "verify", "summary": "verify a project's pack and engine lock"}
       ]
     },
     {
@@ -279,6 +288,7 @@
       "stages": ["any"],
       "reads": [
         "<project>/.ovh/project.json",
+        "<project>/.ovh/packs.lock",
         "<project>/out/proxy/ (media: what is there, and whether it is of this film)",
         "<project>/BRIEF.md, REVIEW.md, DECISIONS.md, NOTES.md",
         "<project>/out/review/",
@@ -298,6 +308,7 @@
             "submissions, REVIEW.md's decisions; who is waited on, the latest renders and the last check, open",
             "review items, the material on record and the spend (bin/vh assets), what runs now, and the next step: who has it,",
             "what to do, the commands and the sections to read (tools/status.py; --json: the fields in tools/schemas/output/status.schema.json);",
+            "a lock that fails verification is advisory (pack_lock_warning in JSON);",
             "--light: the quick read bin/vh projects takes of each film, without the asset ledger, the cast and the research (null)"
           ]
         },
@@ -601,6 +612,7 @@
       ],
       "writes": [
         "<project>/.ovh/project.json",
+        "<project>/.ovh/packs.lock, .ovh/.packs-write.lock (when using packs or scaffolding HyperFrames)",
         "projects/<date>-<slug>/ (or under --dir, $OVH_PROJECTS)",
         "<project>/BRIEF.md, STYLE.md, STORYBOARD.md, REVIEW.md, DECISIONS.md, NOTES.md, LESSONS.md, ENGINE_README.md, film.html, src/, node_modules/ (the type's templates and its engine's files)",
         "<project>/three/, style-refs/<id>/, series.json (with --three, --style, --from)"
@@ -1360,10 +1372,12 @@
       "stages": ["2", "1"],
       "reads": [
         "styles/families.json; styles/<preset>/STYLE.md, tokens.json, media/",
-        "tools/media.txt (check, register)"
+        "tools/media.txt (check, register)",
+        "<project>/.ovh/packs.lock (apply)"
       ],
       "writes": [
         "<project>/style-refs/<preset>/, BRIEF.md, STYLE.md, DECISIONS.md (apply)",
+        "<project>/.ovh/packs.lock, .ovh/.packs-write.lock (apply tracks pack styles)",
         "<project>/out/check/style-compare-<a>-<b>….png (compare)",
         "styles/<preset>/media/ (a swatch render: swatch.mp4, poster.jpg, preview.mp4, the portrait pair)",
         "tools/media.txt (register)",
@@ -2079,10 +2093,12 @@
       "stages": ["6", "5"],
       "reads": [
         "components/<name>/slots.json, component.js",
-        "components/<name>/sample/ (sample: through the style swatch renderer)"
+        "components/<name>/sample/ (sample: through the style swatch renderer)",
+        "<project>/.ovh/packs.lock (add)"
       ],
       "writes": [
         "<project>/components/lib/, <project>/components/<name>/ (add)",
+        "<project>/.ovh/packs.lock, .ovh/.packs-write.lock (add tracks pack components)",
         "components/<name>/sample/media/sheet.jpg and swatch.mp4 (sample)"
       ],
       "usage": [
@@ -2119,9 +2135,10 @@
       "summary": "Scaffold HyperFrames into a project safely: the pinned version, no global skills, local fonts, GSAP vendored.",
       "when": "a project that needs HyperFrames and was not made with it (bin/vh new does it for short, promo, data and meme)",
       "stages": ["5"],
-      "reads": [],
+      "reads": ["<project>/.ovh/packs.lock"],
       "writes": [
-        "<dir>/index.html, hyperframes.json, package.json, assets/ (GSAP), node_modules/ (--local-deps)"
+        "<dir>/index.html, hyperframes.json, package.json, assets/ (GSAP), node_modules/ (--local-deps)",
+        "<project>/.ovh/packs.lock, .ovh/.packs-write.lock (records HyperFrames version and mode)"
       ],
       "usage": [
         {

@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import engine_cache as cache  # noqa: E402
 import hf_browser  # noqa: E402
 import ovh_filelock  # noqa: E402
+import packs_lock  # noqa: E402
 import platform_env  # noqa: E402
 
 CACHE = [sys.executable, str(ROOT / "tools/engine_cache.py")]
@@ -181,6 +183,10 @@ def check_projects(tmp, env):
         assert status["source"] == resolution["source"] == "shared" and resolution["version"] == PIN
         assert resolution["folder"] == (Path(env["OVH_ENGINE_CACHE"]) / f"hyperframes@{PIN}").as_posix()
         assert resolution["cli"].endswith("/.bin/hyperframes" + (".cmd" if os.name == "nt" else ""))
+        lock = json.loads((project / packs_lock.LOCK).read_text(encoding="utf-8"))
+        assert lock == {"version": 1, "engines": {"hyperframes": {"version": PIN, "mode": "shared"}}, "packs": []}, lock
+        verified = json.loads(run(entry, "pack", "verify", project, "--json", env=env).stdout)
+        assert verified["engines"]["hyperframes"]["resolved"]["source"] == "shared", verified
         doctor = run(entry, "doctor", project, env=env)
         assert f"HyperFrames {PIN} (shared)" in doctor.stdout, doctor.stdout
     assert len(installs(log)) == before + 1, installs(log)
@@ -201,11 +207,22 @@ def check_projects(tmp, env):
     assert deferred["skipped"] and deferred["finish"].endswith("portrait --local-deps")
     assert "--local-deps" in run(second_entry, "hf-init", offline, "portrait", "--local-deps", "--no-install", env=env).stdout
     assert log.read_bytes() == seeded_log and not (offline / "hyperframes.json").exists()
+    assert not (offline / packs_lock.LOCK).exists()
     run(second_entry, "hf-init", offline, "portrait", "--local-deps", env=env)
     assert cache.bin_path(offline).is_file() and "(local)" in run(second_entry, "doctor", offline, env=env).stdout
+    verified = json.loads(run(second_entry, "pack", "verify", offline, "--json", env=env).stdout)
+    assert verified["engines"]["hyperframes"]["locked"] == {"version": PIN, "mode": "local"}, verified
     local_files = {p.relative_to(offline): p.read_bytes() for p in offline.rglob("*") if p.is_file() and ".ovh" not in p.parts}
     run(second_entry, "hf-init", offline, env=env)
     assert {p.relative_to(offline): p.read_bytes() for p in offline.rglob("*") if p.is_file() and ".ovh" not in p.parts} == local_files
+
+    install_fixture(project, "0.8.82")
+    result = run(second_entry, "pack", "verify", project, "--json", env=env, rc=1)
+    changes = json.loads(result.stdout)["engines"]["hyperframes"]["differences"]
+    assert {d["code"] for d in changes} == {"version_changed", "mode_changed"}, changes
+    assert all(d["fix"] for d in changes)
+    shutil.rmtree(project / "node_modules")
+    run(second_entry, "pack", "verify", project, env=env)
     return projects, second_entry
 
 

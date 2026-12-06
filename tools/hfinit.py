@@ -25,6 +25,7 @@ import tempfile
 from pathlib import Path
 
 import engine_cache as cache
+import packs_lock
 import hf_browser
 import platform_env
 
@@ -183,6 +184,8 @@ def scaffold(argv, *, out=sys.stdout, run=_run):
     npm = platform_env.which("npm")
     try:
         if a.local_deps:
+            if not cache.exact_version(pin):
+                raise ValueError(f"HyperFrames needs an exact version, got {pin!r}")
             npx = platform_env.which("npx")
             if not npx or not npm:
                 raise RuntimeError("hf-init --local-deps needs npm/npx (Node 22+): bin/vh doctor")
@@ -199,7 +202,8 @@ def scaffold(argv, *, out=sys.stdout, run=_run):
             folder = cache.ensure(pin, cwd=target, run=run)
             init = [str(cache.bin_path(folder))]
         print(f"→ scaffolding HyperFrames {pin} ({f'1080x{height} from ' if height else ''}{res}) — pinned, no global skills, telemetry off", file=out)
-        with tempfile.TemporaryDirectory(prefix="vh-hf-") as temp:
+        engine = {"version": pin, "mode": "local" if a.local_deps else "shared"}
+        with packs_lock.record(target, hyperframes=engine), tempfile.TemporaryDirectory(prefix="vh-hf-") as temp:
             work = Path(temp)
             r = run([*init, "init", "hf", "--non-interactive", "--resolution", res], cwd=work, env=cache.HF_ENV, capture=True)
             scaffold_dir = work / "hf"

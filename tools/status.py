@@ -815,6 +815,10 @@ def main(argv):
         if not (project / "BRIEF.md").is_file():
             return jsonerr.fail("no_project", f"status: {project} is not a project (no BRIEF.md)")
     out = collect(project, light=a.light)
+    import packs_lock
+
+    if note := packs_lock.warning(project):
+        out["pack_lock_warning"] = note
     if a.json:
         print(json.dumps(out, ensure_ascii=False, indent=1))
         return 0
@@ -1062,6 +1066,8 @@ def show(o, now):
     if o.get("hyperframes"):
         print(o["hyperframes"]["note"])
     print(f"stops: {o['stops']['note']}")
+    if o.get("pack_lock_warning"):
+        print(o["pack_lock_warning"])
     w = max(len(s["name"]) for s in o["stations"])
     for s in o["stations"]:
         bits = [STATE_WORDS[s["state"]]]

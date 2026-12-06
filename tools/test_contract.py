@@ -18,12 +18,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 import schemalite   # noqa: E402
+import packs_lock   # noqa: E402
 
 SCHEMAS = HERE / "schemas" / "output"
 ALL = ("status", "activity", "versions", "check", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
        "history-save", "history-diff", "history-restore", "gate", "new", "proxy", "thumbs", "words", "settings", "version", "studio",
        "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage", "settings-keys",
-       "pack-list", "pack-check", "pack-remove")
+       "pack-list", "pack-check", "pack-remove", "pack-verify")
 PAGE_TOOLS = ("textcheck", "determinism")   # these draw in a headless Chrome: run when the page tools find one (on CI, always)
 
 
@@ -128,10 +129,14 @@ def outputs(vh, p, z, e, has_film, t, browser):
     linked = vh("pack", "add", str(pack), "--link")
     if linked.returncode:
         return {}, [f"pack fixture: {linked.stderr.strip()}"]
+    lock = {"version": 1, "engines": {}, "packs": [{"id": manifest["id"], "pack_version": manifest["pack_version"],
+            "tier": manifest["tier"], "layer": "linked", "sha256": packs_lock.digest(pack), "used_for": ["taste:example.md"]}]}
+    write(Path(z) / packs_lock.LOCK, json.dumps(lock))
     runs = [("status", ["status", p]), ("status", ["status", z]), ("activity", ["activity", p]), ("activity", ["activity", z]), ("versions", ["versions", p]),
             ("commands", ["commands"]), ("commands", ["commands", "--stage", "8"]),
             ("pack-list", ["pack", "list", "--kind", "taste"]), ("pack-check", ["pack", "check", str(pack)]),
-            ("pack-remove", ["pack", "remove", manifest["id"]]),
+            ("pack-verify", ["pack", "verify", z]), ("pack-verify", ["pack", "verify", p]),
+            ("pack-remove", ["pack", "remove", manifest["id"]]), ("pack-verify", ["pack", "verify", z]), ("status", ["status", z]),
             ("edit-list", ["edit", "list", e]), ("edit-build", ["edit", "build", e]), ("assets-list", ["assets", "list", p]), ("artifacts-list", ["artifacts", "list", p]),
             ("artifacts-list", ["artifacts", "list", z]), ("projects", ["projects"]), ("cancel", ["cancel", p]), ("timeline", ["timeline", p, "--resolved"]), ("timeline", ["timeline", z, "--resolved"]), ("timeline", ["timeline", e, "--resolved"]), ("history", ["history", "list", p]),
             ("history-save", ["history", "save", p]), ("history-diff", ["history", "diff", p]), ("history-restore", ["history", "restore", p, "NOTES.md", "--at", "s1"]), ("gate", ["gate", z, "1", "--page"]), ("new", ["new", "math", "ci-contract-too"]),
@@ -160,7 +165,7 @@ def outputs(vh, p, z, e, has_film, t, browser):
             write(f"{z}/out/draft.mp4", "")
         r = vh(*args, "--json")
         said = " ".join(args).replace(str(Path(p).parent), "…")
-        if r.returncode not in ((0, 1) if name in ("check", "readcheck", "textcheck", "determinism") else (0,)):
+        if r.returncode not in ((0, 1) if name in ("check", "readcheck", "textcheck", "determinism", "pack-verify") else (0,)):
             bad.append(f"{said} --json: exit {r.returncode}: {r.stderr[-300:]}")
             continue
         try:
@@ -194,6 +199,7 @@ def failures(t, p, browser):
         ("gate", 2, "usage", False), ("gate nope", 2, "no_project", True), (f"gate {p} 1", 2, "invalid", True), (f"gate {broken} 1", 2, "invalid", True), (f"gate {p} 1 --wait", 2, "usage", False), (f"gate {p} 1 --init --wait", 2, "usage", True),
         ("new", 2, "usage", False), ("new short", 2, "usage", False), ("new nope x", 2, "usage", True), ("new short x --bogus", 2, "usage", True), ("new short x --effort nope", 2, "usage", True),
         ("new short x --from nope", 2, "no_project", True), ("new math ci-contract", 1, "exists", True),
+        ("pack verify", 2, "usage", True), (f"pack verify {plain}", 2, "no_project", True),
         ("nope", 2, "usage", True), ("statu", 2, "usage", True),
         ("cancel", 2, "usage", False), ("cancel nope", 2, "no_project", True), (f"cancel {p} 7-7", 2, "not_found", True),
         ("timeline nope --resolved", 2, "no_project", False), (f"timeline {plain} --resolved", 2, "no_project", False), (f"timeline {p} xx! --resolved", 2, "usage", False),
