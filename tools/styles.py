@@ -578,16 +578,16 @@ def pad(s, n):
 
 # ── list ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def rows(filters=None, *, builtin_only=False):
-    import packs
+    import pack_roots
 
     fams, tags = families()
     order = {f["id"]: i for i, f in enumerate(fams)}
     reg = registered()
     out = []
-    sources = ((d, packs.BUILTIN, "verified", []) for d in style_dirs()) if builtin_only else (
-        (item.path, item.pack, item.tier, below) for item, below in packs.visible(packs.item_index("styles")))
+    sources = ((d, pack_roots.BUILTIN, "verified", []) for d in style_dirs()) if builtin_only else (
+        (item.path, item.pack, item.tier, below) for item, below in pack_roots.visible(pack_roots.item_index("styles")))
     for d, pack, tier, overrides in sources:
-        st = dict(load(d), external=pack != packs.BUILTIN)
+        st = dict(load(d), external=pack != pack_roots.BUILTIN)
         t = st["tokens"] or {}
         tg = t.get("tags") or {}
         sw = t.get("swatch") or {}
@@ -611,7 +611,7 @@ def rows(filters=None, *, builtin_only=False):
 
 
 def cmd_list(a):
-    import packs
+    import pack_roots
 
     fams, tags = families()
     flt = {"family": a.family, "type": a.type, **{k: getattr(a, k) for k in tags if getattr(a, k, None)}}
@@ -637,7 +637,7 @@ def cmd_list(a):
         sw = r["swatch"]
         media = {"here": f"{sw['duration']:g}s swatch", "release": f"{sw['duration']:g}s in release", "—": "no swatch"}[sw["media"]]
         tg = " ".join(word(k, r["tags"].get(k)) for k in ("pace", "aspect", "cost"))
-        label = r["slug"] if r["pack"] == packs.BUILTIN else f"{r['pack']}:{r['slug']}"
+        label = r["slug"] if r["pack"] == pack_roots.BUILTIN else f"{r['pack']}:{r['slug']}"
         overrides = " · overrides " + ", ".join(r["overrides"]) if r.get("overrides") else ""
         print(f"  {label:22} {pad(r['zh'], 14)} {pad(tg, 16)} {' '.join(r['video_types']):14} {media}{overrides}")
     if not rs:
@@ -786,12 +786,12 @@ def tracked_swatch_problems():
 # ── check ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def pack_problems(root):
     """Check a pack's style metadata and any swatch media shipped with it."""
-    import packs
+    import pack_roots
 
     fams, tags = families()
     types = video_types()
     bad = []
-    for name, path in packs.item_paths("styles", root):
+    for name, path in pack_roots.item_paths("styles", root):
         st = dict(load(path), external=True)
         try:
             problems = meta_problems(st, fams, tags, types)
@@ -807,7 +807,7 @@ def pack_problems(root):
 
 
 def cmd_check(a):
-    import packs
+    import pack_roots
 
     try:
         fams, tags = families()
@@ -815,12 +815,12 @@ def cmd_check(a):
         print(f"✗ {e}")
         return 1
     types = video_types()
-    index = packs.item_index("styles")
+    index = pack_roots.item_index("styles")
     items = [item for matches in index.values() for item in matches]
     if a.slugs:
         try:
-            selected = [packs.find(index, s) for s in a.slugs]
-        except packs.NameConflict as e:
+            selected = [pack_roots.find(index, s) for s in a.slugs]
+        except pack_roots.NameConflict as e:
             return usage(str(e))
         unknown = [s for s, item in zip(a.slugs, selected) if item is None]
         if unknown:
@@ -835,7 +835,7 @@ def cmd_check(a):
         print("- media not checked: no ffmpeg/ffprobe here")
     report, fails = [], 0
     for item in items:
-        st = dict(load(item.path), external=item.pack != packs.BUILTIN)
+        st = dict(load(item.path), external=item.pack != pack_roots.BUILTIN)
         bad = meta_problems(st, fams, tags, types)
         meta_ok = not bad
         notes, nums = [], {}
@@ -850,7 +850,7 @@ def cmd_check(a):
                 except ValueError:
                     pass
         fails += bool(bad)
-        origin = {"pack": item.pack, "tier": item.tier} if item.pack != packs.BUILTIN else {}
+        origin = {"pack": item.pack, "tier": item.tier} if item.pack != pack_roots.BUILTIN else {}
         report.append({"slug": st["slug"], **origin, "problems": bad, "notes": notes, "media": nums})
         if not a.json:
             if bad:
@@ -929,10 +929,10 @@ def cmd_register(a):
 def cmd_spec(a):
     p = Path(a.folder)
     if a.folder.startswith("@") or (p.name == a.folder and not p.exists()):
-        import packs
+        import pack_roots
         try:
-            p = packs.resolve("styles", a.folder) or p
-        except packs.NameConflict as e:
+            p = pack_roots.resolve("styles", a.folder) or p
+        except pack_roots.NameConflict as e:
             return usage(str(e))
     f = p / "tokens.json" if p.is_dir() else p
     try:

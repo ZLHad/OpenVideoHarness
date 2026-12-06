@@ -55,7 +55,7 @@ Exit: 0 fine · 1 check found problems · 2 bad usage (unknown flag or vocabular
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile, unicodedata
 from pathlib import Path
 
-import packs
+import pack_roots
 from platform_env import resolve_exe
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -610,12 +610,12 @@ def rel(p):
 
 
 def not_a_recipe(p):
-    return packs.not_a_recipe(Path(p))
+    return pack_roots.not_a_recipe(Path(p))
 
 
 def library_files(root=LIB):
     """Every recipe and sequence: *.md under recipes/ that is not a doc or a template."""
-    return [path for _, path in packs.item_paths("recipes", root)]
+    return [path for _, path in pack_roots.item_paths("recipes", root)]
 
 
 def load_library(root=LIB):
@@ -754,12 +754,12 @@ def cmd_check(files):
     if flags:
         return usage(f"check takes file names, not options: {' '.join(flags)}")
     lib = load_library()
-    roots = [root for ident, _, _, root in packs.iter_roots("recipes") if ident != packs.BUILTIN]
-    index = packs.item_index("recipes") if files else {}
+    roots = [root for ident, _, _, root in pack_roots.iter_roots("recipes") if ident != pack_roots.BUILTIN]
+    index = pack_roots.item_index("recipes") if files else {}
     todo = []
     for f in files:
         p = Path(f)
-        item = packs.find(index, f) if not p.is_file() else None
+        item = pack_roots.find(index, f) if not p.is_file() else None
         todo.append(item.path if item else p.resolve())
     if not files:
         todo = library_files()
@@ -818,7 +818,7 @@ def parse_span(text, flag):
 
 def listed_cards(kind):
     """Matching cards, with the item that supplied each card and the names it shadows."""
-    for item, below in packs.visible(packs.item_index("recipes")):
+    for item, below in pack_roots.visible(pack_roots.item_index("recipes")):
         try:
             fm, _ = read(item.path)
         except (FMError, OSError, UnicodeDecodeError):
@@ -834,7 +834,7 @@ def listed_cards(kind):
 
 def card_json(item, fm, below, *, sample=False):
     out = dict(fm, path=item.reference)
-    if item.pack != packs.BUILTIN:
+    if item.pack != pack_roots.BUILTIN:
         out.update(pack=item.pack, tier=item.tier)
     if below:
         out["overrides"] = below
@@ -845,7 +845,7 @@ def card_json(item, fm, below, *, sample=False):
 
 
 def card_link(item):
-    return item.reference[len("recipes/"):] if item.pack == packs.BUILTIN else item.reference
+    return item.reference[len("recipes/"):] if item.pack == pack_roots.BUILTIN else item.reference
 
 
 def card_label(item, below):
@@ -1115,7 +1115,7 @@ def cmd_sample(args):
 def cmd_show(args):
     if len(args) != 1 or args[0].startswith("-"):
         return usage("show <id>")
-    path = packs.resolve("recipes", args[0])
+    path = pack_roots.resolve("recipes", args[0])
     if path is None:
         return usage(f"no recipe {args[0]!r} (bin/vh recipes list --ids)")
     print(path.read_text(encoding="utf-8"), end="")
@@ -1142,7 +1142,7 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
-    except packs.NameConflict as e:
+    except pack_roots.NameConflict as e:
         sys.exit(usage(str(e)))
     except (OSError, ValueError) as e:
         print(f"bin/vh recipes: {e}", file=sys.stderr)

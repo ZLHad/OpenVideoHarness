@@ -1,7 +1,7 @@
 {
   "version": 1,
   "interface": 2,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line, except commands with agent_index false). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show.",
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show.",
   "stages": [
     {
       "id": "env",
@@ -167,28 +167,28 @@
       "summary": "List, validate, install, link and remove local content packs.",
       "when": "adding styles, motion components, recipe cards or taste documents from another folder",
       "stages": ["env"],
-      "agent_index": false,
       "reads": ["<project>/.ovh/packs/", "local pack folders and their pack.json", "the pack store, including links.json (OVH_PACKS_DIR overrides its location)"],
       "writes": ["the pack store (add, remove): installed pack folders and links.json"],
       "usage": [
         {
           "synopsis": "pack list [--kind KIND] [--project DIR] [--json]",
-          "text": ["pack IDs, versions, tiers, layers, directories, kinds, counts, overrides and conflicts"]
+          "text": ["pack IDs, versions, tiers, layers, directories, kinds, counts, overrides, conflicts and problems with packs or links.json"]
         },
         {
           "synopsis": "pack check DIR [--json] | pack add DIR [--link] [--force] [--json] | pack remove ID [--json]",
           "text": [
             "check a local pack's manifest and files; JSON reports dir, id, pack_version, tier, kinds, files and verdict",
             "add checks first, then copies the folder or records its path (--link); --force replaces an existing copy or link",
-            "remove drops the link if present, otherwise removes the highest installed version of that ID"
+            "remove drops the link if present and reports whether installed copies remain. With no link, it removes every installed version of that ID",
+            "remove JSON includes id, layer, dir (the first affected directory), dirs (every affected directory), and installed_remaining"
           ]
         }
       ],
       "subcommands": [
-        {"name": "list", "summary": "list packs and their items' overrides or conflicts"},
+        {"name": "list", "summary": "list packs, their items' overrides or conflicts, and problems"},
         {"name": "check", "summary": "validate a local pack and report the result"},
         {"name": "add", "summary": "check and install a local folder, or link it"},
-        {"name": "remove", "summary": "unlink or uninstall the active version of a pack"}
+        {"name": "remove", "summary": "unlink a pack or uninstall all its installed versions"}
       ]
     },
     {

@@ -1,0 +1,16 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/pack-remove.schema.json",
+ "title": "ovh pack remove --json",
+ "type": "object",
+ "required": ["version", "tool", "id", "layer", "dir", "dirs", "installed_remaining"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"enum": ["pack remove"]},
+  "id": {"type": "string"},
+  "layer": {"enum": ["linked", "installed"]},
+  "dir": {"type": "string", "description": "The first folder in dirs."},
+  "dirs": {"type": "array", "items": {"type": "string"}, "description": "Folders unlinked or removed, in descending version order for installed copies."},
+  "installed_remaining": {"type": "boolean"}
+ }
+}

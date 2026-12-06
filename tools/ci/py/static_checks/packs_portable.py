@@ -1,4 +1,5 @@
 """Pack precedence, local storage, validation, and discovery through the native Python entry point."""
+import io
 import json
 import os
 import re
@@ -6,11 +7,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import redirect_stderr
 from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools"))
+import pack_roots  # noqa: E402
 import packs  # noqa: E402
 import schemalite  # noqa: E402
 
@@ -83,7 +86,7 @@ def bad_check(path, message):
 
 
 def check_layers(tmp):
-    store = packs.packs_root()
+    store = pack_roots.packs_root()
     project = tmp / "a project"
     local = manifest(project / ".ovh/packs/examples/local", "@examples/local", ["styles"])
     linked = manifest(tmp / "link with 空格", "@examples/linked", ["styles"])
@@ -104,14 +107,14 @@ def check_layers(tmp):
     links = schemalite.load(store / "links.json")
     assert links == {"version": 1, "links": {"@examples/linked": linked.resolve().as_posix()}}
     assert not any(p.is_symlink() for p in store.rglob("*")), "the link should only be in JSON"
-    order = list(packs.iter_roots("styles", project))
+    order = list(pack_roots.iter_roots("styles", project))
     assert [r[:3] for r in order] == [("@examples/local", "community", "project"), ("@examples/linked", "community", "linked"),
                                      ("@examples/installed", "community", "installed"), ("@core/builtin", "verified", "builtin")], order
     assert order[2][3].parent.name == "installed@2.10.0", order
-    assert packs.resolve("styles", BASE_STYLE, project).parent == local.resolve() / "styles"
-    assert packs.resolve("styles", BASE_STYLE).parent == linked.resolve() / "styles"
-    assert packs.resolve("styles", f"@examples/installed:{BASE_STYLE}").parent.parent.name == "installed@2.10.0"
-    assert packs.resolve("styles", f"@core/builtin:{BASE_STYLE}") == ROOT / "styles" / BASE_STYLE
+    assert pack_roots.resolve("styles", BASE_STYLE, project).parent == local.resolve() / "styles"
+    assert pack_roots.resolve("styles", BASE_STYLE).parent == linked.resolve() / "styles"
+    assert pack_roots.resolve("styles", f"@examples/installed:{BASE_STYLE}").parent.parent.name == "installed@2.10.0"
+    assert pack_roots.resolve("styles", f"@core/builtin:{BASE_STYLE}") == ROOT / "styles" / BASE_STYLE
     result = pack_record("list", "--kind", "styles", "--project", project)
     local_row = result["packs"][0]
     assert local_row["counts"] == {"styles": 1}, local_row
@@ -120,21 +123,82 @@ def check_layers(tmp):
     style(colliding, BASE_STYLE)
     pack_record("add", colliding, "--link")
     try:
-        packs.resolve("styles", BASE_STYLE)
-    except packs.NameConflict as exc:
+        pack_roots.resolve("styles", BASE_STYLE)
+    except pack_roots.NameConflict as exc:
         assert f"@others/extra:{BASE_STYLE}" in str(exc) and f"@examples/linked:{BASE_STYLE}" in str(exc), exc
     else:
         raise AssertionError("a same-layer collision resolved as a short name")
-    assert packs.resolve("styles", f"@others/extra:{BASE_STYLE}").parent.parent == colliding.resolve()
+    assert pack_roots.resolve("styles", f"@others/extra:{BASE_STYLE}").parent.parent == colliding.resolve()
     assert pack_record("list")["packs"][0]["conflicts"]
-    pack_record("remove", "@others/extra")
+    assert pack_record("remove", "@others/extra")["installed_remaining"] is False
     pack_record("remove", "@examples/linked")
     assert (linked / "pack.json").is_file() and (linked / "styles" / BASE_STYLE / "swatch.js").is_file()
-    assert packs.resolve("styles", BASE_STYLE).parent.parent.name == "installed@2.10.0"
-    for ver in ("2.10.0", "2.10.0-rc.10", "2.10.0-rc.2", "2.9.0"):
-        removed = pack_record("remove", "@examples/installed")
-        assert removed["dir"].endswith(f"/installed@{ver}") and not Path(removed["dir"]).exists(), removed
-    assert packs.resolve("styles", BASE_STYLE) == ROOT / "styles" / BASE_STYLE
+    assert pack_roots.resolve("styles", BASE_STYLE).parent.parent.name == "installed@2.10.0"
+
+    pack_record("add", installed, "--link")
+    unlinked = pack_record("remove", "@examples/installed")
+    assert unlinked["layer"] == "linked" and unlinked["dirs"] == [installed.as_posix()], unlinked
+    assert unlinked["installed_remaining"] is True and (installed / "pack.json").is_file(), unlinked
+    assert pack_roots.resolve("styles", BASE_STYLE).parent.parent.name == "installed@2.10.0"
+
+    dirs = [store / "examples" / f"installed@{ver}" for ver in ("2.10.0", "2.10.0-rc.10", "2.10.0-rc.2", "2.9.0")]
+    write(dirs[-1] / "pack.json", "{}")
+    removed = pack_record("remove", "@examples/installed")
+    assert removed["layer"] == "installed" and removed["installed_remaining"] is False, removed
+    assert removed["dirs"] == [d.as_posix() for d in dirs] and removed["dir"] == dirs[0].as_posix(), removed
+    assert not any(d.exists() for d in dirs)
+    assert pack_roots.resolve("styles", BASE_STYLE) == ROOT / "styles" / BASE_STYLE
+
+
+def check_problem_reporting(tmp):
+    store = pack_roots.packs_root()
+    installed = store / "examples" / "portable@1.0.0"
+    manifest(installed, kinds=["styles"], requires={"format": 7, "interface": 3})
+    target = style(installed)
+    newer = store / "examples" / "portable@2.0.0"
+    write(newer / "pack.json", "{}")
+    missing = tmp / "missing"
+    broken = tmp / "broken"
+    write(broken / "pack.json", "{broken")
+    link_map = store / "links.json"
+    packs._write_links(store, {"@examples/missing": missing, "@examples/broken": broken})
+
+    listed = pack_record("list", "--kind", "styles")
+    schema = schemalite.load(ROOT / "tools/schemas/output/pack-list.schema.json")
+    assert not schemalite.problems(schema, listed), listed
+    assert not schemalite.undeclared(schema, listed), listed
+    rows = {r["dir"]: r for r in listed["packs"]}
+    for folder, ident, layer, message in (
+            (missing, "@examples/missing", "linked", "ordinary pack folder"),
+            (broken, "@examples/broken", "linked", "JSON manifest"),
+            (newer, PACK, "installed", "pack.json"),
+            (installed, PACK, "installed", "requires project format 7")):
+        row = rows[folder.as_posix()]
+        assert (row["id"], row["layer"]) == (ident, layer) and any(message in p for p in row["problems"]), row
+    lines = run("pack", "list").stdout.splitlines()
+    assert any("@examples/missing" in line and "ordinary pack folder" in line for line in lines)
+    assert pack_roots.resolve("styles", STYLE) == target
+    bad_check(installed, "requires project format 7")
+    bad_check(installed, "requires interface 3")
+    assert pack_record("add", installed, "--link", rc=1)["error"]["code"] == "invalid"
+
+    malformed = "{bad link map"
+    write(link_map, malformed)
+    warning = io.StringIO()
+    with redirect_stderr(warning):
+        assert pack_roots.resolve("styles", STYLE) == target
+        assert pack_roots.resolve("styles", BASE_STYLE) == ROOT / "styles" / BASE_STYLE
+    assert len(warning.getvalue().splitlines()) == 1 and link_map.as_posix() in warning.getvalue()
+    listed = pack_record("list")
+    assert any(link_map.as_posix() in p for p in listed["problems"]), listed
+    assert not schemalite.problems(schema, listed), listed
+    assert all(r["layer"] != "linked" for r in listed["packs"]), listed
+    assert link_map.as_posix() in run("pack", "list").stdout
+    compatible = manifest(tmp / "compatible")
+    for args in (("add", compatible, "--link"), ("add", compatible), ("remove", PACK)):
+        error = pack_record(*args, rc=1)["error"]
+        assert error["code"] == "invalid" and link_map.as_posix() in error["message"], error
+    assert link_map.read_text(encoding="utf-8") == malformed and installed.is_dir()
 
 
 def check_rules(tmp):
@@ -217,9 +281,19 @@ def check_entry_points(tmp):
     assert spec["spec"] == 1 and spec["duration"] == 5, spec
     project = tmp / "component destination"
     project.mkdir()
+    # A sample outside the copy is checked by pack check. Component add only checks the files it will copy.
+    write(js.parent / "sample" / "swatch.js", "const clock = Date.now();\n")
+    bad_check(folder, "Date.now")
     run("components", "add", project, f"{PACK}:{COMPONENT}")
-    assert (project / "components" / COMPONENT / "component.js").read_bytes() == js.read_bytes()
+    copied = project / "components" / COMPONENT / "component.js"
+    original = js.read_text(encoding="utf-8")
+    assert copied.read_bytes() == js.read_bytes()
     assert (project / "components" / "lib" / "core.js").is_file()
+    for line, problem in (("const clock = Date.now();", "Date.now"),
+                          ("const key = process.env." + "MINIMAX_TOKEN_PLAN_KEY;", "direct read of an API key")):
+        write(js, original + line + "\n")
+        result = run("components", "add", project, f"{PACK}:{COMPONENT}", rc=1)
+        assert problem in result.stderr and copied.read_text(encoding="utf-8") == original, result.stderr
     pack_record("remove", PACK)
     assert (folder / "pack.json").is_file()
     assert not any(s["slug"] == STYLE for s in record("style", "list")["styles"])
@@ -236,7 +310,9 @@ def main():
             check_layers(tmp)
             check_rules(tmp)
             check_entry_points(tmp)
-    print("four layers, SemVer, collisions, link and install lifecycle, pack rules and command discovery")
+            with patch.dict(os.environ, {"OVH_PACKS_DIR": str(tmp / "diagnostics")}):
+                check_problem_reporting(tmp)
+    print("four layers, SemVer, collisions, link and install lifecycle, pack diagnostics, copy checks and command discovery")
 
 
 if __name__ == "__main__":

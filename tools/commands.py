@@ -151,7 +151,7 @@ def brief_text(t, stage=None):
 
 
 def claude_names(t):
-    return " · ".join(c["name"] for c in ordered(t) if c.get("agent_index", True))
+    return " · ".join(c["name"] for c in ordered(t))
 
 
 def write_claude(path, t, check=False):
@@ -205,8 +205,6 @@ def problems(t):
         for k in ("summary", "when"):
             if not isinstance(c.get(k), str) or not c[k].strip():
                 bad.append(f"{where}: no {k}")
-        if not isinstance(c.get("agent_index", True), bool):
-            bad.append(f"{where}: agent_index must be a boolean")
         st = c.get("stages")
         if not isinstance(st, list) or not st or len(set(st)) != len(st) or not set(st) <= known:
             bad.append(f"{where}: stages {st!r} are not distinct ids of the stages list")

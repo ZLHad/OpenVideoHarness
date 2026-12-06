@@ -1,6 +1,8 @@
 """Source checks for direct API key reads, shared by Core CI and content packs."""
 import re
 
+SECRET_NAME = re.compile(r"\b[A-Z][A-Z0-9_]*_(?:API_KEY|ACCESS_TOKEN|AUTH_TOKEN|SECRET_KEY)\b")
+
 
 def env_reads(rel, text, names, *, allowed=()):
     """The lines of one file that read a service's key from the environment, not through tools/keys.py: a key's name

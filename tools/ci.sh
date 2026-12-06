@@ -22,6 +22,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 ROOT=$(pwd)
 VH_BASH=${VH_BASH:-bash}
 export OVH_LOCAL_MD=/dev/null/LOCAL.md   # this machine's LOCAL.md stays out of every check (one that needs it writes its own)
+export OVH_PACKS_DIR=/dev/null/packs    # this machine's own packs stay out of every check (one that needs packs sets its own)
 fails=0
 # each check's time: since the check before it, or since its group began (EPOCHREALTIME in bash 5; whole seconds in 3.2)
 CI_TIMES=() CI_GROUPS=() CI_LAST=0 CI_NOW=0

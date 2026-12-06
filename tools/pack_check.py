@@ -1,22 +1,19 @@
 """Content checks for a manifest that has already passed the pack and file rules."""
-import re
-
-import components
+import component_check
 import keys
-import packs
+import pack_roots
 import purity
 import recipes
 import styles
-from key_policy import env_reads
+from key_policy import SECRET_NAME, env_reads
 
 SCRIPT = {".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".py", ".sh", ".bash", ".ps1", ".html", ".css"}
 JS = {".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".html", ".css"}
-SECRET_NAME = re.compile(r"\b[A-Z][A-Z0-9_]*_(?:API_KEY|ACCESS_TOKEN|AUTH_TOKEN|SECRET_KEY)\b")
 
 
 def source_problems(folder, files, kinds):
     bad = []
-    inert = set(packs.KINDS) - set(packs.WIRED)
+    inert = set(pack_roots.KINDS) - set(pack_roots.WIRED)
     for f in files:
         rel = f.relative_to(folder)
         kind = rel.parts[0]
@@ -41,7 +38,7 @@ def content_problems(folder, manifest, files):
     bad = source_problems(folder, files, kinds)
     if bad:
         return bad
-    checks = {"styles": styles.pack_problems, "components": components.check, "recipes": recipes.pack_problems}
+    checks = {"styles": styles.pack_problems, "components": component_check.check, "recipes": recipes.pack_problems}
     for kind in kinds:
         if kind in checks:
             bad += checks[kind](folder / kind)

@@ -45,7 +45,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-import packs   # noqa: E402
+import pack_roots   # noqa: E402
 import readpath   # noqa: E402
 
 KINDS = ("recipe", "component", "style", "doc", "case")
@@ -96,7 +96,7 @@ def first_sentence(text):
 
 
 def unit(kind, uid, title, file, line, summary, tags, body, item=None, below=()):
-    origin = {"pack": item.pack, "tier": item.tier} if item else {"pack": packs.BUILTIN, "tier": "verified"}
+    origin = {"pack": item.pack, "tier": item.tier} if item else {"pack": pack_roots.BUILTIN, "tier": "verified"}
     if below:
         origin["overrides"] = below
     return {"kind": kind, "id": uid, "title": title, "file": file, "line": line, "summary": summary, **origin,
@@ -140,7 +140,7 @@ def doc_units(path, rel, kind, item=None, below=()):
 def build():
     """Every unit of the index, in a fixed order."""
     units = []
-    for item, below in packs.visible(packs.item_index("recipes")):
+    for item, below in pack_roots.visible(pack_roots.item_index("recipes")):
         f = item.path
         if f.name in ("README.md", "_TEMPLATE.md") or "LICENSES" in f.parts:
             continue
@@ -153,7 +153,7 @@ def build():
         rel = item.reference
         tags = [t for k in RECIPE_TAGS for t in flat(fm.get(k))] + [fm.get("id", f.stem)] + own_tags(body)   # a card's other names too
         units.append(unit("recipe", fm.get("id", f.stem), fm.get("name") or f.stem, rel, 1, fm.get("one_liner", ""), tags, body, item, below))
-    for item, below in packs.visible(packs.item_index("components")):
+    for item, below in pack_roots.visible(pack_roots.item_index("components")):
         f = item.path / "slots.json"
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
@@ -178,7 +178,7 @@ def build():
         for dim, v in (tok.get("tags") or {}).items() if isinstance(tok.get("tags"), dict) else []:
             out += words.get((dim, v), [])
         return [w for w in out if w]
-    for item, below in packs.visible(packs.item_index("styles")):
+    for item, below in pack_roots.visible(pack_roots.item_index("styles")):
         d = item.path
         f = d / "STYLE.md"
         if not f.is_file():
@@ -204,7 +204,7 @@ def build():
             if f.name == "README.md" and kind == "case":
                 continue
             units.extend(doc_units(f, f.relative_to(ROOT).as_posix(), kind))
-    for item, below in packs.visible(packs.item_index("taste")):
+    for item, below in pack_roots.visible(pack_roots.item_index("taste")):
         try:
             units.extend(doc_units(item.path, item.reference, "doc", item, below))
         except (OSError, UnicodeDecodeError):
@@ -280,7 +280,7 @@ def show(target):
     rel, _, want = target.partition("#")
     rel = rel.strip()
     if rel.startswith("@"):
-        f = packs.documentation(rel)
+        f = pack_roots.documentation(rel)
         if f is None:
             return None, None, [], []
     else:
@@ -420,6 +420,6 @@ if __name__ == "__main__":
         sys.exit(main(sys.argv[1:]))
     except BrokenPipeError:
         sys.exit(0)
-    except (packs.PackError, OSError, UnicodeDecodeError) as e:
+    except (OSError, UnicodeDecodeError) as e:
         print(f"bin/vh know: {e}", file=sys.stderr)
         sys.exit(1)
