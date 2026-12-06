@@ -14,7 +14,10 @@ window.__swatch = state;
 
 function readVars() {
   try { const v = window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables(); if (v && typeof v === "object") return v; } catch (e) {}
-  return window.__hfVariables || {};
+  if (window.__hfVariables) return window.__hfVariables;
+  // Standalone page tools load the staged HTML without HyperFrames' runtime.
+  const declared = JSON.parse(document.documentElement.dataset.compositionVariables || "[]");
+  return Object.fromEntries(declared.map(({ id, default: value }) => [id, value]));
 }
 
 function log(level, msg) { try { console[level](`[swatch] ${msg}`); } catch (e) {} }

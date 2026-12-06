@@ -18,7 +18,7 @@ usage: bin/vh components [list] [--json]
           project's engine loads them (HyperFrames: a module script; canvas-film: lib/global.js, then OVH.<name> from
           its classic scripts). Copies made before are replaced: a component is the repo's, not the project's to edit;
           one the project changes is the project's own, under another name
-  sample  render the component's sample (sample/swatch.js) with the style swatch renderer (styles/_swatch/render.sh, a
+  sample  render the component's sample (sample/swatch.js) with the style swatch renderer (tools/swatch_render.py, a
           5 s, 1920x1080 scene; --draft: HyperFrames' draft quality), keep its contact sheet as sample/media/sheet.jpg
           (in the repo: what the component looks like moving, for an agent to read) and the video beside it (not in git)
 --json (list): {"version": 1, "tool", "components": [slots.json …]}. Exit: 0 · 1 check found a problem, a render failed ·
@@ -26,6 +26,8 @@ usage: bin/vh components [list] [--json]
 """
 import json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
+
+from platform_env import resolve_exe
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -52,7 +54,9 @@ def exports_of(name):
     """What component.js exports, through node: {name: kind}, and defaults as JSON."""
     js = ("const m = await import(process.argv[1]); const out = {}; for (const [k, v] of Object.entries(m)) out[k] = typeof v;"
           "console.log(JSON.stringify({ exports: out, defaults: m.defaults ?? null }));")
-    r = subprocess.run(["node", "--input-type=module", "-e", js, (COMP / name / "component.js").as_uri()], capture_output=True, text=True, timeout=60)
+    node = resolve_exe("node")
+    r = subprocess.run([node, "--input-type=module", "-e", js, (COMP / name / "component.js").as_uri()],
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip().splitlines()[-1] if r.stderr.strip() else f"node exited {r.returncode}")
     return json.loads(r.stdout)
@@ -195,7 +199,7 @@ def sample(name, draft):
     try:
         scene = tmp / name   # the renderer names the stage after the folder: the component's name, not "sample"
         shutil.copytree(src, scene, ignore=shutil.ignore_patterns("media"))
-        r = subprocess.run([str(ROOT / "styles" / "_swatch" / "render.sh"), str(scene)] + (["--draft"] if draft else []))
+        r = subprocess.run([sys.executable, str(HERE / "swatch_render.py"), str(scene)] + (["--draft"] if draft else []))
         if r.returncode != 0:
             return 1
         media = src / "media"
@@ -207,11 +211,13 @@ def sample(name, draft):
         at = (slots_of(name).get("sample") or {}).get("at")
         if at:   # the sample's own moments (slots.json sample.at): the middle of a turn, not every half second
             hf = ROOT / "styles" / "_swatch" / "out" / name / "hf.mp4"
-            subprocess.run(["uv", "run", "-q", "--no-project", "--with", "pillow", "python", str(HERE / "sheet.py"), str(hf), str(sheet), "5", "2", "384"],
+            uv = resolve_exe("uv")
+            subprocess.run([uv, "run", "-q", "--no-project", "--with", "pillow", "python", str(HERE / "sheet.py"), str(hf), str(sheet), "5", "2", "384"],
                            env=dict(os.environ, VH_SHEET_AT=",".join(str(x) for x in at)), check=True)
         if sheet.is_file():
             out = media / "sheet.jpg"
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(sheet), "-vf", "scale='min(1600,iw)':-2", "-q:v", "4", str(out)], check=True)
+            ffmpeg = resolve_exe("ffmpeg", "OVH_FFMPEG")
+            subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(sheet), "-vf", "scale='min(1600,iw)':-2", "-q:v", "4", str(out)], check=True)
             print(f"{PROG} sample: {out.relative_to(ROOT)} ({out.stat().st_size // 1024} kB, in the repo) and {(media / 'swatch.mp4').relative_to(ROOT)} (not in git)")
         return 0
     finally:

@@ -35,6 +35,9 @@ still points at is never overwritten), and the commands that upload them are pri
 import argparse, json, math, os, re, shutil, subprocess, sys, tempfile, unicodedata
 from pathlib import Path
 
+import hf_browser
+from platform_env import resolve_exe
+
 ROOT = Path(os.environ.get("OVH_STYLES_ROOT") or Path(__file__).resolve().parent.parent)   # another root: tools/ci.sh's fixtures
 STYLES = ROOT / "styles"
 FAMILIES = STYLES / "families.json"
@@ -111,18 +114,21 @@ def spec_of(tokens, aspect="landscape"):
             "preview": preview, "beats": beats, "samples": samples, "warm": warm}
 
 
-def spec_shell(sp):
-    """render.sh's variables (eval'd there): plain words and numbers only."""
-    beats = json.dumps(sp["beats"], separators=(",", ":")) if sp["beats"] else "null"
-    page = {"w": sp["w"], "h": sp["h"], "dur": sp["duration"], "fps": sp["fps"], "poster": sp["poster"], "spec": sp["spec"],
+def page_spec(sp):
+    return {"w": sp["w"], "h": sp["h"], "dur": sp["duration"], "fps": sp["fps"], "poster": sp["poster"], "spec": sp["spec"],
             "aspect": sp["aspect"], "beats": sp["beats"], "warm": sp["warm"]}
+
+
+def spec_shell(sp):
+    """The swatch spec as shell assignments, for POSIX callers."""
+    beats = json.dumps(sp["beats"], separators=(",", ":")) if sp["beats"] else "null"
     lines = {
         "SPEC": sp["spec"], "ASPECTS": " ".join(sp["aspects"]), "FPS": sp["fps"], "DUR": f'{sp["duration"]:g}',
         "FRAMES": sp["frames"], "W": sp["w"], "H": sp["h"], "OUT_W": sp["out_w"], "OUT_H": sp["out_h"],
         "POSTER_FRAME": sp["poster_frame"], "MP4_LIMIT": sp["mp4_bytes"], "JPG_LIMIT": sp["poster_bytes"],
         "PREVIEW_T": "" if sp["preview"] is None else f'{sp["preview"]:g}', "PREVIEW_W": PREVIEW["size"][0],
         "PREVIEW_H": PREVIEW["size"][1], "PREVIEW_LIMIT": PREVIEW["bytes"], "SAMPLES": " ".join(map(str, sp["samples"])),
-        "PAGE_SPEC": json.dumps(page, separators=(",", ":")), "BEATS": beats,
+        "PAGE_SPEC": json.dumps(page_spec(sp), separators=(",", ":")), "BEATS": beats,
     }
     return "\n".join(f"{k}='{v}'" for k, v in lines.items())
 
@@ -298,7 +304,8 @@ def meta_problems(st, fams, tags, types):
 
 # ── media ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def probe(path):
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,width,height,pix_fmt",
+    ffprobe = resolve_exe("ffprobe", "OVH_FFPROBE")
+    r = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,width,height,pix_fmt",
                         "-of", "json", str(path)], capture_output=True, text=True)
     if r.returncode:
         raise ValueError(r.stderr.strip() or "ffprobe failed")
@@ -307,7 +314,8 @@ def probe(path):
 
 def loudness(path):
     """(integrated LUFS, true peak dBTP) by ffmpeg's ebur128 (BS.1770)."""
-    r = subprocess.run(["ffmpeg", "-nostats", "-hide_banner", "-i", str(path), "-map", "0:a:0", "-af", "ebur128=peak=true",
+    ffmpeg = resolve_exe("ffmpeg", "OVH_FFMPEG")
+    r = subprocess.run([ffmpeg, "-nostats", "-hide_banner", "-i", str(path), "-map", "0:a:0", "-af", "ebur128=peak=true",
                         "-f", "null", "-"], capture_output=True, text=True)
     tail = r.stderr[r.stderr.rfind("Summary:"):]
     i = re.search(r"I:\s+(-?[\d.]+|-inf) LUFS", tail)
@@ -320,7 +328,8 @@ def loudness(path):
 
 def gray(path, t, w=160, h=90):
     """The frame at t as w×h luma bytes."""
-    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.4f}", "-i", str(path), "-frames:v", "1", "-vf",
+    ffmpeg = resolve_exe("ffmpeg", "OVH_FFMPEG")
+    r = subprocess.run([ffmpeg, "-v", "error", "-ss", f"{t:.4f}", "-i", str(path), "-frames:v", "1", "-vf",
                         f"scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"], capture_output=True)
     if r.returncode or len(r.stdout) != w * h:
         raise ValueError(f"could not read the frame at {t:.2f} s")
@@ -460,23 +469,36 @@ def _sha(path):
 
 
 # ── text inside the safe frame ────────────────────────────────────────────────────────────────────────────────────
+def _readcheck(path):
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    return subprocess.run([sys.executable, str(ROOT / "tools" / "readcheck.py"), str(path), "--pace", "brisk"],
+                          capture_output=True, encoding="utf-8", errors="replace", env=env)
+
+
 def text_problems(st, sp, keep=None):
-    """Stage the swatch, run bin/vh textcheck on it, hold every text box to the action-safe frame; readcheck the
+    """Stage the swatch, run textcheck on it, hold every text box to the action-safe frame; readcheck the
     scene's TEXTS when it exports them. (problems, notes)."""
     s = st["slug"]
     bad, notes = [], []
-    vh = [os.environ.get("VH_BASH", "bash"), str(ROOT / "bin/vh")]
     if engine_of(st) == "blender":
-        return blender_text_problems(st, vh, keep)
+        return blender_text_problems(st, keep)
+    node = resolve_exe("node", fallback_bare=False)
+    if not node:
+        return ["textcheck needs Node 22+: bin/vh doctor says how to install it"], notes
     for aspect in sp["aspects"]:
         a = spec_of(st["tokens"], aspect)
-        r = subprocess.run([str(STYLES / "_swatch/render.sh"), s, "--stage-only", "--aspect", aspect], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, str(ROOT / "tools" / "swatch_render.py"), s, "--stage-only", "--aspect", aspect],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode:
             return [f"could not stage the swatch ({aspect}): {(r.stderr or r.stdout).strip().splitlines()[-1:]}"], notes
         key = s if aspect == "landscape" else f"{s}-portrait"
         page = STYLES / "_swatch/out/stage" / key / "index.html"
+        chrome = hf_browser.find_chrome(page.parent)
+        if not chrome:
+            return bad + ["textcheck needs a headless Chrome: install Chrome or Chromium, or set CHROME_PATH"], notes
         out = Path(keep or tempfile.mkdtemp(prefix="vh-styletext.")) / key
-        r = subprocess.run(vh + ["textcheck", str(page), "--out", str(out)], capture_output=True, text=True)
+        r = subprocess.run([node, str(ROOT / "tools" / "textcheck" / "textcheck.mjs"), str(page), "--browser", chrome,
+                            "--out", str(out)], capture_output=True, encoding="utf-8", errors="replace")
         rep = out / "textcheck.json"
         if not rep.is_file():
             bad.append(f"textcheck could not check the {aspect} swatch: {(r.stderr or r.stdout).strip().splitlines()[-1:] or r.returncode}")
@@ -502,24 +524,25 @@ def text_problems(st, sp, keep=None):
         if texts:
             tf = out / "texts.json"
             tf.write_text(json.dumps(texts, ensure_ascii=False), encoding="utf-8")
-            rr = subprocess.run(vh + ["readcheck", str(tf), "--pace", "brisk"], capture_output=True, text=True)
-            if rr.returncode == 1:
+            if _readcheck(tf).returncode == 1:
                 bad.append(f"{aspect}: a text is not on screen long enough to read once (bin/vh readcheck {tf})")
         elif aspect == "landscape" and a["spec"] >= 2:
             notes.append("the scene exports no TEXTS, so readcheck had nothing to time (export them as the template does)")
     return bad, notes
 
 
-def blender_text_problems(st, vh, keep=None):
+def blender_text_problems(st, keep=None):
     """A Blender scene's text is geometry in its frames, so textcheck (which reads canvas text calls) cannot see it: only
     the reads' timing is checked, from the scene's TEXTS (`python3 swatch.py --texts`, after blender_prep.py's scan),
     and the rest is said as a note. (problems, notes)"""
     py = st["dir"] / "swatch.py"
-    r = subprocess.run([sys.executable, str(STYLES / "_swatch/blender_prep.py"), "scan", str(py)], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(STYLES / "_swatch/blender_prep.py"), "scan", str(py)], capture_output=True,
+                       encoding="utf-8", errors="replace")
     if r.returncode:
         return [f"blender_prep.py scan refuses swatch.py: {(r.stdout or r.stderr).strip().splitlines()[-1:]}"], []
-    r = subprocess.run([sys.executable, "-I", str(py), "--texts"], capture_output=True, text=True,
-                       env={"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1"})
+    env = {k: os.environ[k] for k in ("PATH", "SystemRoot") if k in os.environ}
+    r = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(py), "--texts"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     lines = [l for l in r.stdout.strip().splitlines() if l.strip()]
     try:
         texts = json.loads(lines[-1]) if lines else None
@@ -534,8 +557,7 @@ def blender_text_problems(st, vh, keep=None):
     out.mkdir(parents=True, exist_ok=True)
     tf = out / "texts.json"
     tf.write_text(json.dumps(texts, ensure_ascii=False), encoding="utf-8")
-    rr = subprocess.run(vh + ["readcheck", str(tf), "--pace", "brisk"], capture_output=True, text=True)
-    bad = [f"a text is not on screen long enough to read once (bin/vh readcheck {tf})"] if rr.returncode == 1 else []
+    bad = [f"a text is not on screen long enough to read once (bin/vh readcheck {tf})"] if _readcheck(tf).returncode == 1 else []
     return bad, notes
 
 

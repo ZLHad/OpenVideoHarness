@@ -140,7 +140,8 @@ jobs:
           }
           git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
           $changed = git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}" HEAD
-          $hit = $changed | Where-Object { $_ -match '^(bin/|tools/|engines/page/|templates/|styles/|skills/|plugins/|\.github/workflows/ci\.yml$)' }
+          # tools/ covers swatch_render.py and audio/mux.py; styles/ covers styles/_swatch/.
+          $hit = $changed | Where-Object { $_ -match '^(install\.ps1$|bin/|tools/|engines/page/|templates/|styles/|skills/|plugins/|\.github/workflows/ci\.yml$)' }
           if ($hit) {
             "run_e2e=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           } else {
