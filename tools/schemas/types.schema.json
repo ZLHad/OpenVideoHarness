@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Video type or Core video type catalog",
+  "anyOf": [
+    {"$ref": "#/$defs/type"},
+    {"type": "array", "items": {"$ref": "#/$defs/type"}}
+  ],
+  "$defs": {
+    "slug": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+    "aspect": {"enum": ["16:9", "9:16", "1:1", "4:5", "3:4"]},
+    "resolution": {"enum": ["1080p", "4k"]},
+    "type": {
+      "type": "object",
+      "required": ["id", "default_engine"],
+      "properties": {
+        "id": {"$ref": "#/$defs/slug"},
+        "num": {"type": ["string", "null"], "pattern": "^[0-9]{2}$"},
+        "doc": {"type": "string", "pattern": "^(TYPE\\.md|video-types/[0-9]{2}-[a-z0-9-]+\\.md)$"},
+        "aliases": {"type": "array", "items": {"$ref": "#/$defs/slug"}},
+        "label": {"type": "string"},
+        "default_engine": {"enum": ["hyperframes", "canvas-film", "page", "manim", "claude-animation", "none"]},
+        "engine_label": {"type": "string"},
+        "scaffold": {"enum": ["hyperframes", "canvas-film", "page", "manim", "claude-animation", "edit-list", "none"]},
+        "default_aspect": {"$ref": "#/$defs/aspect"},
+        "allowed_aspects": {"type": "array", "items": {"$ref": "#/$defs/aspect"}},
+        "default_resolution": {"$ref": "#/$defs/resolution"},
+        "allowed_resolutions": {"type": "array", "items": {"$ref": "#/$defs/resolution"}},
+        "frame_size": {"type": "string", "pattern": "^[1-9][0-9]*x[1-9][0-9]*$"},
+        "fps": {"type": ["number", "null"]},
+        "default_watch": {"enum": ["phone", "feed", "desktop"]},
+        "default_pace": {"enum": ["normal", "relaxed", "brisk"]},
+        "concept_card_packaging": {"type": "boolean"},
+        "requires_gate2": {"type": "boolean"},
+        "gate2_reason": {
+          "type": "object", "required": ["say", "zh", "en"],
+          "properties": {"say": {"type": "string"}, "zh": {"type": "string"}, "en": {"type": "string"}}
+        },
+        "long_form": {"type": "boolean"},
+        "payoff": {
+          "anyOf": [
+            {"type": "null"},
+            {"type": "object", "required": ["seconds", "note"],
+             "properties": {"seconds": {"type": "number"}, "note": {"type": "string"}}}
+          ]
+        },
+        "experimental": {"type": "boolean"},
+        "brief_intro": {"type": "array", "items": {"type": "string"}},
+        "edit_frame_note": {"type": "string"},
+        "aspect_error": {"type": "string"},
+        "recipe_tags": {"type": "boolean"},
+        "recipe_borrows": {"type": "array", "items": {"$ref": "#/$defs/slug"}}
+      }
+    }
+  }
+}

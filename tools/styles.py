@@ -195,9 +195,15 @@ def families():
     return fams, tags
 
 
-def video_types():
-    """{"01": "math-science-explainer", …} from video-types/NN-*.md."""
-    return {p.name[:2]: p.stem[3:] for p in sorted((ROOT / "video-types").glob("[0-9][0-9]-*.md"))}
+def video_types(extra=()):
+    """Core type numbers and external type numbers or IDs, with their display names."""
+    import video_types as type_manifest
+
+    types = {t["num"]: Path(t["doc"]).stem.partition("-")[2] for t in type_manifest.core_types()}
+    for kind in (*type_manifest.visible(), *extra):
+        if kind.get("layer") != "builtin":
+            types.setdefault(kind["num"] or kind["id"], kind["id"])
+    return types
 
 
 def style_dirs():
@@ -784,12 +790,12 @@ def tracked_swatch_problems():
 
 
 # ── check ────────────────────────────────────────────────────────────────────────────────────────────────────────
-def pack_problems(root):
+def pack_problems(root, type_records=()):
     """Check a pack's style metadata and any swatch media shipped with it."""
     import pack_roots
 
     fams, tags = families()
-    types = video_types()
+    types = video_types(type_records)
     bad = []
     for name, path in pack_roots.item_paths("styles", root):
         st = dict(load(path), external=True)

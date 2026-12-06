@@ -21,6 +21,23 @@
    "doc": "docs/packs.md"
   },
   {
+   "id": "pack-type",
+   "path": ".ovh/packs/<id>/<id>/types/<id>/type.json",
+   "kind": "file",
+   "format": "json",
+   "stages": ["0"],
+   "purpose": "随项目携带的视频类型，供 Core 读取建项目规格、审阅和节奏默认值。",
+   "made_by": "person",
+   "writers": [],
+   "readers": ["pack", "types", "new", "status", "gate", "rhythm", "style", "recipes", "know"],
+   "required": null,
+   "version_key": null,
+   "schema": "tools/schemas/types.schema.json",
+   "stale": null,
+   "clean": "stays",
+   "doc": "docs/packs.md#视频类型"
+  },
+  {
    "id": "brief",
    "path": "BRIEF.md",
    "kind": "file",

@@ -1056,7 +1056,10 @@ def main(argv):
         print("planned (nothing in bin/vh calls these yet)")
         for m, r in planned:
             print_module(m, r)
-    print("- every bin/vh new short|promo|data|meme installs its own pinned HyperFrames into the project (about 140 MB of node_modules)")
+    import video_types
+
+    hf_types = "|".join(kind["id"] for kind in video_types.core_types() if kind["scaffold"] == "hyperframes")
+    print(f"- every bin/vh new {hf_types} installs its own pinned HyperFrames into the project (about 140 MB of node_modules)")
     if first:
         mirrored = os.environ.get("OVH_MIRROR") == "cn"
         print(f"   still to come on first use: {', '.join(first)} (wiki: Getting Started; "

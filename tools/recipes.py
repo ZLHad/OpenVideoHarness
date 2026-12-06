@@ -56,6 +56,7 @@ import hashlib, json, os, re, shutil, subprocess, sys, tempfile, unicodedata
 from pathlib import Path
 
 import pack_roots
+import video_types
 from platform_env import resolve_exe
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -74,7 +75,7 @@ VOCAB = {
                "breath", "accelerate", "punctuate", "hush", "payoff",
                "carry", "enter", "chapter", "refocus",
                "sign-off", "cta"],
-    "types": ["math", "short", "promo", "mv", "data", "paper", "handdrawn", "meme", "long", "recap", "tutorial"],
+    "types": [t["id"] for t in video_types.core_types() if t["recipe_tags"]],
     "engines": ["hyperframes", "canvas", "three", "p5", "manim", "remotion"],
     "aspect": ["landscape", "portrait", "square"],
     "needs": ["ui-page", "ui-element", "text", "number", "series", "photo", "footage", "logo", "3d", "none"],
@@ -358,7 +359,7 @@ def span(v, lo, hi, what):
     return v[0], v[1]
 
 
-def check_field(key, kind, v, fm):
+def check_field(key, kind, v, fm, types=None):
     """Raise FMError when v does not fit kind."""
     vocab = kind.rstrip("+")
     if kind == "id":
@@ -376,9 +377,10 @@ def check_field(key, kind, v, fm):
     elif kind.endswith("+"):
         if not isinstance(v, list) or not v:
             raise FMError(f"{key}: expected a non-empty [list] from the {vocab} vocabulary")
-        bad = [x for x in v if x not in VOCAB[vocab]]
+        words = types if vocab == "types" and types is not None else VOCAB[vocab]
+        bad = [x for x in v if x not in words]
         if bad:
-            raise FMError(f"{key}: unknown {bad} (vocabulary: {', '.join(VOCAB[vocab])})")
+            raise FMError(f"{key}: unknown {bad} (vocabulary: {', '.join(words)})")
         if len(set(v)) != len(v):
             raise FMError(f"{key}: a value is listed twice")
     elif kind in VOCAB:
@@ -492,7 +494,7 @@ def set_sketch_sha(path, sha):
     Path(path).write_text((head if n else head + "\n" + line) + rest, encoding="utf-8")
 
 
-def frontmatter_problems(fm):
+def frontmatter_problems(fm, types=None):
     """Field-by-field problems of one parsed frontmatter (no body, no cross-references)."""
     probs = []
     kind = fm.get("kind", "recipe")
@@ -506,7 +508,7 @@ def frontmatter_problems(fm):
                 probs.append(f"missing field {key!r}")
             continue
         try:
-            check_field(key, chk, fm[key], fm)
+            check_field(key, chk, fm[key], fm, types)
         except FMError as e:
             probs.append(str(e))
     if kind == "recipe":
@@ -517,13 +519,13 @@ def frontmatter_problems(fm):
     return probs
 
 
-def check_file(path, lib=None, *, root=LIB):
+def check_file(path, lib=None, *, root=LIB, types=None):
     """→ (frontmatter or None, [problems]). lib: {id: (path, fm)} of the whole library, for cross-references."""
     try:
         fm, body = read(path)
     except (FMError, OSError, UnicodeDecodeError) as e:
         return None, [str(e)]
-    probs = frontmatter_problems(fm)
+    probs = frontmatter_problems(fm, types)
     kind = fm.get("kind", "recipe")
     heads = [h for h in HEADINGS_OF.get(kind, RECIPE_HEADINGS) if not re.search(rf"^{re.escape(h)}", body, re.M)]
     if heads:
@@ -739,12 +741,18 @@ def library_content_problems(lib, root):
     return probs
 
 
-def pack_problems(root):
+def type_vocabulary(type_records=()):
+    local = (t["id"] for t in (*video_types.visible(), *type_records) if t["recipe_tags"])
+    return list(dict.fromkeys([*VOCAB["types"], *local]))
+
+
+def pack_problems(root, type_records=()):
     local = load_library(root)
     refs = {**load_library(), **local}
+    types = type_vocabulary(type_records)
     bad = []
     for p in library_files(root):
-        _, problems = check_file(p, refs, root=root)
+        _, problems = check_file(p, refs, root=root, types=types)
         bad += [f"recipes/{p.relative_to(root).as_posix()}: {x}" for x in problems]
     return bad + library_content_problems(local, root)
 
@@ -772,7 +780,7 @@ def cmd_check(files):
         n += 1
         root = next((r for r in roots if p.is_relative_to(r)), LIB)
         refs = {**lib, **load_library(root)} if root != LIB else lib
-        fm, probs = check_file(p, refs, root=root)
+        fm, probs = check_file(p, refs, root=root, types=type_vocabulary() if root != LIB else None)
         if probs:
             bad += 1
             print(f"\033[31m✗\033[0m {rel(p)}")
@@ -788,7 +796,6 @@ def cmd_check(files):
 
 
 # ---------------------------------------------------------------- list
-TYPE_BORROWS = {"long": {"paper", "data", "math"}, "recap": {"mv"}, "tutorial": {"promo"}}   # types few cards name yet: --type lists the cards of the types they share a language with
 FILTERS = {  # flag: (frontmatter field, vocabulary or special)
     "--intent": ("intent", "intent"), "--family": ("family", "family"), "--role": ("role", "role"),
     "--type": ("types", "types"), "--engine": ("engines", "engines"), "--aspect": ("aspect", "aspect"),
@@ -976,14 +983,21 @@ def cmd_list(args):
                 return usage(str(e))
         else:
             vals = [v for v in val.split(",") if v]
-            bad = [v for v in vals if v not in VOCAB[voc]]
+            words = type_vocabulary() if voc == "types" else VOCAB[voc]
+            bad = [v for v in vals if v not in words]
             if bad or not vals:
-                return usage(f"{a}: unknown {bad or val!r}; known: {', '.join(VOCAB[voc])}")
+                return usage(f"{a}: unknown {bad or val!r}; known: {', '.join(words)}")
             want[a] = set(vals)
-            if a == "--type" and want[a] & set(TYPE_BORROWS):
-                also = sorted({x for v in want[a] for x in TYPE_BORROWS.get(v, ())} - want[a])
-                print(f"bin/vh recipes: --type {val}: also the cards for {', '.join(also)} (few are tagged {val} yet; recipes/README.md, 词表)", file=sys.stderr)
-                want[a] |= set(also)
+            if a == "--type":
+                try:
+                    kinds = [video_types.resolve(v) for v in vals]
+                except pack_roots.NameConflict as e:
+                    return usage(str(e))
+                borrowed = {x for t in kinds if t for x in t["recipe_borrows"]}
+                if borrowed:
+                    also = sorted(borrowed - want[a])
+                    print(f"bin/vh recipes: --type {val}: also the cards for {', '.join(also)} (few are tagged {val} yet; recipes/README.md, 词表)", file=sys.stderr)
+                    want[a] |= set(also)
     out = out or "table"
     if seqs:
         if grammar is not None:

@@ -45,7 +45,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-import pack_roots   # noqa: E402
+import pack_roots, video_types   # noqa: E402,E401
 import readpath   # noqa: E402
 
 KINDS = ("recipe", "component", "style", "doc", "case")
@@ -200,6 +200,16 @@ def build():
         units.append(unit("style", d.name, head.group(1).strip() if head else d.name, f"{item.reference}/STYLE.md", 1,
                           one.group(1).strip() if one else first_sentence(text), tags, text, item, below))
     for folder, kind in (("playbook", "doc"), ("video-types", "doc"), ("engines", "doc"), ("cases", "case")):
+        if folder == "video-types":
+            for entry in video_types.core_types():
+                units.extend(doc_units(Path(entry["path"]), entry["reference"], kind))
+            for item, entry, below in video_types.visible_items():
+                if item.pack != pack_roots.BUILTIN:
+                    try:
+                        units.extend(doc_units(item.path, entry["reference"], kind, item, below))
+                    except (OSError, UnicodeError):
+                        continue
+            continue
         for f in sorted((ROOT / folder).glob("*.md")):
             if f.name == "README.md" and kind == "case":
                 continue
@@ -280,7 +290,11 @@ def show(target):
     rel, _, want = target.partition("#")
     rel = rel.strip()
     if rel.startswith("@"):
-        f = pack_roots.documentation(rel)
+        if rel.partition(":")[2].startswith("types/"):
+            entry = video_types.resolve(rel)
+            f = Path(entry["path"]) if entry else None
+        else:
+            f = pack_roots.documentation(rel)
         if f is None:
             return None, None, [], []
     else:

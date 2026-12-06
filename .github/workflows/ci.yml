@@ -141,7 +141,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
           $changed = git diff --no-renames --name-only "${{ github.event.pull_request.base.sha }}" HEAD
           # tools/ covers swatch_render.py and audio/mux.py; styles/ covers styles/_swatch/.
-          $hit = $changed | Where-Object { $_ -match '^(install\.ps1$|bin/|tools/|engines/page/|templates/|styles/|skills/|plugins/|\.github/workflows/ci\.yml$)' }
+          $hit = $changed | Where-Object { $_ -match '^(install\.ps1$|bin/|tools/|engines/page/|templates/|styles/|video-types/|skills/|plugins/|\.github/workflows/ci\.yml$)' }
           if ($hit) {
             "run_e2e=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           } else {
@@ -202,3 +202,4 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           python tools/ci/py/static_checks/packs_portable.py
+          python tools/ci/py/static_checks/video_types_portable.py

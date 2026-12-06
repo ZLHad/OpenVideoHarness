@@ -4,6 +4,7 @@ new_checks() {   # bin/vh new: how a type may be written; a scaffold that fails 
   # --json. Stand-ins for npx and npm, no network
   local t p q a b c d e x rc rc2 rc3
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
+  if a=$(VH_BASH="$VH_BASH" python3 "$ROOT/tools/ci/py/new_checks/new_tree.py" vh 2>&1 </dev/null); then ok "$a"; else bad "$a"; fi
   a=""
   for x in math 01 01-math-science-explainer math-science-explainer video-types/01-math-science-explainer.md; do
     rm -rf "$t/ty"; vh new "$x" ty --dir "$t/ty" >/dev/null 2>&1 || a="$a | $x: exit $?"

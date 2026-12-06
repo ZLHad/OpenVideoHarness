@@ -5,6 +5,7 @@ import pack_roots
 import purity
 import recipes
 import styles
+import video_types
 from key_policy import SECRET_NAME, env_reads
 
 SCRIPT = {".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".py", ".sh", ".bash", ".ps1", ".html", ".css"}
@@ -38,8 +39,13 @@ def content_problems(folder, manifest, files):
     bad = source_problems(folder, files, kinds)
     if bad:
         return bad
-    checks = {"styles": styles.pack_problems, "components": component_check.check, "recipes": recipes.pack_problems}
-    for kind in kinds:
-        if kind in checks:
-            bad += checks[kind](folder / kind)
+    type_records = []
+    if "types" in kinds:
+        type_records = [t for t, _ in video_types.pack_types(folder / "types", bad)]
+    if "styles" in kinds:
+        bad += styles.pack_problems(folder / "styles", type_records)
+    if "components" in kinds:
+        bad += component_check.check(folder / "components")
+    if "recipes" in kinds:
+        bad += recipes.pack_problems(folder / "recipes", type_records)
     return bad

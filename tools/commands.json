@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 2,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show.",
+  "interface": 3,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types.",
   "stages": [
     {
       "id": "env",
@@ -557,9 +557,10 @@
       "writes": [],
       "usage": [
         {
-          "synopsis": "types",
+          "synopsis": "types [--json]",
           "text": [
-            "list video types and their docs"
+            "list video types and their docs, with qualified names for types from packs;",
+            "--json: an array of type definitions with pack, layer, tier, full_name, reference, path and overrides"
           ]
         }
       ]
@@ -607,8 +608,8 @@
         {
           "synopsis": "new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] [--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] [--engine canvas-film [--three] | --engine page] [--from <project>] [--dir <folder>] [--no-install] [--json]",
           "text": [
-            "create projects/<date>-<slug> from templates (+ engine: p5 for handdrawn/mv, HyperFrames for short/promo/data/meme);",
-            "<type>: the short name, its number (02), its doc's name (02-knowledge-short) or that name's stem (knowledge-short);",
+            "create projects/<date>-<slug> from the templates and the type's built-in engine scaffold;",
+            "<type>: the short name, its number (02), its doc's name or path (02-knowledge-short), an alias (knowledge-short), or @ns/pack:<id>;",
             "a scaffold step that fails (HyperFrames' init, npm install): the project stays, the command that finishes it is said, exit 1;",
             "--no-install: no network now: those two steps are left out on purpose, the command that installs the engine later is said (bin/vh status names it too), exit 0;",
             "--json: {\"version\": 1, \"project\", \"type\", \"doc\", \"effort\", \"lang\", \"frame\", \"watch\", \"resolution\", \"engine\", \"scaffold\": {\"ok\", \"finish\", \"skipped\"}, \"next\"} on stdout (next is bin/vh status's next_step), the lines a person reads on stderr;",

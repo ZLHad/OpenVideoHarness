@@ -22,6 +22,7 @@ STYLE = "pack-portable-style"
 COMPONENT = "pack-portable-component"
 RECIPE = "pack-portable-recipe"
 PACK = "@examples/portable"
+UNSUPPORTED_INTERFACE = packs._compatibility()[1] + 1
 
 
 def write(path, text):
@@ -153,7 +154,7 @@ def check_layers(tmp):
 def check_problem_reporting(tmp):
     store = pack_roots.packs_root()
     installed = store / "examples" / "portable@1.0.0"
-    manifest(installed, kinds=["styles"], requires={"format": 7, "interface": 3})
+    manifest(installed, kinds=["styles"], requires={"format": 7, "interface": UNSUPPORTED_INTERFACE})
     target = style(installed)
     newer = store / "examples" / "portable@2.0.0"
     write(newer / "pack.json", "{}")
@@ -179,7 +180,7 @@ def check_problem_reporting(tmp):
     assert any("@examples/missing" in line and "ordinary pack folder" in line for line in lines)
     assert pack_roots.resolve("styles", STYLE) == target
     bad_check(installed, "requires project format 7")
-    bad_check(installed, "requires interface 3")
+    bad_check(installed, f"requires interface {UNSUPPORTED_INTERFACE}")
     assert pack_record("add", installed, "--link", rc=1)["error"]["code"] == "invalid"
 
     malformed = "{bad link map"
@@ -211,8 +212,8 @@ def check_rules(tmp):
     bad_check(folder, "NC and ND")
     manifest(folder, kinds=["taste"], license_id="CC-BY-ND-4.0")
     bad_check(folder, "NC and ND")
-    manifest(folder, kinds=["taste"], requires={"format": 1, "interface": 3})
-    bad_check(folder, "requires interface 3")
+    manifest(folder, kinds=["taste"], requires={"format": 1, "interface": UNSUPPORTED_INTERFACE})
+    bad_check(folder, f"requires interface {UNSUPPORTED_INTERFACE}")
     manifest(folder, kinds=["taste"], license_id="made-up-license")
     bad_check(folder, "SPDX")
     manifest(folder, kinds=["taste"], license_id="MIT")

@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 CORE = HERE.parent
 BUILTIN = "@core/builtin"
 KINDS = ("styles", "components", "recipes", "types", "domains", "sounds", "providers", "taste")
-WIRED = ("styles", "components", "recipes", "taste")
+WIRED = ("styles", "components", "recipes", "types", "taste")
 ID = re.compile(r"@[a-z0-9-]+/[a-z0-9-]+")
 MAX_BYTES = 8_000_000
 _warned_links = False
@@ -103,6 +103,33 @@ def read_file(path, *, root):
         data = f.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise ValueError(f"{path.as_posix()}: over 8 MB")
+    return data
+
+
+@lru_cache(maxsize=None)
+def _content_schema(name):
+    return schemalite.load(HERE / "schemas" / name)
+
+
+def read_json(path, schema, *, root=None):
+    """Read schema-checked content, with the pack's file constraints when it has a root."""
+    try:
+        data = read_file(path, root=root) if root is not None else path.read_bytes()
+        value = json.loads(data.decode("utf-8"))
+    except (UnicodeError, RecursionError, json.JSONDecodeError):
+        raise ValueError("expected UTF-8 JSON") from None
+    bad = schemalite.problems(_content_schema(schema), value)
+    if bad:
+        raise ValueError("\n".join(bad))
+    return value
+
+
+@lru_cache(maxsize=1)
+def builtin_types():
+    root = builtin_root("types")
+    data = read_json(root / "types.json", "types.schema.json")
+    if not isinstance(data, list) or not data:
+        raise ValueError("video-types/types.json: expected a nonempty array")
     return data
 
 
@@ -230,6 +257,8 @@ def builtin_root(kind):
         return Path(os.environ.get("OVH_STYLES_ROOT") or CORE).resolve() / kind
     if kind == "components":
         return Path(os.environ.get("OVH_COMPONENTS") or CORE / kind).resolve()
+    if kind == "types":
+        return CORE / "video-types"
     return CORE / kind
 
 
@@ -278,6 +307,14 @@ def item_paths(kind, root):
         for d in _dirs(root):
             if _plain_file(d / "slots.json"):
                 yield d.name, d
+    elif kind == "types":
+        if root == builtin_root(kind):
+            for entry in builtin_types():
+                yield entry["id"], CORE / entry["doc"]
+        else:
+            for d in _dirs(root):
+                if not d.name.startswith(("_", ".")):
+                    yield d.name, d / "TYPE.md"
     elif kind in ("recipes", "taste"):
         if plain_dir(root):
             for f in sorted(files_under(root)):

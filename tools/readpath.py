@@ -36,19 +36,23 @@ counts is missing, so the table cannot quietly shrink.
 import json, re, sys
 from pathlib import Path
 
+import video_types
+
 ROOT = Path(__file__).resolve().parent.parent
-ENGINE = {"01": "Manim", "02": "HyperFrames", "03": "HyperFrames", "04": "ClaudeAnimationBase", "05": "HyperFrames",
-          "06": "Manim", "07": "ClaudeAnimationBase", "08": "HyperFrames", "09": "HyperFrames", "10": "canvas-film", "11": "canvas-film", "12": "canvas-film"}   # what bin/vh new sets up
-GUIDE = {"04": ("engines/ClaudeAnimationBase/ANIMATION_GUIDE.md",), "07": ("engines/ClaudeAnimationBase/ANIMATION_GUIDE.md",),
-         "09": ("engines/editing.md",), "10": ("engines/canvas-film/README.md",), "11": ("engines/canvas-film/README.md", "engines/EDIT.md"),
-         "12": ("engines/canvas-film/README.md",)}
+ENGINE = {"manim": "Manim", "hyperframes": "HyperFrames", "claude-animation": "ClaudeAnimationBase", "canvas-film": "canvas-film"}
+GUIDE = {"claude-animation": "engines/ClaudeAnimationBase/ANIMATION_GUIDE.md", "canvas-film": "engines/canvas-film/README.md",
+         "page": "engines/page/README.md"}
 
 def text(rel):
     p = ROOT / rel
+    if str(rel).startswith("@"):
+        kind = video_types.resolve(str(rel))
+        if kind:
+            p = Path(kind["path"])
     if not p.is_file(): sys.exit(f"readpath: {rel} is missing")
     return p.read_text(encoding="utf-8")
 
-def sections(rel, *prefixes):
+def sections(rel, *prefixes, required=True):
     """The level-2 sections of a markdown file whose heading starts with each prefix, each up to the next ## heading.
     Every prefix must match: a renamed heading stops the script instead of dropping out of the count."""
     found, out, keep = set(), [], False
@@ -58,7 +62,7 @@ def sections(rel, *prefixes):
             keep = bool(hit); found.update(hit)
         if keep: out.append(line)
     missing = [p for p in prefixes if p not in found]
-    if missing: sys.exit(f"readpath: {rel} has no '## ' section starting with {', '.join(missing)}")
+    if missing and required: sys.exit(f"readpath: {rel} has no '## ' section starting with {', '.join(missing)}")
     return "".join(out)
 
 def upto(rel, heading):
@@ -152,23 +156,26 @@ def routed(rel):
 
 def table():
     base = len(text("CLAUDE.md")) + len(sections("playbook/03-motion-design.md", "4.")) + len(text("templates/TASTE_CHECKLIST.md"))
-    docs = sorted((ROOT / "video-types").glob("[0-9][0-9]-*.md"))
-    if not docs: sys.exit("readpath: no type docs in video-types/")
+    types = [*video_types.core_types(), *(t for t in video_types.visible() if t["layer"] != "builtin")]
     std_effort = len(effort("standard"))
     later = len(routed("playbook/01-pipeline.md")) + len(routed("playbook/02-verification.md"))   # read at the stops, by the first draft
     rows = []
-    for doc in docs:
-        rel = f"video-types/{doc.name}"; n = doc.name[:2]
-        if n not in ENGINE: sys.exit(f"readpath: {rel}: no engine for type {n}; add it to ENGINE (and GUIDE if it has a guide)")
-        engine = len(sections("engines/README.md", ENGINE[n])) + sum(len(text(g)) for g in GUIDE.get(n, ()))
+    for kind in types:
+        rel, engine_id = kind["reference"], kind["default_engine"]
+        core = kind["layer"] == "builtin"
+        engine = len(sections("engines/README.md", ENGINE[engine_id])) if engine_id in ENGINE else 0
+        if engine_id in GUIDE:
+            engine += len(text(GUIDE[engine_id]))
+        if kind["scaffold"] == "edit-list":
+            engine += len(text("engines/EDIT.md" if video_types.canvas_edit(kind) else "engines/editing.md"))
         quick = base + engine + len(effort("quick")) + sum(len(x) for x in (
-            text("playbook/quick.md"), sections(rel, "工作流", "禁止", "Prompt 增量块"),
+            text("playbook/quick.md"), sections(rel, "工作流", "禁止", "Prompt 增量块", required=core),
             sections("playbook/12-ideation.md", "3.", "7."), sections("playbook/02-verification.md", "手机测试")))
         start = base + engine + len(body(rel)) + len(text("playbook/12-ideation.md")) + len(upto("playbook/01-pipeline.md", "## 努力程度")) + std_effort
         standard = start + later
         sound = standard + len(text("playbook/04-audio.md"))
         top = sound + sum(len(text(f"playbook/{f}")) for f in ("09-narrative.md", "10-hooks-and-packaging.md", "11-composition.md"))
-        rows.append({"type": doc.stem, "quick": quick, "start": start, "standard": standard, "sound": sound, "max": top, "engine": engine})
+        rows.append({"type": Path(rel).stem if core else kind["full_name"], "quick": quick, "start": start, "standard": standard, "sound": sound, "max": top, "engine": engine})
     card = len(text("engines/page/README.md"))   # no engine: the card instead of the type doc and the engine docs
     start = base + card + std_effort + len(upto("playbook/01-pipeline.md", "## 努力程度"))
     sound = start + later + len(text("playbook/04-audio.md"))

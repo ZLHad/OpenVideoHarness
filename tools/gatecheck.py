@@ -39,6 +39,8 @@ with what to write · 2 not inside a project.
 import json, os, re, sys
 from pathlib import Path
 
+import video_types
+
 ROOT = Path(__file__).resolve().parent.parent
 PLACEHOLDER = re.compile(r"\{[^}]*\}")
 GATE1 = re.compile(r"(?:^|·\s*)(?:关卡|Gate)\s*(?:①|1)(?![\d])", re.I)
@@ -319,7 +321,8 @@ OWN_STOP = {"concept": "1", "spec": "1", "outline": "1", "style": "1", "hook": "
 HEAVY_3D = re.compile(r"blender|three\.?js|\bthree\b|\b3d\b|webgl|path[- ]?trac", re.I)
 MANIM_FINAL = re.compile(r"(1080|1440|1920|2160|3840)p")   # media/videos/<scene>/1080p30: the folder is named by the height, so 1920p30 is a vertical 1080p
 FAILED_FILM = re.compile(r"\.failed(-\d+)?$", re.I)        # a film bin/vh patch kept because a check failed (tools/proxy.py's is_failed)
-WHY = {"long": ("片子长（约 {n} 秒）", "it is long (about {n} s)"), "type10": ("是长讲解", "it is a long explainer"), "3d": ("3D 渲染重", "its 3D render is heavy"),
+WHY = {"long": ("片子长（约 {n} 秒）", "it is long (about {n} s)"), "3d": ("3D 渲染重", "its 3D render is heavy"),
+       "video_type": ("这类片子单独审分镜", "this video type calls for a storyboard review"),
        "budget": ("有付费调用", "it has paid calls"), "spent": ("有付费调用", "it has paid calls")}
 
 
@@ -424,6 +427,15 @@ def film_seconds(output_line):
     return _scan_seconds(main) or _scan_seconds(o)
 
 
+def _type_cost(kind):
+    if not kind or not kind["requires_gate2"]:
+        return None
+    reason = kind["gate2_reason"]
+    if reason:
+        return {"code": f"type{kind['num']}", "say": reason["say"]}
+    return {"code": "video_type", "say": f"{kind['full_name']} calls for a storyboard review"}
+
+
 def costly(project, seconds=None):
     """Why the step after the storyboard is expensive for this film, as its files say it: [{"code", "say"}], [] for a short film
     with nothing paid. seconds: the length of the film being checked, when that is known (the BRIEF may not say one yet)."""
@@ -431,11 +443,9 @@ def costly(project, seconds=None):
     secs = max(film_seconds(brief_line(project, "Output")) or 0, seconds or 0)
     if secs > SHORT:
         why.append({"code": "long", "say": f"{secs:g} s long (over {SHORT} s)", "n": round(secs)})
-    try:   # the type: the BRIEF's Type doc line, or the marker bin/vh new leaves on a line of its own (not a mention elsewhere)
-        if re.search(r"video-types/10-", brief_line(project, "Type doc") or "") or re.search(r"(?m)^<!-- from 10-[\w-]+\.md -->\s*$", read(project / "BRIEF.md")):
-            why.append({"code": "type10", "say": "a long explainer (type 10)"})
-    except OSError:
-        pass
+    type_cost = _type_cost(video_types.from_brief(project))
+    if type_cost:
+        why.append(type_cost)
     engine = PLACEHOLDER.sub("", brief_line(project, "Engine") or "")
     if HEAVY_3D.search(engine):
         why.append({"code": "3d", "say": f"a 3D render (Engine: {engine[:40]})"})
@@ -461,7 +471,7 @@ def costly(project, seconds=None):
 def plan_of(project, seconds=None):
     """Where this film stops for the person: {"gates": the gates in order, "checkpoints": the E-stops asked for, "line": the
     BRIEF's Stops line (None: the BRIEF has none, a project from before it did), "named": what the line names (None: default),
-    "costly": costly(), "kept": the gates the line leaves out and the film keeps, "quick"}. A quick film has no gates."""
+    "costly": costly(), "kept": the gates the line leaves out and the film keeps, "quick"}. Quick waives human review."""
     project = Path(project)
     line, director = brief_line(project, "Stops"), brief_line(project, "Director")
     named = named_stops(line)
@@ -470,6 +480,11 @@ def plan_of(project, seconds=None):
     out = {"gates": [], "checkpoints": points, "line": line, "named": sorted(named) if named else None, "costly": [], "kept": [],
            "quick": effort_of(project)[0] == "quick"}
     if out["quick"]:
+        kind = video_types.from_brief(project)
+        # A pack can list its storyboard stop while quick still waives it in all Core checks.
+        if kind and kind["layer"] != "builtin" and (reason := _type_cost(kind)):
+            out["gates"] = ["2"]
+            out["costly"] = [reason]
         return out
     if line is None:
         out["gates"] = ["1", "2", "3"]
@@ -487,7 +502,8 @@ def plan_of(project, seconds=None):
 def plan_note(plan):
     """One line about a plan, for bin/vh status and the tools' messages."""
     if plan["quick"]:
-        return "Effort quick: no gates" + (f"; {', '.join(plan['checkpoints'])} asked for" if plan["checkpoints"] else "")
+        note = "Effort quick: the type's gate ② is skipped" if "2" in plan["gates"] else "Effort quick: no gates"
+        return note + (f"; {', '.join(plan['checkpoints'])} asked for" if plan["checkpoints"] else "")
     marks = " ".join(CIRCLED[g] for g in plan["gates"]) + "".join(f" {c}" for c in plan["checkpoints"])
     if plan["line"] is None:
         return f"{marks} (the BRIEF has no Stops line: the three gates)"
@@ -504,9 +520,14 @@ def plan_words(plan, lang, title=lambda g: g):
     """What the person is told at the first stop: where this film stops, and that one sentence adds or takes away a stop.
     title: a checkpoint's name in the page's language, as a person reads it (tools/review.py's gate_name)."""
     zh = lang != "en"
-    why = list(dict.fromkeys(WHY[c["code"]][0 if zh else 1].format(n=c.get("n", "")) for c in plan["costly"] if c["code"] in WHY))
+    words = dict(WHY)
+    for kind in video_types.core_types():
+        reason = kind["gate2_reason"]
+        if reason:
+            words[f"type{kind['num']}"] = reason["zh"], reason["en"]
+    why = list(dict.fromkeys(words[c["code"]][0 if zh else 1].format(n=c.get("n", "")) for c in plan["costly"] if c["code"] in words))
     extra = [title(c) for c in plan["checkpoints"]]
-    if "2" in plan["gates"]:
+    if not plan["quick"] and "2" in plan["gates"]:
         s = ("这支片子我打算停三次：这一次（立意）、分镜、初版" + (f"；分镜单独停，因为{'、'.join(why)}" if why else "") + "。") if zh else \
             ("I plan to stop three times on this film: now (the concept), at the storyboard, and at the first draft"
              + (f"; the storyboard is a stop of its own because {' and '.join(why)}" if why else "") + ".")
