@@ -61,10 +61,9 @@ cmd_doctor() {
       *) exec python3 "$ROOT/tools/doctor.py" "$@" ;; esac
   done
   [ -z "$rec" ] || [ -n "$live" ] || exec python3 "$ROOT/tools/doctor.py" "$@"
-  local chrome hfc pin sw="" r gl sb=--no-sandbox gpu=--use-gl=angle
+  local chrome hfc pin sw="$ROOT/styles/_swatch" r gl sb=--no-sandbox gpu=--use-gl=angle
   [ "$(uname)" = Darwin ] && { sb=""; gpu=--use-angle=metal; }
   chrome=$(chrome_path) || chrome=""
-  [ -d "$ROOT/styles/_swatch/node_modules/hyperframes" ] && sw="$ROOT/styles/_swatch"   # the HyperFrames the repo installs: the version it pins
   hfc=$(hf_chrome "$sw") || hfc=""; pin=$(hf_pin "$sw") || pin=""
   # a real headless WebGL2 context with render.mjs's default flags; Linux without a GPU only gets one in software (--soft-gl)
   if [ -z "$chrome" ] || [ ! -d "$ROOT/engines/ClaudeAnimationBase/node_modules/puppeteer-core" ]; then gl="skipped|"
@@ -108,46 +107,10 @@ hf_chrome() { # hf_chrome [dir]: the chrome-headless-shell `hyperframes render` 
   pin=$(hf_pin "${1:-}") || pin=""
   shell_folder "$HOME/.cache/hyperframes/chrome/chrome-headless-shell" "$pin"
 }
-hf_pin() { # hf_pin <dir>: the Chrome version pinned by the HyperFrames in the nearest node_modules at or above dir, read from its dist
-  # (managedChromeVersion: CHROME_VERSION, on macOS 12 MACOS_12_CHROME_VERSION): up to 0.8.84 in renderSetupWorker.js, read first; since
-  # then in a chunk whose name each build changes (0.8.202: chunk-4UMPIPCQ.js), so every dist/*.js after it, in about 35 ms; only files
-  # it can read, as macOS's awk stops at the first it cannot open. Fails when there is none or no file says it (tools/status.py's hf_pin
-  # reads it the same way)
-  local d k=CHROME_VERSION dist f files=()
-  [ -n "${1:-}" ] && d=$(cd "$1" 2>/dev/null && pwd) || return 1
-  old_mac && k=MACOS_12_CHROME_VERSION
-  while [ ! -d "$d/node_modules/hyperframes" ]; do [ "$d" = / ] && return 1; d=$(dirname "$d"); done
-  dist=$d/node_modules/hyperframes/dist
-  for f in "$dist/renderSetupWorker.js" "$dist"/*.js; do [ -f "$f" ] && [ -r "$f" ] && files+=("$f"); done
-  [ ${#files[@]} -gt 0 ] || return 1
-  awk -F'"' -v k="var $k = " '$1 == k && $2 ~ /^[0-9][0-9.]*$/ { print $2; f = 1; exit } END { exit !f }' "${files[@]}" 2>/dev/null
-}
-hf_mods() { # hf_mods <dir>: the folder at or above dir whose node_modules holds HyperFrames (as hf_pin looks), else fails
-  local d
-  [ -n "${1:-}" ] && d=$(cd "$1" 2>/dev/null && pwd) || return 1
-  while [ ! -d "$d/node_modules/hyperframes" ]; do [ "$d" = / ] && return 1; d=$(dirname "$d"); done
-  echo "$d"
-}
-hf_chrome_mirror() { # hf_chrome_mirror <dir>: with the mirror on (cn) and no chrome-headless-shell yet at the version the HyperFrames
-  # installed for dir pins (dir has none: styles/_swatch's), fetch it from the mirror into the folder HyperFrames looks in:
-  # HyperFrames has no setting for where it downloads its Chrome, so without this the first render would go to
-  # storage.googleapis.com anyway. With the @puppeteer/browsers HyperFrames' own node_modules holds (under its lockfile's
-  # hash where there is one), else the one pinned here; no hash is pinned for the Chrome itself. Its lines go to stderr
-  [ "${OVH_MIRROR:-}" = cn ] || return 0
-  local d m pin base cli
-  m=$(hf_mods "${1:-.}") || m=$(hf_mods "$ROOT/styles/_swatch") || return 0
-  pin=$(hf_pin "$m") || return 0
-  [ -n "$(shell_folder "$HOME/.cache/hyperframes/chrome/chrome-headless-shell" "$pin" 2>/dev/null)" ] && return 0
-  base=$(awk '$1 == "chrome" { print $4 }' "$ROOT/tools/mirrors.txt")
-  if [ -x "$m/node_modules/.bin/browsers" ]; then cli=("$m/node_modules/.bin/browsers"); else cli=(npx --yes "@puppeteer/browsers@$PUPPETEER_BROWSERS"); fi
-  echo "→ HyperFrames' Chrome $pin from the mirror ($base, about 93 MB), into ~/.cache/hyperframes/chrome, where its first render looks" >&2
-  (cd "$m" && "${cli[@]}" install "chrome-headless-shell@$pin" --path "$HOME/.cache/hyperframes/chrome" --base-url "$base" >/dev/null 2>&1) \
-    || { echo "$c_wa HyperFrames' Chrome did not come from the mirror; the first render tries its own download (bin/vh settings chrome tries again)" >&2; return 1; }
-}
-PUPPETEER_BROWSERS=3.2.3   # the @puppeteer/browsers HyperFrames 0.8.202 brings, for a folder without node_modules
-chrome_hint() { # chrome_hint <dir>: how to get the chrome-headless-shell HyperFrames renders with, in words for a message
-  if [ "${OVH_MIRROR:-}" = cn ]; then echo "bin/vh settings chrome ${1:-<project>} (from the mirror)"; else echo "npx hyperframes browser ensure (in a HyperFrames project)"; fi
-}
+hf_pin() { python3 "$ROOT/tools/hf_browser.py" pin "${1:-.}"; }
+hf_mods() { python3 "$ROOT/tools/engine_cache.py" where "${1:-.}" --shell; }
+hf_chrome_mirror() { python3 "$ROOT/tools/hf_browser.py" mirror "${1:-.}"; }
+chrome_hint() { python3 "$ROOT/tools/hf_browser.py" hint "${1:-}"; }
 hf_shell_any() { # hf_shell_any <dir>: hf_shell, and with the mirror on and none here yet, after fetching it from the mirror
   hf_shell "${1:-}" && return 0
   [ "${OVH_MIRROR:-}" = cn ] || return 1
@@ -210,7 +173,7 @@ cmd_settings() { # this machine's settings (tools/settings.py, -h); the mirror t
     [ $# -le 2 ] || { echo "usage: bin/vh settings chrome [project]" >&2; return 2; }
     [ "${OVH_MIRROR:-}" = cn ] || { echo "the mirrors are not on (bin/vh settings mirror cn): HyperFrames downloads its own Chrome at the first render"; return 0; }
     local w=${2:-$ROOT/styles/_swatch}
-    hf_mods "$w" >/dev/null || { echo "$c_wa no HyperFrames installed for ${2:-styles/_swatch} yet (${2:+bin/vh hf-init it, or }cd ${2:-styles/_swatch} && npm ci): nothing to fetch Chrome for" >&2; return 1; }
+    hf_mods "$w" >/dev/null || return 1
     hf_chrome_mirror "$w"; return $?
   fi
   if [ "${1:-}" = keys ]; then   # the API keys: tools/keys.py, the one module that touches a key (settings -h says the --json fields)
@@ -220,7 +183,7 @@ cmd_settings() { # this machine's settings (tools/settings.py, -h); the mirror t
   python3 "$ROOT/tools/settings.py" "$@" || return $?
   local a w=
   for a in "$@"; do [ "$a" = --no-chrome ] && [ "$w" != --why ] && return 0; w=$a; done   # (the words after --why are its own)
-  if [ "${1:-}" = mirror ] && [ "${2:-}" = cn ] && [ -d "$ROOT/styles/_swatch/node_modules/hyperframes" ]; then OVH_MIRROR=cn; hf_chrome_mirror "$ROOT/styles/_swatch" || true; fi
+  if [ "${1:-}" = mirror ] && [ "${2:-}" = cn ] && hf_mods "$ROOT/styles/_swatch" >/dev/null 2>&1; then OVH_MIRROR=cn hf_chrome_mirror "$ROOT/styles/_swatch" || true; fi
 }
 cmd_sync_agents() { # CLAUDE.md's 命令行 line from tools/commands.json first, then AGENTS.md from CLAUDE.md; --check says what
   # is out of date and writes nothing (exit 1 when anything is)
@@ -677,9 +640,9 @@ PY
 cmd_new() {
   local x; for x in "$@"; do case "$x" in -h|--help) cmd_usage new; return ;; esac; done   # also as the slug or among the options: not a name for a folder
   VH_OWN=new; [ -z "$VH_JSON" ] || vh_trap   # (a step that stops it unsaid: vh_exit says so)
-  [ $# -ge 2 ] || { x="usage: bin/vh new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] [--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] [--engine canvas-film [--three] | --engine page] [--from <project>] [--dir <folder>] [--no-install] [--json]"; echo "$x" >&2; cmd_types >&2; vh_said usage "$x"; exit 2; }
+  [ $# -ge 2 ] || { x="usage: bin/vh new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] [--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] [--engine canvas-film [--three] | --engine page] [--from <project>] [--dir <folder>] [--no-install] [--local-deps] [--json]"; echo "$x" >&2; cmd_types >&2; vh_said usage "$x"; exit 2; }
   case "$2" in -*) vh_fail usage 2 "bin/vh new: $2 is no slug: bin/vh new <type> <slug> [options]" ;; esac
-  local type slug=$2 doc style="" effort="" aspect="" parent="" watch="" outres="" lang="" engine="" three="" from="" fromdir="" fromframe="" given="" fromsaid="" eff="" json="" todo="" noinst=""
+  local type slug=$2 doc style="" effort="" aspect="" parent="" watch="" outres="" lang="" engine="" three="" from="" fromdir="" fromframe="" given="" fromsaid="" eff="" json="" todo="" noinst="" hf_local=""
   x=$(python3 "$ROOT/tools/video_types.py" get --shell -- "$1") || { echo "unknown type: $1" >&2; cmd_types >&2; vh_said usage "unknown type: $1" "bin/vh types lists them"; exit 2; }
   eval "$x"
   type=$VT_ID; doc=$VT_REFERENCE
@@ -698,6 +661,7 @@ cmd_new() {
     --three)  three=1; shift ;;
     --from)   needv $# "${2:-}" "--from needs a project (a folder, or a name under the projects folder)"; from=$2; shift 2 ;;
     --json)   json=1; shift ;;
+    --local-deps) hf_local=--local-deps; shift ;;
     --no-install) noinst=1; shift ;;   # no network: the engine's scaffold (HyperFrames' init, npm install) is left for later, its command said
     *) vh_fail usage 2 "unknown option: $1" ;;
   esac; done
@@ -783,7 +747,9 @@ PY
   else
     case "$VT_SCAFFOLD" in
       hyperframes)
-        if [ -n "$noinst" ]; then todo="bin/vh hf-init $(rel "$dir") $VT_HF_FRAME"; else cmd_hf_init "$dir" "$VT_HF_FRAME" || todo="bin/vh hf-init $(rel "$dir") $VT_HF_FRAME"; fi ;;   # it says why
+        if [ -n "$noinst" ] || ! cmd_hf_init "$dir" "$VT_HF_FRAME" ${hf_local:+"$hf_local"}; then
+          printf -v todo 'bin/vh hf-init %q %s%s' "$(rel "$dir")" "$VT_HF_FRAME" "${hf_local:+ $hf_local}"
+        fi ;;   # it says why
       manim) echo "   engine   : Manim → cd $(rel "$dir") && uv init --bare --python 3.12 && uv add manim   (see engines/README.md)" ;;
       edit-list) echo "   engine   : HyperFrames → bin/vh hf-init $(rel "$dir") $VT_HF_FRAME   (or landscape; see $doc)" ;;
     esac
@@ -926,19 +892,21 @@ film_browser() { # film_browser <command> [dir]: the browser the page-contract t
   echo "$b"
 }
 cmd_film_tool() { # $1: frames | render | determinism | cues | fonts | patch (tools/film/<it>.mjs)
-  local tool=$1 b; shift
+  local tool=$1 b d; shift
   [ $# -gt 0 ] || { cmd_usage "$tool" >&2; exit 2; }
+  d=$(arg_dir "$@")
+  [ "$tool" != patch ] || d=$(python3 "$ROOT/tools/hf_browser.py" patch-source "$d" "$@")
   # a whole standard or studio film is made after gate ①: its decision on record (CLAUDE.md 关卡); a part (look-dev, a
   # test, the frames bin/vh patch draws again) is not held up
   if [ "$tool" = render ]; then
     case " $* " in *" --range"*|*" --frames"*|*" -h "*|*" --help "*) ;;
-      *) local g grc=0; g=$(python3 "$ROOT/tools/gatecheck.py" "$(arg_dir "$@")" --for render) || grc=$?
+      *) local g grc=0; g=$(python3 "$ROOT/tools/gatecheck.py" "$d" --for render) || grc=$?
          if [ "$grc" = 1 ]; then printf '%s\n' "$g" | sed "1s/^/$c_no /" >&2; echo "   (a part of the film renders before that: --range a:b)" >&2
            ACT_SUMMARY="refused: no record of gate ① (REVIEW.md)"; exit 1; fi ;;
     esac
   fi
-  b=$(film_browser "$tool" "$(arg_dir "$@")" 2>/dev/null) || vh_fail missing_tool 2 "$(film_browser "$tool" "$(arg_dir "$@")" 2>&1 >/dev/null)"   # (said once, the same words, in the error's shape with --json)
-  exec node "$ROOT/tools/film/$tool.mjs" --browser "$b" "$@"
+  b=$(film_browser "$tool" "$d" 2>/dev/null) || vh_fail missing_tool 2 "$(film_browser "$tool" "$d" 2>&1 >/dev/null)"   # (said once, the same words, in the error's shape with --json)
+  OVH_HF_MODULES=$(hf_mods "$d" 2>/dev/null || true) exec node "$ROOT/tools/film/$tool.mjs" --browser "$b" "$@"
 }
 on_ctrl_c() { # on_ctrl_c <command…>: run it; a Ctrl-C while it runs ends bin/vh (ctrl_c_exit) whatever the command exits with
   # (uv run itself exits 2, "Failed to get PID of child process", when the Ctrl-C reaches it just as its Python has exited,
@@ -989,9 +957,9 @@ cmd_gate() { [ $# -gt 0 ] || { cmd_usage gate >&2; exit 2; }
 
 swatch_deps() { # the swatch renderer's pinned HyperFrames (render.sh and determinism.sh do not install it themselves);
   # $1 = the slug or scene folder: a Blender scene (swatch.py and no swatch.js) does not need it
-  local d="$ROOT/styles/${1:-}"; case "${1:-}" in */*) d=$1 ;; esac
+  local d="$ROOT/styles/${1:-}" m; case "${1:-}" in */*) d=$1 ;; esac
   [ -f "$d/swatch.py" ] && [ ! -f "$d/swatch.js" ] && return 0
-  [ -x "$ROOT/styles/_swatch/node_modules/.bin/hyperframes" ] || (cd "$ROOT/styles/_swatch" && npm ci --silent)
+  m=$(hf_mods "$ROOT/styles/_swatch" 2>/dev/null) && [ -x "$m/node_modules/.bin/hyperframes" ] || (cd "$ROOT/styles/_swatch" && npm ci --silent)
 }
 cmd_style() { # style library: styles/<preset>/{STYLE.md,tokens.json,swatch.js,media/} and styles/families.json (tools/styles.py);
   # the renderer in styles/_swatch
@@ -1040,73 +1008,7 @@ cmd_style() { # style library: styles/<preset>/{STYLE.md,tokens.json,swatch.js,m
   esac
 }
 
-cmd_hf_init() { # HyperFrames 0.8.x `init` installs skills GLOBALLY (~/.claude/skills) unless HYPERFRAMES_SKIP_SKILLS=1
-  [ $# -gt 0 ] || { cmd_usage hf-init >&2; return 2; }
-  local dir=$1 res=${2:-landscape} tmp f b font="" h="" dur=""
-  local frame=$res   # as given, for the messages (res becomes the preset)
-  case "$res" in   # the composition's frame; HyperFrames renders 4K from it with render --resolution 4k
-    landscape|16:9) res=landscape ;; portrait|9:16) res=portrait ;; square|1:1) res=square ;;
-    4:5) res=portrait; h=1350 ;; 3:4) res=portrait; h=1440 ;;
-    *-4k|*-4K|4k|4K|*2160p) echo "$c_no hf-init $res: 4K is a render flag (render --resolution 4k), not a frame. Scaffold landscape, portrait or square and write the composition at 1080p, so the size floors hold" >&2; return 2 ;;
-    *) echo "$c_no hf-init: unknown frame $res (landscape | portrait | square | 4:5 | 3:4)" >&2; return 2 ;;
-  esac
-  [ -d "$dir" ] || { echo "$c_no hf-init: no such project: $dir" >&2; return 2; }
-  if [ -f "$dir/hyperframes.json" ]; then
-    echo "$c_ok HyperFrames already initialised in ${dir#$ROOT/}"
-    [ -z "$h" ] || echo "$c_wa nothing was changed for $frame: set the viewport, the CSS height and data-height in index.html to $h by hand"
-    return 0
-  fi
-  echo "→ scaffolding HyperFrames ${HYPERFRAMES_VERSION:-0.8.202} (${h:+1080x$h from }$res) — pinned, no global skills, telemetry off"
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/vh.XXXXXX")
-  if ! (cd "$tmp" && HYPERFRAMES_SKIP_SKILLS=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 npx --yes "hyperframes@${HYPERFRAMES_VERSION:-0.8.202}" init hf --non-interactive --resolution "$res" >"$tmp/.init.log" 2>&1); then
-    echo "$c_no hyperframes init failed (offline?); npx said last:" >&2; tail -n 6 "$tmp/.init.log" | sed 's/^/   /' >&2
-    echo "   retry later: bin/vh hf-init ${dir#$ROOT/} $frame" >&2; rm -rf "$tmp"; return 1; fi
-  # the scaffold's font (0.8.82: Inter; 0.8.202: --font-display: sans-serif, which HyperFrames turns into Inter) has no
-  # @font-face, so every render, snapshot and check requests it from Google Fonts and hangs where that is blocked: declare
-  # system fonts through local() instead, as styles/_swatch/fonts.css does (in the scaffold, before the copy)
-  python3 "$ROOT/tools/hfinit.py" fonts "$tmp/hf/index.html" && font=local   # tools/hfinit.py check states the rule
-  python3 "$ROOT/tools/hfinit.py" mark "$tmp/hf/index.html" || true   # the templates' placeholder marker: bin/vh check fails the film until it goes (tools/templatecheck.py)
-  if [ -n "$h" ]; then   # 4:5 and 3:4 have no preset: the portrait scaffold, its height set in the three places it is written
-    python3 - "$tmp/hf/index.html" "$h" <<'PY' || echo "$c_wa could not set the composition to 1080x$h: set the viewport, the CSS height and data-height in index.html by hand"
-import sys
-p, h = sys.argv[1], sys.argv[2]; s = open(p, encoding="utf-8").read()
-t = s.replace("height=1920", f"height={h}").replace("height: 1920px", f"height: {h}px").replace('data-height="1920"', f'data-height="{h}"')
-if "1920" in t or t.count(h) < 3: sys.exit(1)
-open(p, "w", encoding="utf-8").write(t)
-PY
-  fi
-  [ -e "$dir/index.html" ] && font=own   # the project's own index.html stays as it is (nothing below replaces an existing file)
-  shopt -s dotglob
-  for f in "$tmp"/hf/*; do b=$(basename "$f")
-    case "$b" in CLAUDE.md|AGENTS.md|.claude|.agents|README.md|.git) continue ;; esac   # keep the harness in charge of routing
-    [ -e "$dir/$b" ] || cp -R "$f" "$dir/"
-  done
-  shopt -u dotglob; rm -rf "$tmp"
-  (cd "$dir" && npm i -D --save-exact --silent --no-fund --no-audit "hyperframes@${HYPERFRAMES_VERSION:-0.8.202}" >/dev/null 2>&1) || echo "$c_wa could not pin hyperframes locally (offline?)"
-  hf_chrome_mirror "$dir"   # with the mirror on: its Chrome now, from the mirror, not at the first render from Google's
-  # the scaffold loads GSAP from a CDN; an offline render then hangs silently, so vend it locally (same pinned version)
-  local gv; gv=$(grep -o 'cdn.jsdelivr.net/npm/gsap@[0-9.]*' "$dir"/*.html 2>/dev/null | head -1 | sed 's/.*gsap@//') || true
-  if [ -n "$gv" ] && (cd "$dir" && npm i -D --save-exact --silent --no-fund --no-audit "gsap@$gv" >/dev/null 2>&1); then
-    sedi "s#https://cdn.jsdelivr.net/npm/gsap@$gv/dist/gsap.min.js#node_modules/gsap/dist/gsap.min.js#g" "$dir"/*.html
-    echo "   gsap     : $gv vendored locally (node_modules/gsap), no CDN at render time"
-  fi
-  case $font in
-    local) echo "   font     : Helvetica Neue (macOS), Liberation Sans or DejaVu Sans (Linux) through local(), no Google Fonts at render time"
-      # Chinese on screen needs a Chinese font, which macOS has and a bare Linux lacks: its text then draws as boxes, unsaid
-      if [ "$(uname -s)" = Linux ] && command -v fc-list >/dev/null 2>&1 && [ -z "$(fc-list :lang=zh family 2>/dev/null | head -1)" ]; then
-        echo "$c_wa no Chinese font on this machine: Chinese text would draw as boxes (Debian/Ubuntu: sudo apt install fonts-noto-cjk; bin/vh fonts check <project> says it per character)"
-      fi ;;
-    own) echo "$c_wa the project's own index.html was kept as it is: its fonts${h:+ and its height (set the viewport, the CSS height and data-height to $h)} are yours to check" ;;
-    "") echo "$c_wa the scaffold's font was not rewritten: give each font in index.html a local() @font-face before rendering, or the render fetches it from Google Fonts" ;;
-  esac
-  grep -lE 'https?://(cdn\.|unpkg\.com|cdnjs\.)' "$dir"/*.html 2>/dev/null | sed "s#^#$c_wa still loads from a CDN (vendor it before rendering): #" || true
-  # the scaffold's root has a placeholder length (10 s in HyperFrames 0.8): what comes after it is cut, captions too (11-22)
-  if [ "$font" != own ]; then
-    dur=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import readcheck; d = readcheck.composition_duration(sys.argv[2]); print(f"{d:g}" if d else "")' "$ROOT/tools" "$dir/index.html" 2>/dev/null) || dur=""
-    [ -z "$dur" ] || echo "$c_wa index.html's root is the scaffold's ${dur} s (data-duration): set it, and the clips', to the film's length, or what comes later is cut (bin/vh captions leaves out the cards after it)"
-  fi
-  echo "$c_ok HyperFrames scaffolded into ${dir#$ROOT/} (index.html, hyperframes.json …). Always prefix npx hyperframes with HYPERFRAMES_SKIP_SKILLS=1."
-}
+cmd_hf_init() { python3 "$ROOT/tools/hfinit.py" init "$@"; }
 project_of() { # nearest ancestor of $1 that contains BRIEF.md (a project), else empty
   local d; d=$(cd "$(dirname "$1")" && pwd)
   while [ "$d" != "/" ]; do [ -f "$d/BRIEF.md" ] && { echo "$d"; return; }; d=$(dirname "$d"); done
@@ -1262,7 +1164,7 @@ cmd_check() {
       1:[0-9]*" isolated frame"*) echo "$c_no $iso"
         echo "   a flash you designed (a flash frame, a flicker) is listed too: confirm it in the project's confirmed.json (the confirm? line"
         echo "   above, with why and evidence), or declare it for this run only with --allow <s,s>. Otherwise snapshot"
-        echo "   that time (HyperFrames: npx hyperframes snapshot --at <s> --describe false) and compare it with the mp4's frame"
+        echo "   that time (HyperFrames: bin/vh hf run <project> snapshot --at <s> --describe false) and compare it with the mp4's frame"
         echo "   (ffmpeg -ss <s> -i <video> -frames:v 1 f.png)."
         echo "   A bad snapshot: the scene itself jumps there. A clean one: the render's capture glitched; for HyperFrames, re-render"
         echo "   with --no-browser-gpu --experimental-fast-capture=false and scan again (playbook/02-verification.md, 静默失败)" ;;
@@ -1494,7 +1396,6 @@ cmd_web() { # stdlib + the existing Chrome CDP transport; Obscura is an explicit
   return "$rc"
 }
 cmd_hf() { [ $# -gt 0 ] || { cmd_usage hf >&2; exit 2; }   # stdlib; add runs HyperFrames' own add
-  case "${1:-}" in -h|--help) ;; *) hf_chrome_mirror "$(arg_dir "${@:2}")" || true ;; esac   # with the mirror on: its Chrome first, from there
   python3 "$ROOT/tools/hf.py" "$@"; }
 cmd_components() { python3 "$ROOT/tools/components.py" "$@"; }   # stdlib; check reads component.js through node, sample runs the swatch renderer
 cmd_deliver() { [ $# -gt 0 ] || { cmd_usage deliver >&2; exit 2; }; python3 "$ROOT/tools/deliver.py" "$@"; }   # ffmpeg only

@@ -2,10 +2,12 @@
 registries stay in memory. tools/film/shot_source.mjs is its mirror for the page tools (bin/vh patch --shot): the two
 find the table the same way, so where it lives is said in one place each."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+import engine_cache
 import vhdraw as V
 
 
@@ -83,8 +85,9 @@ def live_page(page, browser, capture=None):
     # past the reader's own watchdogs (120 s to ready, 60 s a frame), only as a backstop
     limit = 150 + 70 * len(capture["frames"] if capture else [])
     try:
+        env = dict(os.environ, OVH_HF_MODULES=engine_cache.film_modules(Path(page).parent))
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if capture is not None else subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
     except OSError as e:
         raise SystemExit(f"shots: cannot read {page}: {e}") from e
     try:

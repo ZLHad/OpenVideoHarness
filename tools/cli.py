@@ -12,6 +12,7 @@ import math
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -23,6 +24,7 @@ import traceback
 from pathlib import Path
 
 import activity
+import engine_cache
 import hf_browser
 import jsonerr
 import platform_env
@@ -31,7 +33,6 @@ import settings as S
 import video_types
 
 ROOT = Path(__file__).resolve().parent.parent
-HYPERFRAMES_VERSION = os.environ.get("HYPERFRAMES_VERSION") or "0.8.202"
 
 # Commands whose own parser prints fuller -h / --help output (matches bin/vh).
 OWN_HELP_CMDS = frozenset({
@@ -792,7 +793,7 @@ def cmd_doctor(args, _act):
     if rec and not live:
         return _run_py("tools/doctor.py", args)
     chrome = platform_env.find_chrome() or ""
-    sw = str(ROOT / "styles" / "_swatch") if (ROOT / "styles" / "_swatch" / "node_modules" / "hyperframes").is_dir() else ""
+    sw = engine_cache.SWATCH
     hfc = hf_browser.managed_chrome(sw) or ""
     pin = hf_browser.chrome_pin(sw) or ""
     gl = "skipped|"
@@ -886,117 +887,9 @@ def _copy_tree(src, dst, exclude=()):
 
 
 def cmd_hf_init(args, _act, *, out=sys.stdout):
-    if not args:
-        _usage("hf-init", sys.stderr)
-        return 2
-    target = Path(args[0])
-    frame = args[1] if len(args) > 1 else "landscape"
-    h = ""
-    if frame in ("landscape", "16:9"):
-        res = "landscape"
-    elif frame in ("portrait", "9:16"):
-        res = "portrait"
-    elif frame in ("square", "1:1"):
-        res = "square"
-    elif frame == "4:5":
-        res, h = "portrait", "1350"
-    elif frame == "3:4":
-        res, h = "portrait", "1440"
-    elif frame.lower() in ("4k", "2160p") or frame.lower().endswith(("-4k", "2160p")):
-        print(f"{NO} hf-init {frame}: 4K is a render flag (render --resolution 4k), not a frame. Scaffold landscape, portrait or square and write the composition at 1080p, so the size floors hold", file=sys.stderr)
-        return 2
-    else:
-        print(f"{NO} hf-init: unknown frame {frame} (landscape | portrait | square | 4:5 | 3:4)", file=sys.stderr)
-        return 2
-    if not target.is_dir():
-        print(f"{NO} hf-init: no such project: {target}", file=sys.stderr)
-        return 2
-    if (target / "hyperframes.json").is_file():
-        print(f"{OK} HyperFrames already initialised in {_rel(target)}", file=out)
-        if h:
-            print(f"{WA} nothing was changed for {frame}: set the viewport, the CSS height and data-height in index.html to {h} by hand", file=out)
-        return 0
-    npx = platform_env.which("npx")
-    npm = platform_env.which("npm")
-    if not npx or not npm:
-        print(f"{NO} hf-init needs npm/npx (Node 22+): bin/vh doctor", file=sys.stderr)
-        return 1
-    print(f"→ scaffolding HyperFrames {HYPERFRAMES_VERSION} ({f'1080x{h} from ' if h else ''}{res}) — pinned, no global skills, telemetry off", file=out)
-    hf_env = {"HYPERFRAMES_SKIP_SKILLS": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1"}
-    font = ""
-    with tempfile.TemporaryDirectory(prefix="vh-hf-") as td:
-        r = _run([npx, "--yes", f"hyperframes@{HYPERFRAMES_VERSION}", "init", "hf", "--non-interactive", "--resolution", res],
-                 cwd=td, env=hf_env, capture=True)
-        if r.returncode != 0:
-            lines = ((r.stdout or "") + "\n" + (r.stderr or "")).strip().splitlines()[-6:]
-            print(f"{NO} hyperframes init failed (offline?); npx said last:", file=sys.stderr)
-            for ln in lines:
-                print(f"   {ln}", file=sys.stderr)
-            print(f"   retry later: bin/vh hf-init {_rel(target)} {frame}", file=sys.stderr)
-            return 1
-        hf_dir = Path(td) / "hf"
-        idx = hf_dir / "index.html"
-        if _run_py("tools/hfinit.py", ["fonts", str(idx)]) == 0:
-            font = "local"
-        _run_py("tools/hfinit.py", ["mark", str(idx)])
-        if h and idx.is_file():
-            s = idx.read_text(encoding="utf-8")
-            t = s.replace("height=1920", f"height={h}").replace("height: 1920px", f"height: {h}px").replace('data-height="1920"', f'data-height="{h}"')
-            if "1920" not in t and t.count(h) >= 3:
-                idx.write_text(t, encoding="utf-8")
-            else:
-                print(f"{WA} could not set the composition to 1080x{h}: set the viewport, the CSS height and data-height in index.html by hand", file=out)
-        if (target / "index.html").exists():
-            font = "own"
-        skip_names = {"CLAUDE.md", "AGENTS.md", ".claude", ".agents", "README.md", ".git"}
-        for item in hf_dir.iterdir():
-            if item.name in skip_names or (target / item.name).exists():
-                continue
-            if item.is_dir():
-                shutil.copytree(item, target / item.name)
-            else:
-                shutil.copy2(item, target / item.name)
-    r_pin = _run([npm, "i", "-D", "--save-exact", "--silent", "--no-fund", "--no-audit", f"hyperframes@{HYPERFRAMES_VERSION}"],
-                 cwd=str(target), capture=True)
-    if r_pin.returncode != 0:
-        print(f"{WA} could not pin hyperframes locally (offline?)", file=out)
-    hf_browser.install_mirror(target)
-    html_files = sorted(target.glob("*.html"))
-    gv = ""
-    for hf in html_files:
-        m = re.search(r"cdn\.jsdelivr\.net/npm/gsap@([0-9.]+)", hf.read_text(encoding="utf-8", errors="replace"))
-        if m:
-            gv = m.group(1)
-            break
-    if gv:
-        rg = _run([npm, "i", "-D", "--save-exact", "--silent", "--no-fund", "--no-audit", f"gsap@{gv}"], cwd=str(target), capture=True)
-        if rg.returncode == 0:
-            for hf in html_files:
-                txt = hf.read_text(encoding="utf-8", errors="replace")
-                new_txt = txt.replace(f"https://cdn.jsdelivr.net/npm/gsap@{gv}/dist/gsap.min.js", "node_modules/gsap/dist/gsap.min.js")
-                if new_txt != txt:
-                    hf.write_text(new_txt, encoding="utf-8")
-            print(f"   gsap     : {gv} vendored locally (node_modules/gsap), no CDN at render time", file=out)
-    if font == "local":
-        print("   font     : Helvetica Neue (macOS), Liberation Sans or DejaVu Sans (Linux) through local(), no Google Fonts at render time", file=out)
-    elif font == "own":
-        extra = f" and its height (set the viewport, the CSS height and data-height to {h})" if h else ""
-        print(f"{WA} the project's own index.html was kept as it is: its fonts{extra} are yours to check", file=out)
-    else:
-        print(f"{WA} the scaffold's font was not rewritten: give each font in index.html a local() @font-face before rendering, or the render fetches it from Google Fonts", file=out)
-    for hf in html_files:
-        if re.search(r"https?://(?:cdn\.|unpkg\.com|cdnjs\.)", hf.read_text(encoding="utf-8", errors="replace")):
-            print(f"{WA} still loads from a CDN (vendor it before rendering): {hf}", file=out)
-    if font != "own" and (target / "index.html").is_file():
-        try:
-            import readcheck
-            dur = readcheck.composition_duration(str(target / "index.html"))
-            if dur:
-                print(f"{WA} index.html's root is the scaffold's {dur:g} s (data-duration): set it, and the clips', to the film's length, or what comes later is cut (bin/vh captions leaves out the cards after it)", file=out)
-        except Exception:
-            pass
-    print(f"{OK} HyperFrames scaffolded into {_rel(target)} (index.html, hyperframes.json …). Always prefix npx hyperframes with HYPERFRAMES_SKIP_SKILLS=1.", file=out)
-    return 0
+    import hfinit
+
+    return hfinit.scaffold(args, out=out, run=_run)
 
 
 def cmd_new(args, act):
@@ -1005,7 +898,7 @@ def cmd_new(args, act):
     usage_str = (
         "usage: bin/vh new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] "
         "[--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] "
-        "[--engine canvas-film [--three] | --engine page] [--from <project>] [--dir <folder>] [--no-install] [--json]"
+        "[--engine canvas-film [--three] | --engine page] [--from <project>] [--dir <folder>] [--no-install] [--local-deps] [--json]"
     )
     if len(args) < 2:
         print(usage_str, file=sys.stderr)
@@ -1029,7 +922,7 @@ def cmd_new(args, act):
     typed = list(args)
 
     style = effort = aspect = parent = watch = outres = lang = engine = from_arg = ""
-    three = want_json = noinst = False
+    three = want_json = noinst = local_deps = False
     i = 2
     opts_help = {
         "--style": "--style needs a preset or a comma list (bin/vh style list)",
@@ -1075,6 +968,9 @@ def cmd_new(args, act):
             i += 1
         elif a == "--no-install":
             noinst = True
+            i += 1
+        elif a == "--local-deps":
+            local_deps = True
             i += 1
         else:
             return _fail("usage", f"unknown option: {a}")
@@ -1195,8 +1091,10 @@ def cmd_new(args, act):
             btxt = btxt.replace("# BRIEF\n", "# BRIEF\n\n" + note, 1)
             print(f"   engine   : page (ENGINE_README.md) · no engine: film.html is the film, an empty page to replace; bin/vh frames {_rel(proj)} --at 1,5,9 draws it", file=out)
         elif scaffold == "hyperframes":
-            if noinst or cmd_hf_init([str(proj), hf_frame], act, out=out) != 0:
-                todo = f"bin/vh hf-init {_rel(proj)} {hf_frame}"
+            flags = ["--local-deps"] if local_deps else []
+            if noinst or cmd_hf_init([str(proj), hf_frame, *flags], act, out=out) != 0:
+                finish = [_rel(proj), hf_frame, *flags]
+                todo = "bin/vh hf-init " + (subprocess.list2cmdline(finish) if sys.platform == "win32" else shlex.join(finish))
         elif scaffold == "manim":
             print(f"   engine   : Manim → cd {_rel(proj)} && uv init --bare --python 3.12 && uv add manim   (see engines/README.md)", file=out)
         elif scaffold == "edit-list":
@@ -1516,7 +1414,7 @@ def cmd_check(args, _act):
                     print(f"{NO} {iso_text}", file=out)
                     print("   a flash you designed (a flash frame, a flicker) is listed too: confirm it in the project's confirmed.json (the confirm? line", file=out)
                     print("   above, with why and evidence), or declare it for this run only with --allow <s,s>. Otherwise snapshot", file=out)
-                    print("   that time (HyperFrames: npx hyperframes snapshot --at <s> --describe false) and compare it with the mp4's frame", file=out)
+                    print("   that time (HyperFrames: bin/vh hf run <project> snapshot --at <s> --describe false) and compare it with the mp4's frame", file=out)
                     print("   (ffmpeg -ss <s> -i <video> -frames:v 1 f.png).", file=out)
                     print("   A bad snapshot: the scene itself jumps there. A clean one: the render's capture glitched; for HyperFrames, re-render", file=out)
                     print("   with --no-browser-gpu --experimental-fast-capture=false and scan again (playbook/02-verification.md, 静默失败)", file=out)
@@ -1672,8 +1570,10 @@ def cmd_film_tool(tool, args, act):
     if not args:
         _usage(tool, sys.stderr)
         return 2
+    target_dir = hf_browser.patch_source(args) if tool == "patch" else None
+    target_dir = target_dir or _arg_dir(args)
     if tool == "render" and not any(a in ("-h", "--help", "--range", "--frames") or a.startswith(("--range=", "--frames=")) for a in args):
-        r = _run([sys.executable, str(ROOT / "tools" / "gatecheck.py"), _arg_dir(args), "--for", "render"], capture=True)
+        r = _run([sys.executable, str(ROOT / "tools" / "gatecheck.py"), str(target_dir), "--for", "render"], capture=True)
         if r.returncode == 1:
             lines = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
             if lines:
@@ -1683,10 +1583,11 @@ def cmd_film_tool(tool, args, act):
             print("   (a part of the film renders before that: --range a:b)", file=sys.stderr)
             act.summary = "refused: no record of gate ① (REVIEW.md)"
             return 1
-    b, err = _film_browser(tool, _arg_dir(args))
+    b, err = _film_browser(tool, target_dir)
     if not b:
         return _fail("missing_tool", err)
-    return _run_node(f"tools/film/{tool}.mjs", ["--browser", b, *args])
+    env = {"OVH_HF_MODULES": engine_cache.film_modules(target_dir)}
+    return _run_node(f"tools/film/{tool}.mjs", ["--browser", b, *args], env=env)
 
 
 def cmd_textcheck(args, _act):
@@ -2054,9 +1955,9 @@ def cmd_settings(args, _act):
             print("the mirrors are not on (bin/vh settings mirror cn): HyperFrames downloads its own Chrome at the first render")
             return 0
         w = args[1] if len(args) == 2 else str(ROOT / "styles" / "_swatch")
-        if not hf_browser.modules_dir(w):
-            hint = f"bin/vh hf-init {args[1]}, or " if len(args) == 2 else ""
-            print(f"{WA} no HyperFrames installed for {args[1] if len(args) == 2 else 'styles/_swatch'} yet ({hint}cd {args[1] if len(args) == 2 else 'styles/_swatch'} && npm ci): nothing to fetch Chrome for", file=sys.stderr)
+        install = engine_cache.where(w)
+        if not install.folder:
+            print(f"{WA} {install.message()}", file=sys.stderr)
             return 1
         return 0 if hf_browser.install_mirror(w) else 1
     if args[:1] == ["keys"]:
@@ -2067,7 +1968,7 @@ def cmd_settings(args, _act):
     if rc != 0:
         return rc
     no_chrome = any(a == "--no-chrome" and (i == 0 or args[i - 1] != "--why") for i, a in enumerate(args))
-    if not no_chrome and args[:2] == ["mirror", "cn"] and (ROOT / "styles" / "_swatch" / "node_modules" / "hyperframes").is_dir():
+    if not no_chrome and args[:2] == ["mirror", "cn"] and engine_cache.where(engine_cache.SWATCH).folder:
         os.environ["OVH_MIRROR"] = "cn"
         hf_browser.install_mirror(ROOT / "styles" / "_swatch")
     return 0
@@ -2084,9 +1985,8 @@ def _swatch_deps(target):
     d = _swatch_scene_dir(target)
     if (d / "swatch.py").is_file() and not (d / "swatch.js").is_file():
         return 0
-    sw = ROOT / "styles" / "_swatch"
-    names = ("hyperframes.cmd", "hyperframes.exe") if sys.platform == "win32" else ("hyperframes",)
-    if any(platform_env.which(str(sw / "node_modules" / ".bin" / name)) for name in names):
+    sw = engine_cache.SWATCH
+    if engine_cache.where(sw).cli:
         return 0
     npm = platform_env.which("npm")
     if not npm:
@@ -2412,8 +2312,6 @@ def _cmd_qa(args, _act):
 def _cmd_hf(args, _act):
     if not _need_args("hf", args):
         return 2
-    if args[0] not in ("-h", "--help"):
-        hf_browser.install_mirror(_arg_dir(args[1:]))
     return _run_py("tools/hf.py", args)
 
 

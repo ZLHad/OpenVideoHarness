@@ -407,6 +407,14 @@ smoke_checks() {
   # variable, npm's registry in an .npmrc, uv's index in a uv.toml); once it is not cn, the ones a bin/vh before exported
   # (inherited, as Studio's agents have them) are taken out again, and a value of the person's own is left
   mt=$(mktemp -d "${TMPDIR:-/tmp}/vh-mirror.XXXXXX"); mh="$mt/home"; mkdir -p "$mh"
+  local swpin chrome_rc chrome_note
+  swpin=$(python3 "$ROOT/tools/hf_browser.py" pin "$ROOT/styles/_swatch") || swpin=""
+  if [ -n "$swpin" ]; then   # a ready swatch browser, so settings mirror cn stays offline in this test
+    mkdir -p "$mh/.cache/hyperframes/chrome/chrome-headless-shell/test-$swpin"
+    touch "$mh/.cache/hyperframes/chrome/chrome-headless-shell/test-$swpin/chrome-headless-shell"
+  fi
+  if [ -d "$ROOT/styles/_swatch/node_modules/hyperframes" ]; then chrome_rc=0; chrome_note="(swatch)"
+  else chrome_rc=1; chrome_note="no swatch install"; fi
   mv_() { env -u npm_config_registry -u HF_ENDPOINT -u UV_DEFAULT_INDEX -u UV_INDEX_URL -u ELECTRON_MIRROR -u UV_PYTHON_INSTALL_MIRROR -u OVH_MIRROR -u NPM_CONFIG_USERCONFIG HOME="$mh" XDG_CONFIG_HOME="$mt/c" "$@"; }
   envj() { python3 -c 'import json, sys; d = json.load(sys.stdin); e = d["environment"]; print(d["mirror"], " ".join(f"{k}={e[k]}" for k in sorted(e)), [k["kind"] for k in d.get("kept_own", [])])'; }
   a=$(mv_ bin/vh settings mirror --get; mv_ bin/vh settings mirror cn --why "a test" >/dev/null; mv_ bin/vh settings --json | envj
@@ -426,7 +434,7 @@ exit 2"
 2"
   c=$(awk '!/^#/ && NF { if ($4 !~ /^https:\/\//) print "not https: " $1 }' tools/mirrors.txt)
   # HyperFrames' Chrome: only through the mirror helper with cn, and not for an inherited OVH_MIRROR once the setting is off; a
-  # folder with no HyperFrames is one line and exit 1 (the installer goes on past it)
+  # folder without its own install uses the swatch when installed, or reports the missing install (the installer goes on)
   hp="$mt/hfp"; mkdir -p "$hp/node_modules/hyperframes/dist" "$hp/node_modules/.bin"; printf 'var CHROME_VERSION = "152.0.1.2";\n' > "$hp/node_modules/hyperframes/dist/a.js"
   printf '#!/bin/sh\necho "$*" >> "%s/browsers.log"\n' "$mt" > "$hp/node_modules/.bin/browsers"; chmod +x "$hp/node_modules/.bin/browsers"
   d=$(mv_ bin/vh settings chrome "$hp" 2>&1 >/dev/null; mv_ bin/vh settings mirror off >/dev/null; mv_ OVH_MIRROR=cn bin/vh settings chrome "$hp"
@@ -434,9 +442,9 @@ exit 2"
   chr=$(sed -n '/settings chrome || true/p' install.sh | sed 's/  *#.*$//'); mkdir -p "$mt/inst/bin"; printf '#!/bin/sh\necho "! no HyperFrames yet" >&2; exit 1\n' > "$mt/inst/bin/vh"; chmod +x "$mt/inst/bin/vh"
   e=$(cd "$mt/inst" && OVH_MIRROR=cn bash -euo pipefail -c "$chr; echo went on" 2>&1)
   if [ "$a" = "$want" ] && [ "$b" = "$wantb" ] && [ -z "$c" ] && [ "$(cat "$mt/browsers.log" 2>/dev/null)" = "install chrome-headless-shell@152.0.1.2 --path $mh/.cache/hyperframes/chrome --base-url https://cdn.npmmirror.com/binaries/chrome-for-testing" ] \
-    && case "$d" in *"HyperFrames' Chrome 152.0.1.2 from the mirror"*"the mirrors are not on"*"no HyperFrames installed for $mt/empty yet"*"exit 1") true ;; *) false ;; esac \
+    && case "$d" in *"HyperFrames' Chrome 152.0.1.2 from the mirror"*"the mirrors are not on"*"$chrome_note"*"exit $chrome_rc") true ;; *) false ;; esac \
     && [ "$(printf '%s\n' "$e" | tail -1)" = "went on" ]
-  then ok "mirrors: read on every run; cn exports tools/mirrors.txt's variables (one the person set stays, and npm's or uv's own registry is not exported over, and said); off takes out what an earlier bin/vh exported, not the person's own; HyperFrames' Chrome through the mirror only with cn, a folder with no HyperFrames one line and the installer goes on"
+  then ok "mirrors: read on every run; cn exports tools/mirrors.txt's variables (one the person set stays, and npm's or uv's own registry is not exported over, and said); off takes out what an earlier bin/vh exported, not the person's own; HyperFrames' Chrome through the mirror only with cn, using the resolved install, and the installer goes on when it is missing"
   else bad "mirrors: $a | own: $b | $c | chrome: $(cat "$mt/browsers.log" 2>/dev/null) / $d | installer: $e"; fi
   # install.sh's probe: npmjs through npm (its own proxy counts), Hugging Face and Google's storage through curl, twice each;
   # cn when one fails twice and its mirror answers, the reason saying what happened; one failed try is not a failure; off is

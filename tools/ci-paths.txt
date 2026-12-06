@@ -39,7 +39,7 @@ CONTRIBUTING.md             plumbing_checks review_checks hdri_checks
 CODE_OF_CONDUCT.md
 SECURITY.md
 CITATION.cff                plumbing_checks review_checks studio_checks cancel_checks
-LICENSE                     hf_checks
+LICENSE                     hf_checks status_checks
 showcase/**                 smoke_checks timeline_checks decision_checks review_checks status_checks projects_checks artifacts_checks web_checks model3d_checks
 cases/**                    gate_checks review_checks status_checks contract_checks cancel_checks history_checks know_checks artifacts_checks
 install.sh                  plumbing_checks smoke_checks review_checks cancel_checks assets_checks scout_checks web_checks model3d_checks
@@ -60,7 +60,7 @@ tools/schemas/fixtures/pack.*-v1.json contract_checks artifacts_checks
 tools/schemas/output/pack-*.schema.json contract_checks artifacts_checks
 tools/schemas/spdx-license-ids.txt contract_checks cancel_checks
 tools/assets/hdri.py        hdri_checks
-tools/hf.py                 hf_checks
+tools/hf.py                 hf_checks status_checks
 tools/know.py               gate_checks review_checks status_checks contract_checks cancel_checks history_checks know_checks artifacts_checks
 tools/readpath.py           gate_checks review_checks status_checks contract_checks cancel_checks history_checks know_checks artifacts_checks
 tools/artifacts.py          gate_checks review_checks status_checks contract_checks cancel_checks history_checks artifacts_checks

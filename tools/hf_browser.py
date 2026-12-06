@@ -1,11 +1,14 @@
 """Find HyperFrames' rendering browser and install it from the configured mirror when needed."""
+import json
 import os
 import platform
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
+import engine_cache
 import platform_env
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,26 +49,13 @@ def _shell_folder(cache_dir, want=""):
     return None
 
 
-def modules_dir(start_dir):
-    if not start_dir:
-        return None
-    try:
-        d = Path(start_dir).resolve()
-    except OSError:
-        return None
-    while True:
-        if (d / "node_modules" / "hyperframes").is_dir():
-            return d
-        if d.parent == d:
-            return None
-        d = d.parent
-
-
 def chrome_pin(start_dir):
-    mod = modules_dir(start_dir)
-    if not mod:
-        return None
-    dist = mod / "node_modules" / "hyperframes" / "dist"
+    mod = engine_cache.where(start_dir or ".").folder
+    return _chrome_pin(mod) if mod else None
+
+
+def _chrome_pin(mod):
+    dist = mod / engine_cache.PACKAGE / "dist"
     if not dist.is_dir():
         return None
     key = "MACOS_12_CHROME_VERSION" if _old_mac() else "CHROME_VERSION"
@@ -109,18 +99,21 @@ def _headless_shell(start_dir=""):
 
 
 def chrome_hint(target_dir=""):
+    target = Path(target_dir).as_posix() if target_dir else "<project>"
+    if target_dir:
+        target = subprocess.list2cmdline([target]) if sys.platform == "win32" else shlex.quote(target)
     if os.environ.get("OVH_MIRROR") == "cn":
-        return f"bin/vh settings chrome {target_dir or '<project>'} (from the mirror)"
-    return "npx hyperframes browser ensure (in a HyperFrames project)"
+        return f"bin/vh settings chrome {target} (from the mirror)"
+    return f"bin/vh hf run {target} browser ensure"
 
 
 def install_mirror(start_dir="."):
     if os.environ.get("OVH_MIRROR") != "cn":
         return True
-    m = modules_dir(start_dir) or modules_dir(ROOT / "styles" / "_swatch")
+    m = engine_cache.where(start_dir).folder
     if not m:
         return True
-    pin = chrome_pin(m)
+    pin = _chrome_pin(m)
     if not pin:
         return True
     if _shell_folder(Path.home() / ".cache" / "hyperframes" / "chrome" / "chrome-headless-shell", pin):
@@ -136,7 +129,7 @@ def install_mirror(start_dir="."):
         pass
     if not base:
         return False
-    local_bin = m / "node_modules" / ".bin" / ("browsers.cmd" if sys.platform == "win32" else "browsers")
+    local_bin = engine_cache.bin_path(m, "browsers")
     if local_bin.is_file():
         cmd = [str(local_bin)]
     else:
@@ -165,3 +158,53 @@ def find_chrome(start_dir=""):
         install_mirror(start_dir or ".")
         b = _headless_shell(start_dir)
     return b or platform_env.find_chrome()
+
+
+def patch_source(args):
+    """The page a patch draws, including when the movie was rendered outside the project."""
+    opts, film = {}, None
+    tokens = iter(args)
+    for arg in tokens:
+        key, eq, value = arg.partition("=")
+        if key in ("--in-place", "--keep", "-h", "--help"):
+            continue
+        if key.startswith("-"):
+            opts[key] = value if eq else next(tokens, "")
+        elif film is None:
+            film = arg
+    if opts.get("--page"):
+        return Path(opts["--page"]).parent
+    if film:
+        sidecar = Path(opts.get("--sidecar") or f"{film}.render.json")
+        try:
+            page = json.loads(sidecar.read_text(encoding="utf-8"))["page"]
+            if isinstance(page, str) and page:
+                return (sidecar.parent / page).parent
+        except (OSError, ValueError, KeyError, TypeError):
+            pass   # patch reports the sidecar error itself
+    return None
+
+
+def main(argv):
+    if len(argv) < 2:
+        print("usage: hf_browser.py pin|hint|mirror|patch-source <folder>", file=sys.stderr)
+        return 2
+    cmd, target, *rest = argv
+    if cmd == "pin":
+        pin = chrome_pin(target)
+        if pin:
+            print(pin)
+        return 0 if pin else 1
+    if cmd == "hint":
+        print(chrome_hint(target))
+        return 0
+    if cmd == "mirror":
+        return 0 if install_mirror(target) else 1
+    if cmd == "patch-source":
+        print(patch_source(rest) or target)
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

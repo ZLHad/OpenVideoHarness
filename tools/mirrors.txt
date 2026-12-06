@@ -15,8 +15,8 @@
 #     checks each package against the lockfile's hash; Electron's zip is checked against the checksums.json its npm package
 #     ships (itself under that hash); uv checks a Python build against the sha256 built into uv (a substituted archive from a
 #     mirror folder is refused, tried 2026-11-22).
-#   - trusted to the mirror, wholly, as it is to npmjs.org today: what has no lockfile. bin/vh new's npm i -D hyperframes@<pin>
-#     and gsap with what they bring, npx --yes hyperframes@<pin> (bin/vh hf), the @puppeteer/browsers a folder without
+#   - trusted to the mirror, wholly, as it is to npmjs.org today: what has no lockfile. The first shared install of each HyperFrames
+#     version, the scaffold's GSAP, --local-deps installs, and the @puppeteer/browsers a folder without
 #     HyperFrames' node_modules runs (pinned to a version, not a hash): their packages and the hashes they are checked
 #     against both come from the mirror. So do uv's packages (uv run --with …, not pinned), the Hugging Face model, and
 #     HyperFrames' Chrome (no hash is pinned for it anywhere): over https, as from the official source.

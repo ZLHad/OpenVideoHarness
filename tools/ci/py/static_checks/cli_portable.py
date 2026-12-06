@@ -154,7 +154,8 @@ def _check_swatch_stage():
         sw = root / "styles" / "_swatch"
         shutil.copytree(ROOT / "styles" / "_swatch", sw, ignore=shutil.ignore_patterns("out", "node_modules", "render.sh"))
         (root / "tools").mkdir()
-        for name in ("swatch_render.py", "styles.py", "hf_browser.py", "platform_env.py", "procutil.py"):
+        for name in ("swatch_render.py", "styles.py", "hf_browser.py", "engine_cache.py", "settings.py", "jsonerr.py",
+                     "ovh_filelock.py", "platform_env.py", "procutil.py"):
             shutil.copy2(ROOT / "tools" / name, root / "tools" / name)
         library = root / "components" / "lib"
         library.mkdir(parents=True)
@@ -168,6 +169,7 @@ def _check_swatch_stage():
         suffix = ".exe" if sys.platform == "win32" else ""
         hf = sw / "node_modules" / ".bin" / ("hyperframes.cmd" if suffix else "hyperframes")
         hf.parent.mkdir(parents=True)
+        (hf.parent.parent / "hyperframes").mkdir()
         ffmpeg, ffprobe = (root / (name + suffix) for name in ("ffmpeg", "ffprobe"))
         for p in (hf, ffmpeg, ffprobe):
             p.touch()

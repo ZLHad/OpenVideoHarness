@@ -32,6 +32,7 @@ from PIL import Image, ImageDraw
 import vhdraw as V
 import readcheck as RC
 import shot_source as SS
+import engine_cache
 from projects import project_dir
 
 VIDEO_CANDIDATES = ["out/animatic.mp4", "out/draft.mp4", "out/final.mp4", "media/final.mp4"]
@@ -108,16 +109,17 @@ def snapshot(project, want, dst):
     """HyperFrames snapshot of the composition: want = [(shot id, file name, t)] → {shot id: path}; {} when it cannot run.
     HyperFrames names its files frame-NN-at-T.png in --at order, NN padded to two digits (frame-100 sorts before
     frame-11 as text), so they are matched by the number."""
-    hf = project / "node_modules" / ".bin" / "hyperframes"
     if not (project / "hyperframes.json").exists():
         V.warn_once("--snapshot needs a HyperFrames project (hyperframes.json); using the video instead"); return {}
-    if not hf.exists():
-        V.warn_once("--snapshot: no node_modules/.bin/hyperframes in the project (bin/vh hf-init installs it); using the video instead"); return {}
     if not want: return {}
+    install = engine_cache.where(project)
+    hf = install.cli
+    if not hf:
+        V.warn_once(f"--snapshot: {install.message()}. No CLI found, using the video instead"); return {}
     tmp = Path(tempfile.mkdtemp(prefix="vh-snap-"))
-    env = {**os.environ, "HYPERFRAMES_SKIP_SKILLS": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1"}
-    cmd = [str(hf), "snapshot", str(project), "--at", ",".join(f"{t:.3f}" for _, _, t in want), "--no-end", "--describe", "false", "-o", str(tmp)]
-    r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    env = {**os.environ, **engine_cache.HF_ENV}
+    cmd = [str(hf), "snapshot", ".", "--at", ",".join(f"{t:.3f}" for _, _, t in want), "--no-end", "--describe", "false", "-o", str(tmp)]
+    r = subprocess.run(cmd, cwd=project, capture_output=True, text=True, env=env)
     got = {}
     for f in tmp.glob("frame-*.png"):
         m = re.match(r"frame-(\d+)-", f.name)

@@ -6,6 +6,7 @@ series_checks() {   # bin/vh new --from: the next episode carries the earlier on
   # episode's own style
   local t p q r u a b rc rc2 rc3 rc4
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
+  local -x OVH_ENGINE_CACHE="$t/engines"
   hf_standin "$t/sb"; local PATH="$t/sb:$PATH"   # a scaffold, with no network
   OVH_PROJECTS="$t" vh new short ep1 --aspect 16:9 --style risograph >/dev/null 2>&1; p=$(ls -d "$t"/*-ep1)
   python3 "$ROOT/tools/ci/py/series_checks/episode_one_brief.py" "$p" </dev/null

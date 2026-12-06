@@ -60,7 +60,8 @@ BRIEF.md, STYLE.md and STORYBOARD.md (outside code; the template's kind of brace
 a next step, the film delivered). What the Director line keeps for the person (x=own) comes first in what to do, until it is on record: its stop
 done or skipped, or its row in DECISIONS.md decided. The line starts "next:"; --json has it as next_step (the older "next" is
 one sentence, and stays).
---json: every field (tools/schemas/output/status.schema.json; "version": 1); stops is the film's plan: {gates, checkpoints,
+--json: every field (tools/schemas/output/status.schema.json; "version": 1); hyperframes reports the resolved install and any
+repair command for HyperFrames projects. stops is the film's plan: {gates, checkpoints,
 line: the BRIEF's Stops line or null, costly: why gate ② is in it, kept: gates the line leaves out and the film keeps, note}. Exit 0, 2 when there is no project
 (with --json, the error's shape: tools/jsonerr.py).
 """
@@ -68,7 +69,7 @@ import glob, json, os, platform, re, shlex, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-import activity, checkrec as C, gatecheck as G, identity, jsonerr, proxy as P, review as R, versions as V   # noqa: E402,E401
+import activity, checkrec as C, engine_cache, gatecheck as G, hf_browser, identity, jsonerr, proxy as P, review as R, versions as V   # noqa: E402,E401
 import project_reader as reader, review_feedback as F, standing, video_types   # noqa: E402,E401
 from speccheck import output_blanks, spec_line   # noqa: E402
 
@@ -472,6 +473,13 @@ def engine_here(project, proj):
     return "page" if (project / "index.html").is_file() else engine_named(proj)
 
 
+def hyperframes_install(project, proj):
+    if ((project / "hyperframes.json").is_file() or engine_here(project, proj) == "hf"
+            or engine_cache.declared_version(project) is not None or (project / engine_cache.PACKAGE).is_dir()):
+        return engine_cache.where(project)
+    return None
+
+
 def hf_init(project, proj):
     m = re.search(r"(\d{3,4})\s*[x×]\s*(\d{3,4})", proj["spec"].get("Output") or "")
     frame = {(1080, 1350): "4:5", (1080, 1440): "3:4", (1080, 1080): "square", (1920, 1080): "landscape"}.get((int(m[1]), int(m[2])) if m else None, "portrait")
@@ -496,8 +504,10 @@ def engine_setup(project, proj):
     engine = engine_here(project, proj)
     if engine == "manim" and not (project / "pyproject.toml").is_file():
         return f"(cd {shown(project)} && uv init --bare --python 3.12 && uv add manim)"
-    if engine == "hf" and not (project / "hyperframes.json").is_file():
-        return hf_init(project, proj)
+    if engine == "hf":
+        if not (project / "hyperframes.json").is_file():
+            return hf_init(project, proj)
+        return engine_cache.where(project).fix
     return None
 
 
@@ -523,7 +533,7 @@ def render_cmd(project, proj, final):
     """The command that renders this project's film (out/draft.mp4 or out/final.mp4), by the engine it runs on."""
     p, name, engine = shown(project), "out/final.mp4" if final else "out/draft.mp4", engine_here(project, proj)
     if engine == "hf":
-        return f"(cd {p} && HYPERFRAMES_SKIP_SKILLS=1 DO_NOT_TRACK=1 npx hyperframes render --quality {'delivery' if final else 'draft'} --output {name})"
+        return f"bin/vh hf run {p} render --quality {'delivery' if final else 'draft'} --output {name}"
     if engine == "p5":
         return f"(cd {p} && node render.mjs --clip --out={name})"
     if engine == "manim":
@@ -532,61 +542,14 @@ def render_cmd(project, proj, final):
     return None if engine == "other" else f"bin/vh render {p} --out {p}/{name}" + (" --dpr 2" if k4 else "")
 
 
-def old_mac():
-    """macOS 12 or older, where HyperFrames pins an older Chrome and takes none above 150 (bin/vh's old_mac)."""
-    return sys.platform == "darwin" and platform.release().split(".")[0].isdigit() and int(platform.release().split(".")[0]) < 22
-
-
-def hf_pin(project):
-    """The Chrome version the HyperFrames installed for the project pins, read as bin/vh's hf_pin reads it: in the nearest
-    node_modules/hyperframes at or above the project, the line `var CHROME_VERSION = "…"` (MACOS_12_CHROME_VERSION on macOS 12)
-    in its dist, renderSetupWorker.js first (up to 0.8.84), then every dist/*.js (0.8.202 keeps it in a chunk); None when none says it."""
-    line = re.compile(r'^var %s = "([0-9][0-9.]*)"' % ("MACOS_12_CHROME_VERSION" if old_mac() else "CHROME_VERSION"), re.M)
-    here = Path(os.path.abspath(project))
-    for d in (here, *here.parents):
-        if (d / "node_modules" / "hyperframes").is_dir():
-            dist = d / "node_modules" / "hyperframes" / "dist"
-            for f in (dist / "renderSetupWorker.js", *sorted(dist.glob("*.js"))):
-                try:
-                    m = line.search(f.read_text(encoding="utf-8", errors="replace"))
-                except OSError:
-                    continue
-                if m:
-                    return m.group(1)
-            return None
-    return None
-
-
-def chrome_fetch(project):   # how to fetch HyperFrames' Chrome beforehand: from the mirror when it is on (bin/vh exports OVH_MIRROR)
-    return f"bin/vh settings chrome {shown(project)}" if os.environ.get("OVH_MIRROR") == "cn" else f"(cd {shown(project)} && npx hyperframes browser ensure)"
-
-
 def hf_chrome_note(project, proj):
-    """HyperFrames' first snapshot or render downloads its own Chrome (chrome-headless-shell, about 200 MB, into
-    ~/.cache/hyperframes, which it finds from the home folder) and shows nothing while it does: the words that say so, or "" once
-    the folder there of the version the project's HyperFrames pins holds the browser (as bin/vh's hf_chrome takes it: any version's
-    when the pin cannot be read, on macOS 12 none above 150; an interrupted download leaves an empty folder), with a browser of
-    one's own (HYPERFRAMES_BROWSER_PATH, PRODUCER_HEADLESS_SHELL_PATH), on Linux arm64 (it has none to download there: bin/vh
-    doctor and install.sh say what to do), and for the other engines."""
+    """Say when the first HyperFrames render has a browser download ahead."""
     if engine_here(project, proj) != "hf" or (sys.platform.startswith("linux") and platform.machine().lower() in ("aarch64", "arm64")):
         return ""
-    if any(os.access(p, os.X_OK) for p in (os.environ.get("HYPERFRAMES_BROWSER_PATH"), os.environ.get("PRODUCER_HEADLESS_SHELL_PATH")) if p):
+    if hf_browser.managed_chrome(project):
         return ""
-    cache = Path.home() / ".cache" / "hyperframes" / "chrome" / "chrome-headless-shell"   # <platform>-<version>/…, the browser at most 3 down
-    pin, cap = hf_pin(project), 150 if old_mac() else 0
-
-    def wanted(folder):   # bin/vh's shell_folder: the pinned version (any when there is none), on macOS 12 none above 150
-        v = folder.name.split("-", 1)[-1]
-        major = int(re.match(r"\d*", v).group() or 0)   # its leading digits, as awk's s[1] + 0
-        return (not pin or v == pin) and not (cap and major > cap)
-    try:
-        if any(f.name in ("chrome-headless-shell", "chrome-headless-shell.exe") and f.is_file()
-               for v in cache.iterdir() if wanted(v) for f in (*v.glob("*"), *v.glob("*/*"), *v.glob("*/*/*"))):
-            return ""
-    except OSError:
-        pass
     return (f" (HyperFrames' first snapshot or render downloads its Chrome first, about 200 MB into ~/.cache/hyperframes, with nothing"
-            f" shown; {chrome_fetch(project)} fetches it beforehand and shows the download)")
+            f" shown; {hf_browser.chrome_hint(project)} fetches it beforehand and shows the download)")
 
 
 def footage_edit(proj):
@@ -1062,6 +1025,8 @@ def collect(project, now=None, light=False):
            "check": check_summary(project, *checks[0]) if checks else None, "assets": assets, "cast": cast, "research": research,
            "activity": {"running": working, "listening": listening, "recent": recent, "key_stop": standing.key_stop(runs)},   # (the whole log: a stop for an API Key nothing settled)
            "media": None, "next_step": None, "now": None, "plan": None, "holder": None}
+    if install := hyperframes_install(project, proj):
+        out["hyperframes"] = dict(install.record(), note=install.message())
     try:   # what cannot be read is said, never a failure of status
         out["media"] = media(project)
     except Exception as e:
@@ -1094,6 +1059,8 @@ def show(o, now):
     head = " · ".join(x for x in (p["title"], p["type"], p["effort"], f"director {p['director']}" if p["director"] != "default" else "",
                                    m.group(0) if m else "", watch[0] if watch and "{" not in watch[0] else "") if x)
     print(head)
+    if o.get("hyperframes"):
+        print(o["hyperframes"]["note"])
     print(f"stops: {o['stops']['note']}")
     w = max(len(s["name"]) for s in o["stations"])
     for s in o["stations"]:

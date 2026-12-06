@@ -21,7 +21,7 @@
 
 ## critic 怎么比
 
-- **并排图**：同一时刻的实渲帧（`bin/vh frames <项目> --at <秒>`；HyperFrames 用 `npx hyperframes snapshot --at <秒> --describe false`）和目标图，拼成一张：
+- **并排图**：同一时刻的实渲帧（`bin/vh frames <项目> --at <秒>`；HyperFrames 用 `bin/vh hf run <项目> snapshot --at <秒> --describe false`）和目标图，拼成一张：
 
   ```bash
   ffmpeg -i assets/targets/S04.png -i out/frames/index-t0012.000.png -filter_complex "[0:v]scale=-2:720[a];[1:v]scale=-2:720[b];[a][b]hstack" out/check/S04-side.png

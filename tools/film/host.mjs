@@ -39,8 +39,12 @@ export function readPage(page) {
   };
 }
 
-// HyperFrames' runtime for a composition: the project's own (its version), else the one bin/vh setup installed
+// The launcher resolves the project's runtime. Direct Node invocations retain the local and swatch lookups.
 export function findRuntime(root) {
+  if (process.env.OVH_HF_MODULES) {
+    const f = path.join(process.env.OVH_HF_MODULES, RUNTIME);
+    if (fs.existsSync(f)) return f;
+  }
   for (let d = root; ; d = path.dirname(d)) {
     const f = path.join(d, RUNTIME);
     if (fs.existsSync(f)) return f;
@@ -167,7 +171,7 @@ export async function openFilm(target, o = {}) {
   const extra = {}, scripts = [];
   if (useRuntime) {
     const rt = findRuntime(root);
-    if (!rt) throw new HostError(`${pageRel} is a HyperFrames composition without window.film, and no HyperFrames runtime was found: run npm install in the project (or bin/vh setup)`);
+    if (!rt) throw new HostError(`${pageRel} is a HyperFrames composition without window.film, and no HyperFrames runtime was found: bin/vh doctor <project> gives the install command`);
     extra["hf-runtime.js"] = rt; extra["hf-adapter.js"] = path.join(HERE, "hf-adapter.js");
     scripts.push('<script data-hyperframes-preview-runtime="1" src="/__vh/hf-runtime.js"></script>', '<script src="/__vh/hf-adapter.js"></script>');
   }

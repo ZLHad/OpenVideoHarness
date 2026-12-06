@@ -65,14 +65,15 @@ node render.mjs --strip=2.1:2.6 --crop-at=960,700,500,400 --out=out/check/feet.j
 **HyperFrames**
 
 ```bash
-npx hyperframes lint                       # 写 HTML 过程中随时跑
-npx hyperframes check --snapshots          # 最终关卡：lint + 运行时错误 + 布局 + 对比度，附带标注帧
-npx hyperframes snapshot --at 1.5,4.2,8.0 --describe false  # 指定时刻的静帧；不带 --describe false，设了 GEMINI_API_KEY 时帧会发给 Gemini（见 engines/README.md）
-npx hyperframes preview --background       # 给用户看，确认后再 render
-npx hyperframes render --quality draft     # 快速出片；最终交付用 --quality delivery --output out.mp4
-# 命令前先 export HYPERFRAMES_SKIP_SKILLS=1；render 用 & 或 nohup 放到后台、命令在渲染结束前返回时，那一行前加 HYPERFRAMES_RENDER_DETACHED=1，否则 shell 退出时渲染会自己取消（见 engines/README.md）
+hf_project=projects/your-film
+bin/vh hf run "$hf_project" lint                       # 写 HTML 过程中随时跑
+bin/vh hf run "$hf_project" check --snapshots          # 最终关卡：lint + 运行时错误 + 布局 + 对比度，附带标注帧
+bin/vh hf run "$hf_project" snapshot --at 1.5,4.2,8.0 --describe false  # 指定时刻的静帧；不带 --describe false，设了 GEMINI_API_KEY 时帧会发给 Gemini（见 engines/README.md）
+bin/vh hf run "$hf_project" preview --background       # 给用户看，确认后再 render
+bin/vh hf run "$hf_project" render --quality draft     # 快速出片；最终交付用 --quality delivery --output out.mp4
+# render 用 & 或 nohup 放到后台、命令在渲染结束前返回时，那一行前加 HYPERFRAMES_RENDER_DETACHED=1，否则 shell 退出时渲染会自己取消（见 engines/README.md）
 # snapshot 在 tween 起点可能和渲染结果不一致，关键帧以 mp4 为准。逐帧 strip：
-ffmpeg -i out/draft.mp4 -vf "select='between(n,95,106)',scale=320:-1,tile=6x2" -vsync vfr -frames:v 1 out/check/strip.png
+ffmpeg -i "$hf_project/out/draft.mp4" -vf "select='between(n,95,106)',scale=320:-1,tile=6x2" -vsync vfr -frames:v 1 "$hf_project/out/check/strip.png"
 ```
 
 **Remotion**
@@ -143,10 +144,11 @@ ffmpeg -i out.mp4 -i out.mp4 -filter_complex "[0:v]select='gte(n,$N-6)'[a];[1:v]
 那几个像素来自 GPU 上的 2D canvas 光栅化：文字边缘在不同的 Chrome 进程里差 1 个色阶，同一台机器上每次都不一样。要逐字节相同，给 `hyperframes render` 加 `--no-browser-gpu`（SwiftShader 渲 WebGL，canvas 和合成都在 CPU 上，截帧路径也不再随 worker 数变）；样片渲染器 `styles/_swatch/render.sh` 就是这么做的，代价是慢一些，原因和数据见 `styles/_swatch/README.md` 的"确定性"。
 
 ```bash
+hf_project=projects/your-film
 # HyperFrames：同一段分别用 1 个和 3 个 worker 渲成 PNG 序列，再逐帧比
-npx hyperframes render --format png-sequence --workers 1 --output out/det/w1
-npx hyperframes render --format png-sequence --workers 3 --output out/det/w3
-ffmpeg -i out/det/w1/frame_%06d.png -i out/det/w3/frame_%06d.png -lavfi psnr=stats_file=out/check/det.txt -f null -   # 看汇总的 min，和每帧的 psnr_avg
+bin/vh hf run "$hf_project" render --format png-sequence --workers 1 --output out/det/w1
+bin/vh hf run "$hf_project" render --format png-sequence --workers 3 --output out/det/w3
+(cd "$hf_project" && ffmpeg -i out/det/w1/frame_%06d.png -i out/det/w3/frame_%06d.png -lavfi psnr=stats_file=out/check/det.txt -f null -)   # 看汇总的 min，和每帧的 psnr_avg
 ```
 
 **HyperFrames 的 PNG 序列是 RGBA，不画 `html`、`body` 的背景。** `--format png-sequence` 写的是带 alpha 的 PNG（命令行帮助里写的就是 RGBA 帧）：`html`、`body` 上的 `background` 不会画进去，那些地方 alpha = 0；元素自己的底色会留下，合成根元素（带 `data-composition-id` 的那个）的也留下（0.8.82 连它也不画）。这对上面的比对有三个影响：
@@ -177,6 +179,7 @@ ffmpeg -i out/det/w1/frame_%06d.png -i out/det/w3/frame_%06d.png -lavfi psnr=sta
   - **扫描看不到的**：只坏几个字的帧（那次的 2 处，碎片只占 0.3% 和 0.1% 的像素，低于 1%）；连着 2 帧以上的坏帧（7.87 s 那 3 帧在扫描看来就是运动）；第一帧和最后一帧；还有前后两帧本身就差了四分之一画面以上的帧，粒子、运镜、线条抖动的段落都是这样，再大的坏帧在那里也分不出来。扫描会数出这些帧、列出半秒以上的段落（介绍片约三成），这些段落和有字的段落照样看 strip。
 
 ```bash
+hf_project=projects/your-film
 ffmpeg -i out.mp4 -vf "signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=out/check/yavg.txt" -f null -   # 逐帧平均亮度，找突降
 ffmpeg -i out.mp4 -frames:v 1 out/check/f0.png
 ffmpeg -i out.mp4 -loop 1 -i out/check/f0.png -lavfi "psnr=stats_file=out/check/psnr_f0.txt:shortest=1" -f null -   # psnr_avg 异常高的连续段 = 画面卡回了 t=0
@@ -184,9 +187,9 @@ ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_
 
 # 看门狗（macOS 默认没有 timeout 命令）：超过 25 分钟就杀掉，退出码非 0 就报错
 # 整段在同一条命令里等渲染结束（$pid 和 wait 只在同一个 shell 里有效，不能拆开），不用加 HYPERFRAMES_RENDER_DETACHED
-npx hyperframes render --output out/draft.mp4 > out/draft.log 2>&1 & pid=$!; t=0
+bin/vh hf run "$hf_project" render --output out/draft.mp4 > "$hf_project/out/draft.log" 2>&1 & pid=$!; t=0
 while kill -0 $pid 2>/dev/null; do sleep 5; t=$((t+5)); [ $t -ge 1500 ] && { kill $pid; break; }; done
-wait $pid || echo "FAIL: render exited $? (timeout or error), see out/draft.log"
+wait $pid || echo "FAIL: render exited $? (timeout or error), see $hf_project/out/draft.log"
 ```
 
 ## 色彩标签：每个 mp4 出片前查一次

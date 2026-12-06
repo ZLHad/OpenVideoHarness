@@ -27,7 +27,7 @@
 //                  transparent, the frames are captured as PNG with their alpha, and the video is ProRes 4444 with alpha
 //                  (prores_ks at a fixed quantizer, yuva444p10le, an 8-bit alpha, BT.709 tags) in a .mov (default
 //                  <project>/out/<page>.mov). What the page paints stays opaque, so a page that fills its canvas has nothing
-//                  to show through: it is said. Large: about 1–8 bits a pixel. A HyperFrames composition: npx hyperframes render --format mov
+//                  to show through: it is said. Large: about 1–8 bits a pixel. HyperFrames: bin/vh hf run <project> render --format mov
 //   --motion-blur 8  N from 1 to 64: each frame the mean of N sub-frames, the page drawn at N times spread over --shutter
 //                  (a fraction of a frame, more than 0 and at most 1; default 0.5: a 180° shutter) centred on the frame's
 //                  own time, so what moves is blurred along its path and what holds still (a caption riding the camera)
@@ -53,7 +53,7 @@
 //                  span), a few frames spread over it are drawn and encoded first: the time a frame takes, the video's
 //                  size and the disk it needs are printed, and a disk that cannot hold it stops the render (exit 2). A
 //                  few seconds; --no-estimate skips it
-//   --force        render a HyperFrames composition this way too (by default: use npx hyperframes render, the measured path)
+//   --force        render a HyperFrames composition this way too (by default: bin/vh hf run <project> render)
 //   --frame-timeout 120  a frame not drawn in this many seconds fails the render (the finished chunks are kept). Each
 //                  browser's page may take as long to set window.film and to be ready (at least 30 s and 120 s a wait;
 //                  OVH_PAGE_TIMEOUT=S sets those alone, tools/film/host.mjs)
@@ -201,8 +201,8 @@ try { first = editRoot ? await openEdit(editRoot, { ...o, doc, span: spanK, prel
 if (editRoot) editFilms.push(first);
 if (first.kind === "hyperframes" && !force) {
   await first.close();
-  die("this is a HyperFrames composition: render it with npx hyperframes render (its renderer is the path this repo measured)" +
-    (alpha ? "; transparent: npx hyperframes render --format mov (ProRes 4444)" : "") + "; --force renders it through the page contract anyway");
+  die("this is a HyperFrames composition: render it with bin/vh hf run <project> render (its renderer is the path this repo measured)" +
+    (alpha ? "; add --format mov for transparency (ProRes 4444)" : "") + "; --force renders it through the page contract anyway");
 }
 if (!(first.duration > 0)) { await first.close(); die("the page gives no duration"); }
 // the frame rate the page is made for: window.film.fps (engines/CONTRACT.md), else canvas-film's settings in a copy made

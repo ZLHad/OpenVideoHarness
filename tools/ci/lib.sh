@@ -25,12 +25,8 @@ stops_line() { # stops_line <project> <value>: the BRIEF's Stops line set to it 
 
 vh() { "$VH_BASH" "$ROOT/bin/vh" "$@"; }
 
-hf_standin() { # hf_standin <folder>: an npx that scaffolds as hyperframes init does and an npm with nothing to do, for a check of
-  # bin/vh new that needs a scaffold, not the network
-  mkdir -p "$1"
-  printf '#!/bin/sh\nmkdir -p hf\nprintf "<!doctype html><html></html>" > hf/index.html\nprintf "{}" > hf/hyperframes.json\n' > "$1/npx"
-  printf '#!/bin/sh\nexit 0\n' > "$1/npm"
-  chmod +x "$1/npx" "$1/npm"
+hf_standin() { # hf_standin <folder>: npm, npx and the HyperFrames CLI they install, without network
+  python3 "$ROOT/tools/ci/fixtures/hyperframes_npm.py" make "$1"
 }
 
 px_are() { # px_are <png> <python condition> x,y …: true when the condition holds over P (the points' (r, g, b), in order), w and
