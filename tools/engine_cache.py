@@ -136,9 +136,14 @@ def where(folder):
     else:
         reason = "no local install or exact package.json pin"
         fix = "bin/vh setup" if (start / "hyperframes.json").is_file() or start == swatch else f"bin/vh hf-init {shlex.quote(start.as_posix())}"
+    # The swatch stands in only at the pinned version: another HyperFrames could draw the same film differently.
+    if (swatch / PACKAGE).is_dir() and (not pin or installed_version(swatch) == pin):
+        return Resolution(swatch, "swatch", installed_version(swatch), pin, f"fallback at {swatch.as_posix()} · {reason}", None)
     if (swatch / PACKAGE).is_dir():
-        return Resolution(swatch, "swatch", installed_version(swatch), pin, f"fallback at {swatch.as_posix()} · {reason}", fix if pin else None)
-    return Resolution(None, "missing", None, pin, f"{reason} · no swatch install", fix)
+        reason += f" · the swatch install is {installed_version(swatch) or 'of an unknown version'}, not {pin}"
+    else:
+        reason += " · no swatch install"
+    return Resolution(None, "missing", None, pin, reason, fix)
 
 
 def film_modules(folder):

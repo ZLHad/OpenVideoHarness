@@ -58,8 +58,12 @@ def check_order(tmp):
         assert json.loads(stdout.getvalue())["folder"] is None and cache.ensure_command(PIN) in stderr.getvalue()
 
         install_fixture(swatch, "0.8.82")
+        other = cache.where(project)   # the swatch at another version does not stand in for the pin
+        assert other.source == "missing" and "0.8.82" in other.reason and other.fix == cache.ensure_command(PIN), other
+        install_fixture(swatch, PIN)
         fallback = cache.where(project)
-        assert fallback.source == "swatch" and fallback.version == "0.8.82" and fallback.fix == cache.ensure_command(PIN), fallback
+        assert fallback.source == "swatch" and fallback.version == PIN and fallback.fix is None, fallback
+        install_fixture(swatch, "0.8.82")
         shared = cache.shared_folder(PIN)
         install_fixture(shared, PIN)
         found = cache.where(nested)
