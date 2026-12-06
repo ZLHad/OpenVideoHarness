@@ -18,6 +18,7 @@ import tempfile
 import time
 
 from platform_env import resolve_exe, which
+import engine_cache
 import procutil
 import styles
 
@@ -101,12 +102,6 @@ def move_into(src, dst):
         with suppress(FileNotFoundError):
             part.unlink()
     src.unlink()
-
-
-def hyperframes_exe():
-    base = SWATCH / "node_modules" / ".bin"
-    names = ("hyperframes.cmd", "hyperframes.exe") if sys.platform == "win32" else ("hyperframes",)
-    return next((exe for name in names if (exe := which(str(base / name)))), None)
 
 
 def blender_exe():
@@ -353,9 +348,11 @@ class Swatch:
 
         if not self.js.is_file():
             raise RenderError(f"missing {self.js} (or swatch.py for a Blender scene)")
-        self.hf = hyperframes_exe()
-        if not self.hf:
-            raise RenderError("HyperFrames not installed: (cd styles/_swatch && npm ci)")
+        install = engine_cache.where(SWATCH)
+        cli = install.cli
+        if not cli:
+            raise RenderError(f"{install.message()} (or cd styles/_swatch && npm ci)")
+        self.hf, self.hf_folder = str(cli), install.folder
         self.node = resolve_exe("node", fallback_bare=False)
         if not self.node:
             raise RenderError("node not found (HyperFrames needs Node 22+)")
@@ -449,10 +446,10 @@ class Swatch:
         return self.log.read_text(encoding="utf-8", errors="replace").splitlines()
 
     def run_hyperframes(self, workers, timeout, stall, *params):
-        env = dict(os.environ, HYPERFRAMES_SKIP_SKILLS="1", DO_NOT_TRACK="1", HYPERFRAMES_NO_UPDATE_CHECK="1")
+        env = {**os.environ, **engine_cache.HF_ENV}
         variables = json.dumps({"style": self.slug, "hud": self.args.hud}, separators=(",", ":"))
         exe = [self.hf]
-        entry = SWATCH / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs"
+        entry = self.hf_folder / engine_cache.PACKAGE / "bin/hyperframes.mjs"
         if sys.platform == "win32" and self.hf.lower().endswith(".cmd") and entry.is_file():
             # The npm batch shim calls Node with this entry. Calling it directly preserves JSON and path arguments.
             exe = [self.node, str(entry)]

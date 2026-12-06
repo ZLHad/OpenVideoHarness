@@ -30,7 +30,7 @@ import concurrent.futures as cf, json, math, os, re, shutil, signal, subprocess,
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-import activity, jsonerr, platform_env, versions as V   # noqa: E402,E401
+import activity, engine_cache, jsonerr, platform_env, versions as V   # noqa: E402,E401
 from timegrid import frame_at, frame_from   # noqa: E402  (seconds to frames, the one way)
 
 VIDEO = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
@@ -526,7 +526,8 @@ def cmd_thumbs(a):
         elif jobs:   # the page, through bin/vh frames: every time at once, then each picture scaled
             with tempfile.TemporaryDirectory(prefix="vh-thumbs-") as tmp:
                 at = sorted({round(k / fps, 3) for k, _, _ in jobs})
-                r = run(["node", str(HERE / "film" / "frames.mjs"), str(page), "--browser", a["browser"], "--at", ",".join(f"{t:.3f}" for t in at), "--out", tmp])
+                env = dict(os.environ, OVH_HF_MODULES=engine_cache.film_modules(Path(page).parent))
+                r = run(["node", str(HERE / "film" / "frames.mjs"), str(page), "--browser", a["browser"], "--at", ",".join(f"{t:.3f}" for t in at), "--out", tmp], env=env)
                 if r.returncode:
                     raise RuntimeError(f"drawing the page failed: {(r.stderr or r.stdout or '').strip()[-400:]}")
                 stem = Path(page).stem

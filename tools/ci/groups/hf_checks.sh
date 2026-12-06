@@ -39,7 +39,7 @@ hf_checks() {   # bin/vh hf (tools/hf.py): HyperFrames' registry at the pin's ta
   case "$rc:$rc2:$rc3:$a:$b" in 2:2:2:*"an example"*:*"no 'no-such'"*) ok "hf add: an example, a name the registry lacks and --vars offline are usage errors (exit 2)" ;;
     *) bad "hf add refusals ($rc, $rc2, $rc3): $a | $b | $c" ;; esac
   # online, HyperFrames' own add runs: its --json read (a stand-in prints what 0.8.202 prints), its files recorded
-  mkdir -p "$p/node_modules/.bin"
+  mkdir -p "$p/node_modules/.bin" "$p/node_modules/hyperframes"
   cat > "$p/node_modules/.bin/hyperframes" <<'SH'
 #!/bin/sh
 mkdir -p compositions/components && printf '<div id="x"></div>\n' > compositions/components/stand-in.html

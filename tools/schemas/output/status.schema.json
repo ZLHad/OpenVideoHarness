@@ -25,6 +25,20 @@
    }
   },
   "paused": {"type": "boolean"},
+  "hyperframes": {
+   "type": "object",
+   "required": ["folder", "cli", "source", "version", "pin", "reason", "fix", "note"],
+   "properties": {
+    "folder": {"type": ["string", "null"]},
+    "cli": {"type": ["string", "null"]},
+    "source": {"enum": ["local", "shared", "swatch", "missing"]},
+    "version": {"type": ["string", "null"]},
+    "pin": {"type": ["string", "null"]},
+    "reason": {"type": "string"},
+    "fix": {"type": ["string", "null"]},
+    "note": {"type": "string"}
+   }
+  },
   "waiting_on": {"enum": ["person", "agent", "nobody", "unknown"]},
   "next": {"type": "string"},
   "stops": {

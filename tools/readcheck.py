@@ -84,7 +84,7 @@ import argparse, json, math, os, re, shlex, signal, subprocess, sys, tempfile
 from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
-import jsonerr   # tools/jsonerr.py: --json's failures
+import engine_cache, hf_browser, jsonerr   # tools/jsonerr.py: --json's failures
 
 CJK_RANGES = [(0x3040, 0x30FF), (0x31F0, 0x31FF), (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF),
               (0xAC00, 0xD7AF), (0x1100, 0x11FF), (0x3130, 0x318F), (0x20000, 0x2FA1F)]   # kana, Han, Hangul
@@ -323,12 +323,18 @@ def _blocks(n, timed):
 
 def _timeline(html):
     """{(file, id): (start, end)} from `hyperframes timeline --json`, HyperFrames' own resolver (0.4 s, no browser),
-    when the project has its pinned hyperframes and the file is its index.html; else None."""
+    when the file is the project's index.html and its selected HyperFrames can return a timeline; else None."""
     proj = Path(html).resolve().parent   # absolute: the command runs with the project as its working directory
-    hf = proj / "node_modules" / ".bin" / "hyperframes"
-    if html.name != "index.html" or not hf.exists():
+    if html.name != "index.html":
         return None
-    env = {**os.environ, "HYPERFRAMES_SKIP_SKILLS": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1"}
+    install = engine_cache.where(proj)
+    # A standalone HTML file still uses static timing. A project with a pin or config can use the swatch fallback.
+    if install.source == "swatch" and not install.pin and not (proj / "hyperframes.json").is_file():
+        return None
+    hf = install.cli
+    if hf is None:
+        return None
+    env = {**os.environ, **engine_cache.HF_ENV}
     try:
         r = subprocess.run([str(hf), "timeline", "--json"], cwd=str(proj), capture_output=True, text=True, env=env, timeout=120)
         rows = [row for t in json.loads(r.stdout)["timeline"]["tracks"] for row in t.get("rows", [])]
@@ -456,7 +462,7 @@ def export_html(path):
     around it, is marked."""
     path = Path(path)
     tl = _timeline(path)
-    stats = {"untimed": 0, "unresolved": [], "zeroed": [], "badread": [], "source": "HyperFrames' own timeline" if tl is not None else "the HTML (no hyperframes in the project to ask)"}
+    stats = {"untimed": 0, "unresolved": [], "zeroed": [], "badread": [], "source": "HyperFrames' own timeline" if tl is not None else "the HTML (HyperFrames' timeline was unavailable)"}
     items = []
     _export(path, path.parent, 0.0, None, 0, tl, stats, items)
     items.sort(key=lambda x: (x["start"], x["end"], x["id"]))
@@ -535,13 +541,13 @@ def canvas_texts(html, out, browser, force=False, quiet=False):
     """Export the live registry; texts.mjs owns exclusive creation so two writers cannot silently replace each other.
     quiet: its lines go to stderr (--json, whose stdout is the record alone)."""
     if not browser:   # "": bin/vh looked and found none; None: run without bin/vh
-        get = ("bin/vh settings chrome <project> (from the mirror)" if os.environ.get("OVH_MIRROR") == "cn"
-               else "npx hyperframes browser ensure (in a HyperFrames project)")
+        get = hf_browser.chrome_hint(Path(html).parent)
         raise ValueError("canvas-film needs a headless Chrome: " + (f"{get}, install Chrome or Chromium, or set CHROME_PATH" if browser == ""
                          else "run it as bin/vh readcheck, or pass --browser <chrome>"))
     cmd = ["node", str(Path(__file__).resolve().parent / "film" / "texts.mjs"), str(html), "--browser", browser,
            "--out", str(out)] + (["--force"] if force else [])
-    proc = subprocess.Popen(cmd, stdout=sys.__stderr__ if quiet else None)
+    env = dict(os.environ, OVH_HF_MODULES=engine_cache.film_modules(Path(html).parent))
+    proc = subprocess.Popen(cmd, stdout=sys.__stderr__ if quiet else None, env=env)
     try:
         rc = proc.wait()
     except KeyboardInterrupt:

@@ -60,25 +60,32 @@ bin/vh frames projects/<date>-<slug> --at 1,5,9   # 建好就能取帧：模板�
 
 ## HyperFrames（HTML + GSAP）
 
-要求 Node ≥ 22 和 FFmpeg。**版本固定在 0.8.202**（2026-10-26 从 0.8.82 升上来，查了什么、变了什么见下面"升级核对"；`bin/vh` 默认使用。想试新版，就设 `HYPERFRAMES_VERSION=<版本>`，照"升级核对"那几项跑一遍，再把默认版本改上去：`bin/vh`、`styles/_swatch/package.json` 和 `tools/modules.json` 三处一起改，CI 会对）。**`bin/vh new short|promo|data|meme <slug>` 会自动初始化**，也可以对已有项目单独运行 `bin/vh hf-init <项目目录> [landscape|portrait|square]`。在 Linux 上第一次渲染之前，先看下面的"Linux：渲染前要先备好的三样"。
+要求 Node ≥ 22 和 FFmpeg。**版本固定在 0.8.202**（2026-10-26 从 0.8.82 升上来，查了什么、变了什么见下面"升级核对"；`bin/vh` 默认使用。想试新版，就设 `HYPERFRAMES_VERSION=<版本>`，照"升级核对"那几项跑一遍，再同步更新 `tools/engine_cache.py`、`styles/_swatch/package.json` 和 `tools/modules.json` 的默认版本，CI 会对）。**`bin/vh new short|promo|data|meme <slug>` 会自动初始化**，也可以对已有项目单独运行 `bin/vh hf-init <项目目录> [landscape|portrait|square]`。在 Linux 上第一次渲染之前，先看下面的"Linux：渲染前要先备好的三样"。
 
-> ⚠️ HyperFrames 0.8.x 的 `init` 和 `skills update` 会把 skills 装进**全局**的 `~/.claude/skills` 和 `~/.agents/skills`。0.8.82 的 `--skip-skills` 参数不生效；0.8.202 的代码认它，帮助里却仍写着"暂时忽略"，所以照旧用环境变量 `HYPERFRAMES_SKIP_SKILLS=1` 跳过。`bin/vh hf-init` 已经设置了这个变量，并且只把工程文件拷进项目，不拷它生成的 CLAUDE.md 和 AGENTS.md，避免和本仓库的路由冲突。自己手动运行 npx 时，也要带上这个变量：
+### 共享安装
+
+`bin/vh new` 和 `bin/vh hf-init` 把精确的 HyperFrames 版本写入项目的 `package.json`。每个版本只在本机缓存安装一次。默认目录是 `~/.cache/ovh/engines`（设置了 `XDG_CACHE_HOME` 时用其下的 `ovh/engines`），Windows 默认用 `%LOCALAPPDATA%/ovh/engines`。设置 `OVH_ENGINE_CACHE` 可指定目录。默认脚手架把 GSAP 脚本放在项目的 `assets/`，供离线渲染使用。
+
+查找顺序是项目或上级目录已有的安装、项目锁定版本的共享安装、`styles/_swatch` 的安装。`bin/vh doctor <项目>` 和 `bin/vh status <项目>` 会显示来源、版本和缺失时的补装命令。需要把依赖装进项目时，给 `new` 或 `hf-init` 加 `--local-deps`。用 `--no-install` 可推迟初始化，命令会打印稍后执行的步骤。
+
+从仓库运行 `bin/vh hf run <项目> …`（Windows 用 `bin/ovh.cmd`），命令会切到项目目录并调用查到的 HyperFrames。共享脚手架里生成的 `npm run dev` 等快捷方式也走这条路径，需要把仓库的 `bin` 加入 `PATH`。
+
+> HyperFrames 0.8.x 的 `init` 和 `skills update` 会往全局目录安装 skills。`bin/vh hf-init` 和 `bin/vh hf run` 设置了 `HYPERFRAMES_SKIP_SKILLS=1`，并关闭遥测和更新检查。直接运行 HyperFrames 时请带上相同的设置。
 
 ```bash
-export HYPERFRAMES_SKIP_SKILLS=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1   # 和 npx 写在同一条命令里：agent 每次调用都是新 shell，上一条的 export 带不过来；不带就装全局 skills、发遥测
-npx hyperframes lint                                    # 写的过程中随时检查
-npx hyperframes check --snapshots                       # 最终关卡
-npx hyperframes snapshot --at 1.5,4.2 --describe false  # 单帧；--describe false 不能省，见下。帧存在 .hyperframes/artifacts/snapshots/<id>/
-npx hyperframes preview                                 # 浏览器预览
-npx hyperframes render --quality draft --fps 30 --output out/draft.mp4
-npx hyperframes render --quality delivery --fps 30 --output out/final.mp4
+hf_project=projects/your-film
+bin/vh hf run "$hf_project" lint
+bin/vh hf run "$hf_project" check --snapshots
+bin/vh hf run "$hf_project" snapshot --at 1.5,4.2 --describe false
+bin/vh hf run "$hf_project" preview
+bin/vh hf run "$hf_project" render --quality draft --fps 30 --output out/draft.mp4
+bin/vh hf run "$hf_project" render --quality delivery --fps 30 --output out/final.mp4
 ```
 
 用 `&` 或 `nohup` 把渲染放到后台、这条命令在渲染结束前就返回时（agent 常这样跑），在这一行加上 `HYPERFRAMES_RENDER_DETACHED=1`：
 
 ```bash
-export HYPERFRAMES_SKIP_SKILLS=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1
-HYPERFRAMES_RENDER_DETACHED=1 nohup caffeinate -i npx hyperframes render --quality draft --fps 30 --output out/draft.mp4 > out/draft.log 2>&1 &
+HYPERFRAMES_RENDER_DETACHED=1 nohup caffeinate -i bin/vh hf run "$hf_project" render --quality draft --fps 30 --output out/draft.mp4 > "$hf_project/out/draft.log" 2>&1 &
 ```
 
 - **为什么**：render 开始时记下启动它的那串父进程，之后其中任何一个退出，它就自己取消，日志末尾是 `Render cancelled: render_cancelled_parent_exited`（0.8.82 实测，0.8.202 复测仍是这样）。agent 的一条 Bash 命令返回，那个 shell 就退出了。`nohup … & disown` 挡不住，因为渲染查的是父进程还在不在，不是收没收到信号。设了这个变量，它就不再记父进程（`render --help` 里没写；源码是 hyperframes 包里的 `createRenderCancellationScope`，0.8.202 自己的 CLI skill 也写了这个变量）。
@@ -111,15 +118,15 @@ HYPERFRAMES_RENDER_DETACHED=1 nohup caffeinate -i npx hyperframes render --quali
   tl.fromTo(drv, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => draw(drv.t) }, 0);
   ```
 
-- **写一段，查一段**：`npx hyperframes lint` 到 0 error 再往下；`snapshot --at <秒> --describe false` 看几个关键时刻的单帧；`render --quality draft --fps 30 --output out/draft.mp4` 出草稿，字体和接缝以渲出来的 mp4 为准；最后 `--quality delivery` 出成片。完整写法见上面那一块命令。
+- **写一段，查一段**：`bin/vh hf run <项目> lint` 到 0 error 再往下；`snapshot --at <秒> --describe false` 看几个关键时刻的单帧；`render --quality draft --fps 30 --output out/draft.mp4` 出草稿，字体和接缝以渲出来的 mp4 为准；最后 `--quality delivery` 出成片。完整写法见上面那一块命令。
 - **用到再读的两节**：字画进 `<canvas>` 的（`fillText`），`npx hyperframes check` 量不到，用 `bin/vh textcheck` 查，见下面的"画面文字检查（canvas 片子）"；要出 4K，见"出 4K"。
 
 ### 注意事项和已知问题（0.8.82 实测，0.8.202 复核）
 
 - **0.8.202 会自己更新。** 它在后台去 npm 查有没有新版，是全局安装（`npm -g`、bun、pnpm、Homebrew）时就自己装上，钉的版本被悄悄换掉；项目里本地装的、`npx` 跑的不会（它认得出来，跳过）。`bin/vh` 调它时都设了 `HYPERFRAMES_NO_UPDATE_CHECK=1`；自己在终端用的，照上面那一行 export。
 - **`snapshot` 一律带 `--describe false`。** 0.8.82 在环境里有 `GEMINI_API_KEY`（或 `GOOGLE_API_KEY`）时，`snapshot` 默认把每一帧发给 Gemini 做画面描述，结果写进 `snapshots/descriptions.md`：画面离开本机，还要按 Gemini 计费。本仓库的 `bin/vh tts … --align gemini` 也要这个 key，所以 key 多半是设了的。`--describe false` 和 `--describe=false` 都能关掉；没设 key 时它只打一行 "skipping"。`check` 不受影响。0.8.202 改成默认不发，`--describe false` 仍然读作关；照旧写上，换回旧版本时也不会发。
-- **第一次 `render` 会下载 chrome-headless-shell，而且几乎没有提示。** 现象：在非交互的 shell 里（agent 就是这样跑的），终端只有 "Checking browser…" 在转圈，没有大小和百分比，下载期间一直是这一行，网慢时看上去就像卡死了。原因：`render` 用 HyperFrames 自己管理的 chrome-headless-shell（0.8.82 和 0.8.202 都固定为 152.0.7977.30，macOS 12 上是 150.0.7871.124），缓存里没有就先下载：约 100 MB，解压后约 200 MB，放在 `~/.cache/hyperframes/chrome`，所有项目共用。它先看 `HYPERFRAMES_BROWSER_PATH`（设了就用它指的那个），再看这个缓存里的固定版本，都没有就下载；装了 Google Chrome、`~/.cache/puppeteer` 里有别的版本，也一样下载。下完会打出 `Browser: download`，以后是 `Browser: cache`。解决：第一次渲染之前先跑 `npx hyperframes browser ensure`，它会写明在下什么、多大，下完打印路径；下不了，看 wiki 的[国内网络](https://github.com/ZLHad/OpenVideoHarness/wiki/%E5%9B%BD%E5%86%85%E7%BD%91%E7%BB%9C)。
-- **`snapshot` 和 `render` 用的可能不是同一个 Chrome（0.8.202 已修）。** 0.8.202 的 `snapshot`、`check` 等也先用 HyperFrames 自己缓存里的固定版本（实测 `npx hyperframes browser path` 从 0.8.82 的 150.0.7871.24 变成 152.0.7977.30），下面这段只对旧版本成立。0.8.82 的 `snapshot`、`check`、`validate`、`layout`、`compare` 找浏览器的顺序和 `render` 不一样：`HYPERFRAMES_BROWSER_PATH`，然后 `~/.cache/puppeteer/chrome-headless-shell` 里最新的版本，再是上面那个固定版本，再是系统的 Chrome，都没有才下载。所以 `~/.cache/puppeteer` 里有 chrome-headless-shell 的机器上，快照和成片出自两个版本（实测一台 Mac 上 `snapshot` 用 150.0.7871.24，`render` 用 152.0.7977.30），字的排布会有细微差别。要让快照、成片、`bin/vh textcheck` 和别的机器上的结果可比，把 `HYPERFRAMES_BROWSER_PATH` 设成同一个 chrome-headless-shell 的路径（`npx hyperframes browser ensure` 下完打印的那个），这几样都认它；只固定 textcheck 就设 `CHROME_PATH`。
+- **第一次 `render` 会下载 chrome-headless-shell，而且几乎没有提示。** 现象：在非交互的 shell 里（agent 就是这样跑的），终端只有 "Checking browser…" 在转圈，没有大小和百分比，下载期间一直是这一行，网慢时看上去就像卡死了。原因：`render` 用 HyperFrames 自己管理的 chrome-headless-shell（0.8.82 和 0.8.202 都固定为 152.0.7977.30，macOS 12 上是 150.0.7871.124），缓存里没有就先下载：约 100 MB，解压后约 200 MB，放在 `~/.cache/hyperframes/chrome`，所有项目共用。它先看 `HYPERFRAMES_BROWSER_PATH`（设了就用它指的那个），再看这个缓存里的固定版本，都没有就下载；装了 Google Chrome、`~/.cache/puppeteer` 里有别的版本，也一样下载。下完会打出 `Browser: download`，以后是 `Browser: cache`。解决：第一次渲染之前先跑 `bin/vh hf run <项目> browser ensure`，它会写明在下什么、多大，下完打印路径；下不了，看 wiki 的[国内网络](https://github.com/ZLHad/OpenVideoHarness/wiki/%E5%9B%BD%E5%86%85%E7%BD%91%E7%BB%9C)。
+- **`snapshot` 和 `render` 用的可能不是同一个 Chrome（0.8.202 已修）。** 0.8.202 的 `snapshot`、`check` 等也先用 HyperFrames 自己缓存里的固定版本（实测 `npx hyperframes browser path` 从 0.8.82 的 150.0.7871.24 变成 152.0.7977.30），下面这段只对旧版本成立。0.8.82 的 `snapshot`、`check`、`validate`、`layout`、`compare` 找浏览器的顺序和 `render` 不一样：`HYPERFRAMES_BROWSER_PATH`，然后 `~/.cache/puppeteer/chrome-headless-shell` 里最新的版本，再是上面那个固定版本，再是系统的 Chrome，都没有才下载。所以 `~/.cache/puppeteer` 里有 chrome-headless-shell 的机器上，快照和成片出自两个版本（实测一台 Mac 上 `snapshot` 用 150.0.7871.24，`render` 用 152.0.7977.30），字的排布会有细微差别。要让快照、成片、`bin/vh textcheck` 和别的机器上的结果可比，把 `HYPERFRAMES_BROWSER_PATH` 设成同一个 chrome-headless-shell 的路径（`bin/vh hf run <项目> browser ensure` 下完打印的那个），这几样都认它；只固定 textcheck 就设 `CHROME_PATH`。
 - **`font-weight: 800` 在 macOS 自带的 PingFang SC 上等于 600。** 现象：字幕规格写了字重 800，渲出来却不够粗，也没有报错。原因：PingFang SC 只有 6 个字重，从 Ultralight 到 Semibold（CSS 的 100–600），没有 Bold 和 Heavy；请求 700、800、900 都落到 600，实测渲出的字和 600 逐像素相同，浏览器也不会再合成粗体。解决：用 PingFang SC 就写 600，并在 STYLE.md 里记下；真要 800，自己带一个有这个字重的字体（Noto Sans SC 等，不联网的取法见 wiki 的[国内网络](https://github.com/ZLHad/OpenVideoHarness/wiki/%E5%9B%BD%E5%86%85%E7%BD%91%E7%BB%9C)），或者换一个有更粗字重的系统字体（比如 Songti SC 有 900，`styles/_swatch/README.md` 的字体表列了各字体实测可用的字重）。
 - **`--format png-sequence` 写出的是 RGBA，而且不画 `html`、`body` 的背景。** 那些地方 alpha = 0，元素自己的底色会留下。0.8.82 连合成根元素（带 `data-composition-id` 的那个）上的 `background` 也不画；0.8.202 画它，根元素有不透明的底色时整帧不透明，PNG 就成了不带 alpha 的 RGB（2026-10-26 用 html、body、根元素三种写法各测一遍）。做确定性检查时要留意，细节和比对办法见 `playbook/02-verification.md` 的"确定性"一节。
 - **现成的块和组件**（字幕样式、lower-third、转场、图表等，0.8.202 的 registry 有 448 个）：`bin/vh hf catalog <词>` 查，`bin/vh hf add <项目> <名字>` 装。它把项目的 `hyperframes.json` 钉到这个版本的 tag（HyperFrames 默认取 GitHub `main` 上最新的那份），装进来的文件记进素材台账，并提示里面用了 CSS 动画、`Math.random` 或联网加载的地方。
@@ -131,7 +138,7 @@ HYPERFRAMES_RENDER_DETACHED=1 nohup caffeinate -i npx hyperframes render --quali
 - **0.8.82 实测的上游问题**：
   - 两条 lint 规则互相矛盾（0.8.202 已修）：0.8.82 的 `gsap_repeated_fromto_without_baseline` 建议加 `tl.set(…,0)`，加了又会触发 `gsap_timeline_set_initial_hide`。0.8.202 改了建议：给除最早那个以外的每个 `fromTo` 加 `immediateRender: false`，照做就没有警告；`tl.set(…,0)` 会触发另一条，在时间线外写的 `gsap.set()` 会被后面的 `fromTo` 盖掉，这两样都别用。
   - 某次渲染后，本机被切换到较慢的截帧路径，之后每次渲染的耗时约为原来的 3 倍。这是本机设置，不跟着项目走；用 `HF_DE_PARALLEL_ROUTER=true` 可以恢复。
-  - **浏览器 GPU 开着时，长片偶尔出单帧坏帧。** drawElement 截帧自检失败、退回多 worker 截屏以后（日志：`drawElement self-verification failed; re-rendering via screenshot`），一支 160 s 的 canvas 片子渲 4 次有 1 次出了坏帧：6 处各一帧、一处连着 3 帧，闪进别的场景，或者字被画成乱码。同一时刻的 snapshot 是干净的，抽 snapshot 查不出；`bin/vh check` 的孤立帧扫描会列出其中的单帧坏帧（连着几帧的看不到）。修法（还在验证，之后 7 次渲染都干净）：`npx hyperframes render … --no-browser-gpu --experimental-fast-capture=false`，软件渲染。扫描的做法和它漏掉的情况见 `playbook/02-verification.md` 的"静默失败"。
+  - **浏览器 GPU 开着时，长片偶尔出单帧坏帧。** drawElement 截帧自检失败、退回多 worker 截屏以后（日志：`drawElement self-verification failed; re-rendering via screenshot`），一支 160 s 的 canvas 片子渲 4 次有 1 次出了坏帧：6 处各一帧、一处连着 3 帧，闪进别的场景，或者字被画成乱码。同一时刻的 snapshot 是干净的，抽 snapshot 查不出；`bin/vh check` 的孤立帧扫描会列出其中的单帧坏帧（连着几帧的看不到）。修法（还在验证，之后 7 次渲染都干净）：`bin/vh hf run <项目> render … --no-browser-gpu --experimental-fast-capture=false`，软件渲染。扫描的做法和它漏掉的情况见 `playbook/02-verification.md` 的"静默失败"。
 - **外部 `<script src>` 的两个坑**（2026-10-26 用一页最小的合成在 0.8.82 和 0.8.202 上都没能复现整片空白，原因仍不清楚，做法照旧）：一支 canvas 片子把场景代码放在 `assets/js/*.js` 里用 `<script src>` 引入，渲出来整片空白，把这些文件依次内联进 `index.html` 以后正常（原因没细查）；另一支的外部脚本执行时 `<canvas>` 元素还不存在，脚本顶层的 `getElementById` 拿到 null，snapshot 全黑。稳妥做法：场景代码内联进 `index.html`（文件多就写个小 build 脚本拼起来），DOM 引用放到第一次画的时候再取。另外，lint 只认内联脚本里的 `window.__timelines` 登记（否则报 `missing_timeline_registry`），登记那几行写在内联 `<script>` 里。
 - 空格会被吞：sub-composition 模板里的连续空格和词间空格、JS 设置的文本前导空格，都可能被 HTML 合并掉。需要保留时用 `&nbsp;` 或 `white-space: pre`。
 - **等宽字体的坑**（2026-10-26 用一页最小的合成在两个版本上都没能复现，做法照旧）：`ui-monospace, monospace` 能通过字体 lint，快照里看起来也是等宽，但 `hyperframes render` 渲染出来却是比例字体（showcase 00 在第一版全片都中了招）。要用 `@font-face` 显式声明，例如 `@font-face{font-family:"LF Mono";src:local("SF Mono"),local("Menlo")}`。**判断字体要看 mp4 渲染出的帧，不要看快照。**`check --snapshots` 只保存对比度检查用的 PNG，不能替代 `snapshot --at`。
@@ -158,7 +165,7 @@ HYPERFRAMES_RENDER_DETACHED=1 nohup caffeinate -i npx hyperframes render --quali
 
     渲染命令外面再包一层看门狗：超时就杀掉进程，核对退出码和帧数，再抽几帧查 YAVG，确认 3D 层确实画出来了。
 
-    GSAP 也一样。HyperFrames 的脚手架默认从 CDN 加载 `gsap@3.14.2`；`bin/vh hf-init` 现在会自动把它装进项目，并把 `<script src>` 改成 `node_modules/gsap/dist/gsap.min.js`，如果还有别的 CDN 引用，会打出警告。showcase 00 和 02 已经照此改过。剩下的网络依赖是 Google Fonts 的 `<link>`（showcase 02 的 Noto Sans SC、ClaudeAnimationBase 的 `studio.html`）：离线时要么先用本机字体（见 `styles/_swatch/README.md` 的字体表），要么把字体文件放进项目并在 NOTES 里记下许可；国内网络下的具体做法（系统字体、字体文件、从 npm 镜像装 Fontsource）见 wiki 的[国内网络](https://github.com/ZLHad/OpenVideoHarness/wiki/%E5%9B%BD%E5%86%85%E7%BD%91%E7%BB%9C)。
+    GSAP 也一样。HyperFrames 的脚手架默认从 CDN 加载 `gsap@3.14.2`；`bin/vh hf-init` 默认把脚本复制到 `assets/gsap-3.14.2.min.js`，并更新 `<script src>`。`--local-deps` 沿用 `node_modules/gsap/dist/gsap.min.js`。还有 CDN 引用时会打印提醒。剩下的网络依赖是 Google Fonts 的 `<link>`（showcase 02 的 Noto Sans SC、ClaudeAnimationBase 的 `studio.html`）：离线时要么先用本机字体（见 `styles/_swatch/README.md` 的字体表），要么把字体文件放进项目并在 NOTES 里记下许可；国内网络下的具体做法（系统字体、字体文件、从 npm 镜像装 Fontsource）见 wiki 的[国内网络](https://github.com/ZLHad/OpenVideoHarness/wiki/%E5%9B%BD%E5%86%85%E7%BD%91%E7%BB%9C)。
   - **`renderAt` 里抛异常时，画面会停在上一帧，不报错。** 介绍片有一版 draft 读了一个还没声明的 `const`（TDZ），36–48 s 整整 12 s 都停在 t=0 的画面。画面角落常驻一个 t 读数的 HUD，抽一帧就能看出停帧；成片级的检测方法见 `playbook/02-verification.md`。
   - **Hermite 路径在"快甩、慢推"的站点会冲过头。** 关键帧的切线默认由前后两个邻居估出来，甩镜到站时，站点的切线带着甩镜的速度，镜头会冲进字里（介绍片的架构站把节点标签推出了画面）。给关键帧加一个切线模式：到站的关键帧用 `tm: "f"`，切线只取后面那段慢推；离站的关键帧用 `tm: "b"`，只取前面那段慢推。两站之间的甩镜就成了一条干净的 S 曲线。
   - **世界里的节点标签按屏幕像素定字号**，不要按画面宽度的比例缩放，否则长标签的中文会掉到 20 多 px。介绍片的 `pin()` 每帧把节点投影到屏幕，用 `2·d·tan(fov/2) / 1080` 算出这个深度上 1 px 对应的世界长度（d 是节点沿视线方向的深度，fov 是竖直视场角），据此缩放面向镜头的标签平面，字号就固定了（英文 54–56 px，中文 ≥ 46 px）。另外两件事：标签框夹在安全框里；节点出画、或者标签被推离节点太远时就淡出，否则镜头离开后，标签会在画面边上堆成一摞。
@@ -205,7 +212,7 @@ HYPERFRAMES_RENDER_DETACHED=1 nohup caffeinate -i npx hyperframes render --quali
 - 把 `--output` 指到空间够的盘上。
 
 ```bash
-HF_CAPTURE_PARALLEL_STREAM=true NODE_OPTIONS=--max-old-space-size=8192 npx hyperframes render --resolution 4k --quality delivery --fps 30 --workers 4 --output out/final-4k.mp4
+HF_CAPTURE_PARALLEL_STREAM=true NODE_OPTIONS=--max-old-space-size=8192 bin/vh hf run "$hf_project" render --resolution 4k --quality delivery --fps 30 --workers 4 --output out/final-4k.mp4
 ```
 
 `NODE_OPTIONS` 把 Node 的堆开到 8 GB，这是 HyperFrames 自己的建议：它按每个 worker 约 640 MB、另留 1 GB 来估，这台 M3 Max 默认约 4 GB 的堆够 4 个；自动选出的 worker 比这多时，日志里会打出 `capture workers may exceed this process's V8 heap`，显式写了 `--workers` 就不提醒。那次渲染带着它，没试过去掉。放到后台跑时，照上文在这一行加 `HYPERFRAMES_RENDER_DETACHED=1`。
@@ -231,7 +238,7 @@ window.film = {
 - **没登记的字**每秒扫一遍全片，每行字在它最完整的那一刻量一次，有问题只警告：观众该读的，就登记进去。
 - `draw(t)` 要是 t 的纯函数（硬规则 1）：同一个 t 会画好几遍，两遍画面不一样会报出来，那一刻的数字不可信。
 - **界面压在场景上**：页面给了 `ui(t)`（常驻界面的字和线在哪）、`frame(t, { layer: "scene" })` 能只画场景时（`engines/CONTRACT.md`；canvas-film 引擎自带），每秒把场景单独画一遍，看它在界面的框里画了什么：和那一块的底色（每 32 px 一格取中位色，格间渐变）差 60 级以上（r + g + b）的像素算场景的东西，纸面、渐变、暗角和颗粒都不算。超过框的 0.2%（至少 30 个像素），或者在很长的框里有 150 个像素以上，或者有一块从框的这边穿到那边（一条线竖着穿过细细的进度条），就报，同一段只报一次、附裁图，只警告（`ui(t)` 抛错和画帧函数抛错一样算页面出错）：占得少是一条线、一个边穿过了进度条或字幕（挪开一个），占得多（15% 以上）是界面压在一张很花的画面上（该有底板或压暗的一条）。界面挪了位置（比如进度条挪进安全框）以后，最容易出这种事。
-- **浏览器**：`CHROME_PATH`，否则用这个项目 `render` 时用的 chrome-headless-shell（`HYPERFRAMES_BROWSER_PATH`，或项目里装的 HyperFrames 固定的那个版本；还没下载就先 `npx hyperframes browser ensure`），再否则用 `~/.cache/puppeteer` 里最新的 chrome-headless-shell，最后是系统的 Chrome 或 Chromium，不用装 npm 包。用的不是 `render` 那个时会提示一行：版本不同，字的排布可能和成片有细微差别。合成从项目目录起一个只在本机 127.0.0.1 的服务来打开，尺寸按根元素的 `data-width` × `data-height`，设备像素比 1；先等 `window.__hf.buildReady`、`window.__vh.ready`（可选）和字体加载完。
+- **浏览器**：`CHROME_PATH`，否则用这个项目 `render` 时用的 chrome-headless-shell（`HYPERFRAMES_BROWSER_PATH`，或项目所用的 HyperFrames 固定的那个版本；还没下载就先 `bin/vh hf run <项目> browser ensure`），再否则用 `~/.cache/puppeteer` 里最新的 chrome-headless-shell，最后是系统的 Chrome 或 Chromium，不用装 npm 包。用的不是 `render` 那个时会提示一行：版本不同，字的排布可能和成片有细微差别。合成从项目目录起一个只在本机 127.0.0.1 的服务来打开，尺寸按根元素的 `data-width` × `data-height`，设备像素比 1；先等 `window.__hf.buildReady`、`window.__vh.ready`（可选）和字体加载完。
 - **结果**：有登记的 read 被盖住（露出不到 70%）、低于 3:1、出画或被裁、压在字幕下，或画帧函数抛错，退出码 1；没登记的字、字幕底下的画面太亮、场景画到界面底下只警告；没法检查（没有 `window.film.frame` 也没有 `window.__vh.draw`、页面没加载起来、找不到浏览器、一条 canvas 字都没量到）是 2，不算通过。每处问题存一张裁图到 `out/check/textcheck/`，全部数字在同一目录的 `textcheck.json`；阈值都能调，见 `bin/vh textcheck -h`。一支七八分钟、一百来条登记文字的片子，在 M3 Max 上十几秒跑完。
 
 ## 升级核对（0.8.82 → 0.8.202，2026-10-26）

@@ -307,13 +307,26 @@ def check_module(m, found_by, today):
             if os.path.isdir(p):
                 notes += [size_of(p), shown(os.path.dirname(p.rstrip("/\\")))]
     elif ck.get("npm"):
-        pj = ROOT / ck["npm"]["in"] / "node_modules" / ck["npm"]["package"] / "package.json"
-        try:
-            r["version"] = json.loads(pj.read_text(encoding="utf-8")).get("version")
-            r["found"] = str(pj.parent)
-        except (OSError, ValueError):
-            r.update(state="missing", note=f"not installed in {ck['npm']['in']}")
-            return r
+        pkg = ck["npm"]
+        if pkg["package"] == "hyperframes":
+            import engine_cache
+
+            install = engine_cache.where(ROOT / pkg["in"])
+            if not install.folder:
+                r.update(state="missing", note=install.reason)
+                return r
+            r.update(version=install.version, found=(install.folder / engine_cache.PACKAGE).as_posix())
+            notes.append(f"{install.source} · {install.reason}")
+            if install.fix:
+                notes.append(f"Run {install.fix}")
+        else:
+            pj = ROOT / pkg["in"] / "node_modules" / pkg["package"] / "package.json"
+            try:
+                r["version"] = json.loads(pj.read_text(encoding="utf-8")).get("version")
+                r["found"] = str(pj.parent)
+            except (OSError, ValueError):
+                r.update(state="missing", note=f"not installed in {pkg['in']}")
+                return r
     if ck.get("hf_model"):
         model = os.environ.get(ck["hf_model"].get("env", ""), "") or ck["hf_model"]["default"]
         snap = hf_snapshot(model)
@@ -653,6 +666,8 @@ def can_write(folder):
 def cache_homes(has_chrome=False):
     """The folders outside the project that a first run writes into: [(whose, folder, what writes there, what moves it)].
     has_chrome: the chrome-headless-shell HyperFrames renders with is already there, so only its fonts are still to come."""
+    import engine_cache
+
     env = os.environ.get
     uv = env("UV_CACHE_DIR")
     uv_exe = platform_env.which("uv") if not uv else None
@@ -662,12 +677,13 @@ def cache_homes(has_chrome=False):
         uv = uv if os.path.isabs(uv) else ""   # a uv that answers something else (a stand-in, an old one): its default below
     return [
         ("uv", uv or str(home("~/.cache/uv")), "the Python packages of beats, music, qa, tts and the other uv tools", "UV_CACHE_DIR=<folder>"),
-        ("npm", env("npm_config_cache") or env("NPM_CONFIG_CACHE") or str(home("~/.npm")), "bin/vh new's npm install and every npx hyperframes", "NPM_CONFIG_CACHE=<folder>"),
+        ("npm", env("npm_config_cache") or env("NPM_CONFIG_CACHE") or str(home("~/.npm")), "bin/vh new's npm installs", "NPM_CONFIG_CACHE=<folder>"),
+        ("engine cache", str(engine_cache.cache_root()), "the shared HyperFrames install", "OVH_ENGINE_CACHE=<folder>"),
         ("Hugging Face", env("HF_HOME") or str(home("~/.cache/huggingface")), "the local voice's model, 1.8 GB", "HF_HOME=<folder>"),
         ("HyperFrames", env("HYPERFRAMES_FONT_CACHE_DIR") or str(home("~/.cache/hyperframes/fonts")), "the fonts a film asks for; its Chrome is already there",
          "HYPERFRAMES_FONT_CACHE_DIR=<folder>") if has_chrome else
         ("HyperFrames", str(home("~/.cache/hyperframes")), "its Chrome on a first snapshot or render, about 200 MB, and its fonts",
-         "no setting moves it: let the sandbox write it, or fetch the Chrome once outside the sandbox (" + ("bin/vh settings chrome" if os.environ.get("OVH_MIRROR") == "cn" else "npx hyperframes browser ensure") + ") "
+         "no setting moves it: let the sandbox write it, or fetch the Chrome once outside the sandbox (" + ("bin/vh settings chrome" if os.environ.get("OVH_MIRROR") == "cn" else "bin/vh hf run <project> browser ensure") + ") "
          "and give the fonts HYPERFRAMES_FONT_CACHE_DIR=<folder>"),
         ("bin/vh", str(platform_env.cache_dir("ovh")), "the font index of fonts and textcheck, HyperFrames' registry list", "XDG_CACHE_HOME=<folder>"),
     ]
@@ -1059,7 +1075,7 @@ def main(argv):
     import video_types
 
     hf_types = "|".join(kind["id"] for kind in video_types.core_types() if kind["scaffold"] == "hyperframes")
-    print(f"- every bin/vh new {hf_types} installs its own pinned HyperFrames into the project (about 140 MB of node_modules)")
+    print(f"- bin/vh new {hf_types} shares one HyperFrames install per pinned version. bin/vh doctor <project> reports the one it uses.")
     if first:
         mirrored = os.environ.get("OVH_MIRROR") == "cn"
         print(f"   still to come on first use: {', '.join(first)} (wiki: Getting Started; "

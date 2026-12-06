@@ -13,11 +13,11 @@
 
 | 需要什么 | HyperFrames（HTML + GSAP） | p5 / ClaudeAnimationBase | Manim | 通用 |
 |---|---|---|---|---|
-| 转场 | `npx hyperframes add <block>` 注册表里有着色器转场（例如 `flash-through-white`）；速度匹配的切法见 `references/repos/hyperframes/_upstream_claude/skills/cut-the-curve/` | `brushWipe`、`iris`、`irisShape`（见 ANIMATION_GUIDE） | `Transform`、`FadeTransform`、摄像机移动 | 跟着动作切、形状匹配切 |
+| 转场 | `bin/vh hf add <项目> <block>` 注册表里有着色器转场（例如 `flash-through-white`）；速度匹配的切法见 `references/repos/hyperframes/_upstream_claude/skills/cut-the-curve/` | `brushWipe`、`iris`、`irisShape`（见 ANIMATION_GUIDE） | `Transform`、`FadeTransform`、摄像机移动 | 跟着动作切、形状匹配切 |
 | 背景和氛围 | Three.js 或 canvas 层；`hyperframes-creative/references/audio-reactive.md` | 水彩 fill、纸纹、`glow()` | `NumberPlane`、渐变背景 | 颗粒、暗角、光晕、色散、空气（"成片的收尾"，见下；组件 `film-finish`） |
 | 粒子、汇聚、流线场 | canvas 或 Three.js 自己写，用 `hash(i)` 定初始状态 | `hash` + `jit` | `VMobject` 点阵 | 同类社区特效实验见 `references/community-skills.md` 第 1 节"03 产品宣传 / 发布片"（AGPL，只看思路不复用代码） |
 | 文字动效 | 逐词 stagger、`steps()` 打字、`clip-path` 揭示（数值见 03 篇） | `letter()`、`sfx()` | `Write`、`TransformMatchingTex` | — |
-| 数据图表动画 | `npx hyperframes add data-chart`；`hyperframes-creative/references/data-in-motion.md` | — | `Axes`、`BarChart` | `references/community-skills.md` 第 1 节"05 数据叙事 / 动画图表" |
+| 数据图表动画 | `bin/vh hf add <项目> data-chart`；`hyperframes-creative/references/data-in-motion.md` | — | `Axes`、`BarChart` | `references/community-skills.md` 第 1 节"05 数据叙事 / 动画图表" |
 | 角色动画 | — | Clawd 的 31 种情绪、转身、舞蹈（ANIMATION_GUIDE） | — | 生成视频打底 + 转描（`05-hybrid-genvideo.md`） |
 | 3D、着色器 | Three.js 层 + postprocessing | — | `ThreeDScene` | `cases/opus55-gallery.md` 第 3 节"3D / 着色器"的作品和 prompt |
 | 光标、UI 演示 | `oversized-cursor` 技法（`_upstream_claude/skills/oversized-cursor/`） | — | — | 用真实 UI，不用占位 |
@@ -43,7 +43,8 @@ const P = PRESETS[window.__hyperframes?.getVariables?.()?.fx] ?? PRESETS.B;
 ```
 
 ```bash
-npx hyperframes render --variables '{"fx":"A"}' --output out/lookdev/A.mp4
+hf_project=projects/your-film
+bin/vh hf run "$hf_project" render --variables '{"fx":"A"}' --output out/lookdev/A.mp4
 ```
 
 介绍片的三档（数值来自项目的 `js/fx.js`；look-dev 之后选了 B，NOTES 里记的是"协调方转达"，不是用户本人的原话）：

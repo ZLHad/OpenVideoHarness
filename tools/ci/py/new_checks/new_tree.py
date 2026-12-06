@@ -18,23 +18,14 @@ def offline(tmp):
         "import datetime\nclass FrozenDate(datetime.date):\n"
         "    @classmethod\n    def today(cls):\n        return cls(2026, 1, 2)\n"
         "datetime.date = FrozenDate\n", encoding="utf-8")
-    stub = "from pathlib import Path\nPath('hf').mkdir()\nPath('hf/index.html').write_bytes(b'<!doctype html><html></html>')\nPath('hf/hyperframes.json').write_bytes(b'{}')\n"
-    (tmp / "npx_stub.py").write_text(stub, encoding="utf-8")
-    if os.name == "nt":
-        (tmp / "npx.cmd").write_text(f'@"{sys.executable}" "%~dp0npx_stub.py"\n', encoding="utf-8")
-        (tmp / "npm.cmd").write_text("@exit /b 0\n", encoding="utf-8")
-    else:
-        for name, content in {
-            "npx": 'exec python3 "$(dirname "$0")/npx_stub.py"',
-            "npm": "exit 0",
-            "date": f'case "$1" in +%F) echo {DATE} ;; *) exec /bin/date "$@" ;; esac',
-        }.items():
-            tool = tmp / name
-            tool.write_text(f"#!/bin/sh\n{content}\n", encoding="utf-8")
-            tool.chmod(0o755)
+    subprocess.run([sys.executable, str(ROOT / "tools/ci/fixtures/hyperframes_npm.py"), "make", str(tmp)], check=True)
+    if os.name != "nt":
+        tool = tmp / "date"
+        tool.write_text(f'#!/bin/sh\ncase "$1" in +%F) echo {DATE} ;; *) exec /bin/date "$@" ;; esac\n', encoding="utf-8")
+        tool.chmod(0o755)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("OVH_ACTIVITY_", "OVH_MIRROR"))}
     return dict(env, PATH=str(tmp) + os.pathsep + env.get("PATH", ""), PYTHONPATH=str(tmp), PYTHONUTF8="1",
-                OVH_ACTIVITY_AGENT="0", OVH_PACKS_DIR=str(tmp / "packs"), XDG_CONFIG_HOME=str(tmp / "config"),
+                OVH_ACTIVITY_AGENT="0", OVH_PACKS_DIR=str(tmp / "packs"), OVH_ENGINE_CACHE=str(tmp / "engines"), XDG_CONFIG_HOME=str(tmp / "config"),
                 APPDATA=str(tmp / "config"))
 
 

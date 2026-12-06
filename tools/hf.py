@@ -1,7 +1,8 @@
-"""bin/vh hf: HyperFrames' registry of blocks and components, at the version this repo pins. Stdlib only.
+"""bin/vh hf: run the installed HyperFrames CLI or use its pinned registry. Stdlib only.
 
 usage: bin/vh hf catalog [words…] [--type block|component] [--tag T] [--json] [--refresh] [--offline DIR]
        bin/vh hf add <project> <name> [--force] [--vars JSON] [--json] [--offline DIR]
+       bin/vh hf run <project> <hyperframes arguments…>
 
   catalog  the registry's blocks and components as the pinned version's tag has them (tools/modules.json pins
            hyperframes; the registry is raw.githubusercontent.com/heygen-com/hyperframes/v<pin>/registry): name, type,
@@ -25,8 +26,9 @@ usage: bin/vh hf catalog [words…] [--type block|component] [--tag T] [--json] 
            bin/vh determinism <project> to see whether the frames still hold. --force: overwrite a file edited since it
            was installed (HyperFrames keeps it otherwise). --vars: values baked into a block's snippet (JSON, as a
            catalog page gives them).
-           The command HyperFrames runs is the project's own (node_modules/.bin/hyperframes, which bin/vh hf-init
-           pins), else npx hyperframes@<pin>; a project on another version is said.
+           It uses the project's HyperFrames CLI, as hf run does. A project on another version is said.
+  run      run the selected HyperFrames CLI from the project directory. The local or ancestor install takes priority,
+           then the project's exact pin in the shared cache, then the swatch install.
 --offline DIR: no network. catalog and add read the registry from DIR/responses.json (recorded with OVH_RECORD,
 CONTRIBUTING.md 联网的命令), and add writes the item's files itself, by HyperFrames' rules (dependencies first, targets
 under hyperframes.json's paths, an edited file kept unless --force, the items recorded in hyperframes.json's
@@ -36,14 +38,14 @@ duration, dimensions, author}]}; add {"version": 1, "tool", "pin", "registry", "
 "installed", "written", "preserved", "records", "scan", "snippet", "warnings"}. The lines go to stderr.
 Exit: 0 · 1 a fetch failed, or HyperFrames' add did · 2 usage: no project, no such item, an example.
 """
-import argparse, json, os, re, shutil, subprocess, sys, time
+import argparse, json, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 from assets import fetch, ledger   # noqa: E402,E401
-import platform_env, purity
+import engine_cache, hf_browser, platform_env, purity
 
 PROG = "bin/vh hf"
 REPO = "https://raw.githubusercontent.com/heygen-com/hyperframes"
@@ -68,11 +70,7 @@ def say(*a):
 
 
 def pin():
-    """The version bin/vh pins (tools/modules.json's hyperframes), or HYPERFRAMES_VERSION when that is set, as bin/vh does."""
-    if os.environ.get("HYPERFRAMES_VERSION"):
-        return os.environ["HYPERFRAMES_VERSION"]
-    mods = json.loads((HERE / "modules.json").read_text(encoding="utf-8"))["modules"]
-    return next(m for m in mods if m["name"] == "hyperframes")["version"]["pin"]
+    return engine_cache.default_version()
 
 
 def registry_of(version):
@@ -354,28 +352,25 @@ def install_offline(project, plan, base, opener, force):
             "installed": [it["name"] for it in plan], "snippet": snippet, "warnings": []}
 
 
-def hf_command(project, version):
-    """HyperFrames' CLI to run: the project's own, else npx at the pin. → (argv, its version or None)."""
-    local = project / "node_modules" / ".bin" / "hyperframes"
-    if local.exists():
-        v = None
-        pj = project / "node_modules" / "hyperframes" / "package.json"
-        if pj.is_file():
-            try:
-                v = json.loads(pj.read_text(encoding="utf-8")).get("version")
-            except ValueError:
-                v = None
-        return [str(local)], v
-    if not shutil.which("npx"):
-        raise Usage("no node_modules/.bin/hyperframes in the project and no npx: bin/vh hf-init the project, or install Node")
-    return ["npx", "--yes", f"hyperframes@{version}"], version
+def hf_command(project):
+    install = engine_cache.where(project)
+    cli = install.cli
+    if not cli:
+        note = install.message()
+        if install.folder and not install.fix:
+            note += f". CLI missing: run npm install in {install.folder.as_posix()}"
+        raise Usage(note)
+    if install.fix:
+        print(install.message(), file=sys.stderr)
+    return [str(cli)], install.version
 
 
-def install_online(project, name, version, force, vars_):
-    argv, v = hf_command(project, version)
+def install_online(project, name, force, vars_):
+    argv, v = hf_command(project)
+    hf_browser.install_mirror(project)
     cmd = argv + ["add", name, "--dir", str(project), "--json", "--no-clipboard"] + (["--force"] if force else []) + \
         (["--vars", vars_] if vars_ else [])
-    env = dict(os.environ, HYPERFRAMES_SKIP_SKILLS="1", DO_NOT_TRACK="1", HYPERFRAMES_NO_UPDATE_CHECK="1", NO_COLOR="1")
+    env = {**os.environ, **engine_cache.HF_ENV, "NO_COLOR": "1"}
     r = subprocess.run(cmd, cwd=str(project), capture_output=True, text=True, env=env, timeout=600)
     res = None
     for line in reversed(r.stdout.strip().splitlines()):
@@ -388,6 +383,21 @@ def install_online(project, name, version, force, vars_):
         why = (res or {}).get("error") or (res or {}).get("message") or (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
         raise fetch.FetchError(f"HyperFrames' add {name} failed: {why}")
     return res, v
+
+
+def cmd_run(a):
+    project = Path(a.project).expanduser()
+    project = project.resolve() if project.is_dir() else find_project(a.project)
+    argv = a.args[1:] if a.args[:1] == ["--"] else a.args
+    if not argv:
+        raise Usage("give a HyperFrames command, for example lint or render")
+    prefix, _ = hf_command(project)
+    if argv[0] in ("render", "snapshot", "check", "inspect", "validate", "layout", "compare") or argv[:2] == ["browser", "ensure"]:
+        hf_browser.install_mirror(project)
+    try:
+        return subprocess.run([*prefix, *argv], cwd=project, env={**os.environ, **engine_cache.HF_ENV}).returncode
+    except OSError as exc:
+        raise Usage(f"could not run {prefix[0]}: {exc}") from exc
 
 
 def scan(project, files):
@@ -474,7 +484,7 @@ def cmd_add(a):
         if a.offline:
             res, used = install_offline(project, plan, base, opener, a.force), version
         else:
-            res, used = install_online(project, a.name, version, a.force, a.vars)
+            res, used = install_online(project, a.name, a.force, a.vars)
     except (fetch.FetchError, subprocess.TimeoutExpired) as e:
         say(f"{PROG} add: {e}")
         return 1
@@ -517,7 +527,7 @@ def cmd_add(a):
 def parser():
     ap = argparse.ArgumentParser(prog=PROG, description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog="\n\n".join(__doc__.split("\n\n")[1:]))
-    sp = ap.add_subparsers(dest="cmd", metavar="{catalog,add}")
+    sp = ap.add_subparsers(dest="cmd", metavar="{catalog,add,run}")
     p = sp.add_parser("catalog", prog=f"{PROG} catalog", help="the registry's blocks and components")
     p.add_argument("words", nargs="*")
     p.add_argument("--type", choices=("block", "component"))
@@ -532,6 +542,9 @@ def parser():
     p.add_argument("--vars", help="JSON: variable values baked into a block's snippet")
     p.add_argument("--offline", help="DIR: the registry's recorded responses; the files are written without HyperFrames")
     p.add_argument("--json", action="store_true")
+    p = sp.add_parser("run", prog=f"{PROG} run", help="run the project's installed HyperFrames CLI")
+    p.add_argument("project")
+    p.add_argument("args", nargs=argparse.REMAINDER)
     return ap
 
 
@@ -539,16 +552,16 @@ def main(argv):
     global out
     if not argv:
         parser().print_usage(sys.stderr)
-        print(f"{PROG}: catalog or add", file=sys.stderr)
+        print(f"{PROG}: catalog, add or run", file=sys.stderr)
         return 2
     a = parser().parse_args(argv)
     if a.cmd is None:
         parser().print_usage(sys.stderr)
         return 2
-    if a.json:
+    if getattr(a, "json", False):
         out = sys.stderr
     try:
-        return {"catalog": cmd_catalog, "add": cmd_add}[a.cmd](a)
+        return {"catalog": cmd_catalog, "add": cmd_add, "run": cmd_run}[a.cmd](a)
     except Usage as e:
         print(f"{PROG} {a.cmd}: {e}", file=sys.stderr)
         return 2

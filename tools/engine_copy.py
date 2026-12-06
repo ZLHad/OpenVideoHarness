@@ -9,8 +9,9 @@ src/06-time-map.js, and whether film.html loads it), and extra (the project's ow
 film's own files are left out: canvas-film's src/50-shots.js, audio/ and assets/; ClaudeAnimationBase's src/scenes/ and
 src/config.js. A canvas-film project made with --three has its three/ held to engines/canvas-film/three/ too (the
 Three.js layer and the three.js it pins; an addon of the project's own there is not listed). Nothing is changed; the
-diff command it prints shows a file's difference (+ lines are the engine's now).
-Exit: 0 the copy is the engine as it is · 1 something differs · 2 not a project with a copied engine.
+diff command it prints shows a file's difference (+ lines are the engine's now). For a HyperFrames project, report the
+install it uses and how to get its pin if missing.
+Exit: 0 the copy matches or HyperFrames is available · 1 a difference or missing install · 2 no supported engine.
 """
 import difflib, os, re, shlex, sys
 from pathlib import Path
@@ -71,6 +72,11 @@ def main():
         print(f"doctor: no such project folder: {proj}", file=sys.stderr); sys.exit(2)
     name = next((k for k, (_, marks, *_r) in ENGINES.items() if all((proj / m).is_file() for m in marks)), None)
     if not name:
+        from status import basics, hyperframes_install
+
+        if install := hyperframes_install(proj, basics(proj)):
+            print(install.message())
+            return 0 if install.folder else 1
         print(f"doctor: {show(proj)} has no copied engine to compare (a canvas-film project has film.html and src/90-main.js, "
               "a hand-drawn one render.mjs and src/core.js); other engines are not copied into the project, and a page project "
               "(bin/vh new --engine page) has none: its film.html is the film", file=sys.stderr)

@@ -100,4 +100,5 @@ AWK
   if out=$(python3 "$ROOT/tools/ci/py/static_checks/cli_portable.py" 2>&1 </dev/null); then ok "cli portable: $out"; else echo "$out"; bad "cli portable"; fi
   if out=$(python3 "$ROOT/tools/ci/py/static_checks/packs_portable.py" 2>&1 </dev/null); then ok "packs portable: $out"; else echo "$out"; bad "packs portable"; fi
   if out=$(VH_BASH="$VH_BASH" python3 "$ROOT/tools/ci/py/static_checks/video_types_portable.py" 2>&1 </dev/null); then ok "video types: $out"; else echo "$out"; bad "video types"; fi
+  if out=$(VH_BASH="$VH_BASH" python3 "$ROOT/tools/ci/py/static_checks/engine_cache_portable.py" 2>&1 </dev/null); then ok "engine cache: $out"; else echo "$out"; bad "engine cache"; fi
 }

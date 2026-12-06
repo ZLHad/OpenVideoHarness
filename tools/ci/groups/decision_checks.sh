@@ -33,7 +33,8 @@ decision_checks() {
   then ok "hf-init's font fix: the scaffold's generic-first and Inter stacks get local @font-face fonts, so HyperFrames fetches none"
   else bad "hf-init font fix ($rc, $rb, $rc2): $(cat "$t/hfi/before.txt") | $a"; fi
   # 4:5: the BRIEF's lines (a pinned version that does not exist makes the scaffold fail fast, offline too; the project stays)
-  a=$(HYPERFRAMES_VERSION=0.0.0-ci OVH_PROJECTS="$t/a45" vh new short ci-45 --aspect 4:5 2>&1); d=$(ls -d "$t"/a45/*-ci-45 2>/dev/null)
+  hf_standin "$t/hfs"
+  a=$(PATH="$t/hfs:$PATH" OVH_ENGINE_CACHE="$t/engines" OVH_TEST_HF_FAIL=1 HYPERFRAMES_VERSION=0.0.0-ci OVH_PROJECTS="$t/a45" vh new short ci-45 --aspect 4:5 2>&1); d=$(ls -d "$t"/a45/*-ci-45 2>/dev/null)
   if [ -n "$d" ] && grep -q '^- Output: 1080x1350,' "$d/BRIEF.md" && grep -q '^- Watch on: phone' "$d/BRIEF.md" && grep -q '画幅 4:5（1080x1350' "$d/BRIEF.md"; then
     case "$a" in *"retry later: bin/vh hf-init"*" 4:5"*) ok "new --aspect 4:5 writes the BRIEF's frame lines, and a failed scaffold's retry hint keeps 4:5" ;; *) bad "new --aspect 4:5 retry hint: $a" ;; esac
   else bad "new --aspect 4:5 BRIEF: $a"; fi
@@ -154,7 +155,7 @@ console.log(out.join(" "))' 2>&1)
       case "$a" in *"every timed text"*) bad "readcheck claims it checked everything: $a" ;; *) ok "readcheck resolves relative starts and sub-composition templates" ;; esac ;;
     *) bad "readcheck relative / template timing: $a" ;; esac
   # with the project's own hyperframes the spans are HyperFrames' (a stand-in prints its timeline), from a relative path too
-  mkdir -p "$t/rel/node_modules/.bin"
+  mkdir -p "$t/rel/node_modules/.bin" "$t/rel/node_modules/hyperframes"
   cat > "$t/rel/node_modules/.bin/hyperframes" <<'SH'
 #!/bin/sh
 echo '{"timeline": {"tracks": [{"rows": [{"id": "a", "absStart": 2, "absEnd": 5.5, "file": "index.html"}]}]}}'

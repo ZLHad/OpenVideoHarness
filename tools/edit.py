@@ -44,7 +44,7 @@ not there, footage that cannot be drawn as it is: all listed at once).
 import argparse, difflib, hashlib, json, math, os, re, shlex, subprocess, sys
 from pathlib import Path
 
-import jsonerr   # noqa: E402
+import engine_cache, jsonerr   # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 from timegrid import frame_from   # noqa: E402  (seconds to frames, the one way)
@@ -1228,7 +1228,9 @@ def folded_name(project):
 
 def page_facts(project, browser):
     """Each page source's facts, read by its own browser (tools/film/edit.mjs facts): {src: {...}} or an error string."""
-    r = subprocess.run(["node", str(HERE / "film" / "edit.mjs"), "facts", str(project), "--browser", browser], capture_output=True, text=True, timeout=900)
+    env = dict(os.environ, OVH_HF_MODULES=engine_cache.film_modules(project))
+    r = subprocess.run(["node", str(HERE / "film" / "edit.mjs"), "facts", str(project), "--browser", browser],
+                       env=env, capture_output=True, text=True, timeout=900)
     if r.returncode:
         return (r.stderr or r.stdout).strip().splitlines()[-1:] or ["the pages could not be read"]
     try:

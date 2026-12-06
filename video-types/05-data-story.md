@@ -7,7 +7,7 @@
 
 ## 引擎
 
-- **首选**：HyperFrames，用 SVG 配合 GSAP 手写图表。需要现成组件时，可以用 `npx hyperframes add data-chart` 加入动画图表组件。
+- **首选**：HyperFrames，用 SVG 配合 GSAP 手写图表。需要现成组件时，可以用 `bin/vh hf add <项目> data-chart` 加入动画图表组件。
 - **备选**：Remotion + D3 的比例尺；图表之间需要形变过渡时，可以看 vizzu-lib。
 - **不要**直接用图表库的默认输出：它的动画不是 t 的纯函数，样子也千篇一律。
 - 数据放进三维空间、地图或实物里时，canvas-film（含 Three 层）也合适。

@@ -219,16 +219,17 @@ next_step_checks() {
   # the commands work on the engine at hand: type 09 gets HyperFrames at the first picture, not at gate ①; the BRIEF's Engine line
   # comes before the type's own, either way
   hf_standin "$t/sbn"
+  local -x OVH_ENGINE_CACHE="$t/engines"
   OVH_PROJECTS="$t" vh new edit ne >/dev/null 2>&1; d=$(ls -d "$t"/*-ne)
   a=$(ns "$d" '"hf-init" not in c and "1 --init" in c')
   OVH_PROJECTS="$t" vh new edit neq --effort quick >/dev/null 2>&1; e=$(ls -d "$t"/*-neq)
-  a="$a$(ns "$e" '"hf-init" in c and c.endswith("--output out/draft.mp4)") and c.index("hf-init") < c.index("hyperframes render")' '[x for x in n["commands"] if not x.startswith("bin/vh effort")][0].endswith(" portrait")' '"engines/editing.md" in r')"
+  a="$a$(ns "$e" '"hf-init" in c and c.endswith("--output out/draft.mp4") and c.index("hf-init") < c.index("bin/vh hf run")' '[x for x in n["commands"] if not x.startswith("bin/vh effort")][0].endswith(" portrait")' '"engines/editing.md" in r')"
   PATH="$t/sbn:$PATH" vh hf-init "$e" portrait >/dev/null 2>&1
-  a="$a$(ns "$e" '"hf-init" not in c and "hyperframes render" in c')"
+  a="$a$(ns "$e" '"hf-init" not in c and "bin/vh hf run" in c')"
   OVH_PROJECTS="$t" vh new math nb >/dev/null 2>&1; e=$(ls -d "$t"/*-nb); python3 -c 'import sys; f = sys.argv[1] + "/BRIEF.md"; s = open(f, encoding="utf-8").read(); open(f, "w", encoding="utf-8").write(s.replace("- Engine: Manim CE", "- Engine: HyperFrames", 1))' "$e"
   a="$a$(ns "$e" 'n["commands"][-1].startswith("bin/vh hf-init ") and c.endswith(" landscape")' '"1 --init" in c')"   # at gate ①, after its own work (the cards need no engine)
-  mkdir -p "$t/badnpx"; printf '#!/bin/sh\nexit 1\n' > "$t/badnpx/npx"; chmod +x "$t/badnpx/npx"
-  PATH="$t/badnpx:$PATH" OVH_PROJECTS="$t" vh new short nh >/dev/null 2>&1; e=$(ls -d "$t"/*-nh)
+  mkdir -p "$t/badnpm"; printf '#!/bin/sh\nexit 1\n' > "$t/badnpm/npm"; chmod +x "$t/badnpm/npm"
+  PATH="$t/badnpm:$PATH" OVH_ENGINE_CACHE="$t/bad-cache" OVH_PROJECTS="$t" vh new short nh >/dev/null 2>&1; e=$(ls -d "$t"/*-nh)
   a="$a$(ns "$e" '"hf-init" in c')"
   python3 -c 'import sys; f = sys.argv[1] + "/BRIEF.md"; s = open(f, encoding="utf-8").read(); open(f, "w", encoding="utf-8").write(s.replace("- Engine: HyperFrames", "- Engine: Manim CE", 1))' "$e"
   a="$a$(ns "$e" '"hf-init" not in c and "1 --init" in c')"

@@ -203,3 +203,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python tools/ci/py/static_checks/packs_portable.py
           python tools/ci/py/static_checks/video_types_portable.py
+      - name: Run native Win64 shared HyperFrames cache checks
+        if: steps.scope.outputs.run_e2e == 'true'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python tools/ci/py/static_checks/engine_cache_portable.py --with-browser

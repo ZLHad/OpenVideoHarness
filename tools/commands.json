@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 3,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types.",
+  "interface": 4,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution.",
   "stages": [
     {
       "id": "env",
@@ -89,7 +89,8 @@
           "synopsis": "doctor <project>",
           "text": [
             "a canvas-film or hand-drawn project's copy of its engine against the engine now: changed, missing and extra files and",
-            "the command to see a file's diff (read-only; exit 1 when it differs)"
+            "the command to see a file's diff (read-only; exit 1 when it differs); a HyperFrames project reports its install,",
+            "version and the command to restore its pin if the shared install is missing"
           ]
         }
       ]
@@ -606,12 +607,13 @@
       ],
       "usage": [
         {
-          "synopsis": "new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] [--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] [--engine canvas-film [--three] | --engine page] [--from <project>] [--dir <folder>] [--no-install] [--json]",
+          "synopsis": "new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] [--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] [--engine canvas-film [--three] | --engine page] [--from <project>] [--dir <folder>] [--no-install] [--local-deps] [--json]",
           "text": [
             "create projects/<date>-<slug> from the templates and the type's built-in engine scaffold;",
             "<type>: the short name, its number (02), its doc's name or path (02-knowledge-short), an alias (knowledge-short), or @ns/pack:<id>;",
             "a scaffold step that fails (HyperFrames' init, npm install): the project stays, the command that finishes it is said, exit 1;",
             "--no-install: no network now: those two steps are left out on purpose, the command that installs the engine later is said (bin/vh status names it too), exit 0;",
+            "HyperFrames uses a shared install per version by default. --local-deps puts it in the project's node_modules;",
             "--json: {\"version\": 1, \"project\", \"type\", \"doc\", \"effort\", \"lang\", \"frame\", \"watch\", \"resolution\", \"engine\", \"scaffold\": {\"ok\", \"finish\", \"skipped\"}, \"next\"} on stdout (next is bin/vh status's next_step), the lines a person reads on stderr;",
             "--engine canvas-film: the narration-driven canvas engine instead, any type, 16:9 (engines/canvas-film/README.md); long, recap and tutorial have it by default;",
             "--three with it: the Three.js layer in three/ and a pinned three.js, 3D drawn under the 2D (its README, Three.js 层);",
@@ -2019,7 +2021,7 @@
     },
     {
       "name": "hf",
-      "summary": "HyperFrames' registry of blocks and components at the pinned version: search it, or install one into a project with its files on the asset ledger.",
+      "summary": "Run the project's HyperFrames CLI, or search and install blocks and components from the pinned registry.",
       "when": "a HyperFrames film needs a ready-made block or component (captions, lower thirds, transitions, charts) before writing one by hand",
       "stages": ["6", "5"],
       "reads": [
@@ -2046,6 +2048,13 @@
             "install one with HyperFrames' own add after pointing hyperframes.json at the pinned tag; each file it wrote goes",
             "into the ledger (its licence, source, author) and is scanned for what hard rule 1 and an offline render warn of"
           ]
+        },
+        {
+          "synopsis": "hf run <project> <hyperframes arguments…>",
+          "text": [
+            "run the installed HyperFrames CLI from the project folder, using the local or ancestor install, then the exact",
+            "shared pin, then the swatch fallback. Arguments go to HyperFrames (lint, snapshot, inspect, render, browser ensure, …)"
+          ]
         }
       ],
       "subcommands": [
@@ -2056,6 +2065,10 @@
         {
           "name": "add",
           "summary": "install one, its files on the ledger"
+        },
+        {
+          "name": "run",
+          "summary": "run the project's installed HyperFrames CLI"
         }
       ]
     },
@@ -2108,14 +2121,16 @@
       "stages": ["5"],
       "reads": [],
       "writes": [
-        "<dir>/index.html, hyperframes.json, package.json, node_modules/"
+        "<dir>/index.html, hyperframes.json, package.json, assets/ (GSAP), node_modules/ (--local-deps)"
       ],
       "usage": [
         {
-          "synopsis": "hf-init <dir> [frame]",
+          "synopsis": "hf-init <dir> [frame] [--local-deps] [--no-install]",
           "text": [
             "scaffold HyperFrames into a project safely (no global skill install); frame: landscape|portrait|square|4:5|3:4",
-            "(the composition size; 4K is a render flag, render --resolution 4k, not a frame)"
+            "(the composition size; 4K is a render flag, render --resolution 4k, not a frame)",
+            "pin the exact version in package.json and share the install. --local-deps installs in the project's node_modules.",
+            "--no-install skips the scaffold and network, and prints the command to finish it later."
           ]
         }
       ]
@@ -2386,7 +2401,7 @@
     {
       "name": "render",
       "summary": "An MP4 drawn through the page contract in one-GOP chunks across several browsers; resumable; each render a version in a project.",
-      "when": "drafts and the final film of a page-engine project (HyperFrames renders with npx hyperframes render)",
+      "when": "drafts and the final film of a page-engine project (for HyperFrames: bin/vh hf run <project> render)",
       "stages": ["8"],
       "reads": [
         "<project> or <page.html>, and the files it loads",
@@ -2410,7 +2425,7 @@
             "failed, the finished chunks stay: the same command resumes while the page, its files and the options are",
             "unchanged. Over 600 frames it first draws a few and prints the time, size and disk the render needs",
             "(refused when the disk cannot hold it; --no-estimate skips). Says when --fps is not the page's own",
-            "(window.film.fps). A relative --out is from the current folder. HyperFrames: npx hyperframes render",
+            "(window.film.fps). A relative --out is from the current folder. HyperFrames: bin/vh hf run <project> render",
             "(--force to render it here anyway).",
             "A whole standard or studio film waits for gate ① on record (tools/gatecheck.py); --range and --frames do not.",
             "In a project each render is a version (bin/vh versions): the film it replaces is kept in out/versions/.",

@@ -89,12 +89,12 @@
       "version": {"pin": "152.0.7977.30 (macOS 12: 150.0.7871.124), the one HyperFrames 0.8.202 pins (unchanged since 0.8.82)"},
       "license": "BSD-3-Clause (Chromium)",
       "needs": {},
-      "adapter": ["bin/vh (hf_chrome, hf_pin, hf_shell)", "tools/status.py (hf_pin, hf_chrome_note)", "engines/README.md (HyperFrames)"],
+      "adapter": ["bin/vh (hf_chrome, hf_pin, hf_shell)", "tools/hf_browser.py", "engines/README.md (HyperFrames)"],
       "commands": ["frames", "render", "patch", "determinism", "cues", "fonts", "textcheck", "readcheck", "storyboard", "rhythm", "thumbs", "style"],
       "required": false,
       "check": {"finder": "hf-chrome"},
       "first_run": "Chrome 0.2 GB",
-      "install": {"macos": "the first HyperFrames render downloads it (about 200 MB), or now: cd styles/_swatch && npx hyperframes browser ensure", "linux": "the first HyperFrames render downloads it (about 200 MB), or now: cd styles/_swatch && npx hyperframes browser ensure; not on arm64, where it has none (engines/README.md, Linux：渲染前要先备好的三样)", "windows": "the first HyperFrames render downloads it (about 200 MB), or now: cd styles\\_swatch && npx hyperframes browser ensure"}
+      "install": {"macos": "the first HyperFrames render downloads it (about 200 MB), or bin/vh hf run <project> browser ensure", "linux": "the first HyperFrames render downloads it (about 200 MB), or bin/vh hf run <project> browser ensure; for arm64 see engines/README.md (Linux：渲染前要先备好的三样)", "windows": "the first HyperFrames render downloads it (about 200 MB), or bin\\ovh.cmd hf run <project> browser ensure"}
     },
     {
       "name": "hyperframes",
@@ -103,11 +103,11 @@
       "version": {"pin": "0.8.202"},
       "license": "Apache-2.0",
       "needs": {"programs": ["node", "ffmpeg"]},
-      "adapter": ["bin/vh (cmd_hf_init; HYPERFRAMES_VERSION overrides the pin)", "styles/_swatch/package.json", "engines/README.md (HyperFrames)", "tools/hf.py (its registry at the pin's tag, and its add)"],
+      "adapter": ["tools/engine_cache.py (HYPERFRAMES_VERSION overrides the default pin)", "styles/_swatch/package.json", "engines/README.md (HyperFrames)", "tools/hf.py (its registry and CLI)"],
       "commands": ["new", "hf-init", "hf", "style"],
       "required": false,
       "check": {"npm": {"package": "hyperframes", "in": "styles/_swatch"}},
-      "install": {"macos": "cd styles/_swatch && npm ci (each project gets its own through bin/vh new or hf-init)", "linux": "cd styles/_swatch && npm ci (each project gets its own through bin/vh new or hf-init)", "windows": "cd styles\\_swatch && npm ci (each project gets its own through bin\\ovh.cmd new or hf-init)"}
+      "install": {"macos": "python3 tools/engine_cache.py ensure 0.8.202 (bin/vh new and hf-init do it once per version)", "linux": "python3 tools/engine_cache.py ensure 0.8.202 (bin/vh new and hf-init do it once per version)", "windows": "python tools/engine_cache.py ensure 0.8.202 (bin\\ovh.cmd new and hf-init do it once per version)"}
     },
     {
       "name": "hyperframes-registry",
@@ -127,14 +127,14 @@
     {
       "name": "gsap",
       "kind": "npm",
-      "purpose": "The animation library of HyperFrames compositions; bin/vh hf-init installs the scaffold's version into each project so no render loads it from a CDN.",
+      "purpose": "The animation library of HyperFrames compositions; bin/vh hf-init copies the scaffold's version into the project's assets for offline renders.",
       "version": {"pin": "3.14.2, the HyperFrames 0.8.202 scaffold's (unchanged since 0.8.82)"},
       "license": "GSAP Standard 'no charge' license (https://gsap.com/standard-license), not an open-source licence",
       "needs": {"programs": ["hyperframes"]},
-      "adapter": ["bin/vh (cmd_hf_init)"],
+      "adapter": ["tools/hfinit.py"],
       "commands": ["hf-init", "new"],
       "required": false,
-      "check": {"per_project": "bin/vh hf-init installs 3.14.2 into each HyperFrames project"},
+      "check": {"per_project": "bin/vh hf-init vendors 3.14.2 for each HyperFrames project"},
       "install": {}
     },
     {
