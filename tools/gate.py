@@ -15,7 +15,6 @@ Exit 0: published or initialized. Exit 1: page written with errors, so nothing i
 Exit 2: missing or invalid data, a refused stop, or incorrect usage.
 """
 import argparse, contextlib, json, re, sys
-from pathlib import Path
 
 import activity, jsonerr, review, video_types   # noqa: E402,E401
 import gatecheck   # noqa: E402
