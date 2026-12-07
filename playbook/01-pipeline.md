@@ -129,9 +129,10 @@ projects/2026-10-01-leo-doppler/
 
 - **怎么定**：用户在对话里说的 > BRIEF 的 `Director:` 行 > `LOCAL.md` 的默认 > 档位默认。例如 `Director: hook=own, packaging=own, rest=delegate`；人说"配音配乐定稿前也停一下"，就加 `stop=E3`。
 - **三种拍板方式**：`own` agent 出选项、附推荐，停下来等人选；`review` agent 出一个结果放进下一页（没有下一页就随交付给），不为它单独停，人不说话就算通过；`delegate` agent 自己定，写进 `DECISIONS.md`，人随时能翻案。
-- **没点名的按档位**：`quick` 全部 `delegate`；`standard` 的 `concept` 是 `own`（风格和钩子写在立意卡上，选卡就一起定了；人单独点名 `style` 或 `hook` 时另问），`outline` 和 `storyboard` 是 `review`，其余 `delegate`；`studio` 同 `standard`，其余改成 `review`。
+- **没点名的按档位**。`quick` 全部 `delegate`。`standard` 的 `concept` 是 `own`（风格和钩子随立意卡定，人单独点名 `style` 或 `hook` 时另问），`outline` 和 `storyboard` 是 `review`，其余 `delegate`。`studio` 同 `standard`，其余改成 `review`。这两档的旁白稿按下面一条定。
+- **旁白稿看返工代价**。对 `standard` 和 `studio`，有旁白的长片若锁时后改一句就要重配并重对时间轴，且返工代价高（如多章节深度讲解），默认 `script=own`，在 E1 定稿再正式配音。较短的旁白片默认 `script=review`，随下一道关卡 ② 或 ③ 的审阅页过目，无需单独停。中间体量按重配和改轴的实际代价判断。对话里的要求或 `Director:`（`script=own`、`script=review`、`script=delegate`）优先。旁白稿由人在 E1 定稿时，把 `script=own` 写进 BRIEF 的 `Director:`，供 `bin/vh status` 识别。
 - **能点名的事**：`concept` 立意、`spec` 规格、`outline` 大纲、`style` 风格、`character` 主角、`theme` 主旋律、`voice` 配音、`script` 旁白稿、`hook` 钩子、`storyboard` 分镜、`rhythm` 剪辑节奏、`packaging` 标题和封面。每件最早在哪一站能定、给人看什么、以后再改要花多少，见下表。
-- **关卡是底线**：导演模式只加停、不减停；计划里的关卡照停，E0–E5 是导演模式加的检查点：人把某件事设成 `own`，或者说"这一步也停一下"（`stop=E3`），才在那里停。
+- **关卡是底线**。导演模式只加停、不减停；计划里的关卡照停，E0–E5 是导演模式加的检查点，有 `own` 的决定或人点名要停（如 `stop=E3`）时才在那里停。
 
 下表按时间顺序排，同一站里也是上游的先定。
 
@@ -146,7 +147,7 @@ projects/2026-10-01-leo-doppler/
 | | | `theme` 主旋律 | 两版 4–8 小节的试听，加谱面图；主题怎么写见 `playbook/11-composition.md` 的"写主题" | 2 | 画面对上拍之后：中 |
 | | | `style`，人说不清时 | look-dev：同一段 10–20 s，只改一个变量的 2–3 个变体（见下） | 2–3 | 写场景后：高 |
 | E1 脚本 | 阶段 3，分镜之前 | `voice` 配音 | 同几句旁白的两种音色或导演方向，各约 10 s | 2 | 锁时后：高，每句的起止都会变 |
-| | | `script` 旁白稿 | `templates/SCRIPT.md`：用选定的配音实测每句时长，写出和目标的差 | 1 | 锁时后：高 |
+| | | `script` 旁白稿 | 交旁白稿（`templates/SCRIPT.md`），用试读或草稿配音测每句时长，标出和目标的差。`own` 在 E1 定稿再正式配音，`review` 随关卡 ② 或 ③ 过目。 | 1 | 锁时后要重配、改轴 |
 | | | `hook` 钩子画面（人要亲自定时） | 把选定的钩子卡做成画面：开头几个时刻的帧（例如 0.4 / 1.4 / 2.9 s），写明画面和旁白是不是一起在抓人；拿不准时附 1–2 个备选 | 1–3 | 低：只动开头一段 |
 | 关卡 ② | 阶段 3 末；片子短、不单独停分镜时，`storyboard=own` 或 `rhythm=own` 让它成为一停 | `storyboard` 分镜 | 按段拆页，每镜一张关键帧，没把握的标红，逐镜默认通过 | 1 | 写场景后：高 |
 | | | `rhythm` 剪辑节奏 | 节奏图（镜头、旁白、配乐三轨，超长的标红）加 animatic | 1 | 锁时后：高 |

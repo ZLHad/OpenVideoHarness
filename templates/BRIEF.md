@@ -19,11 +19,20 @@
 - Deliverables: {final.mp4 (+ 9:16 / 3:4 cuts?), cover image?, SRT?}
 
 ## Content
-- Concept (one line): {how this film tells it: a device that makes the form tell the content (e.g. "the 3 seconds after Enter, slowed to 2 minutes, a clock always on screen"), a point of view, a way of ordering the material, or telling it directly. Chosen at gate ① from the concept cards (playbook/12-ideation.md); everything below follows from it}
+
+<!-- Strategy 块写给制作和评审的人看。按这支片子用自己的话填，示例可改。 -->
+
+- Purpose: {看完要观众怎样：懂了 / 知道了 / 信了想用 / 会做了 / 被打动记住 / 开始想 / 被说服 / 乐了 / 表达本身——开放写法，可自拟}
+- Speaker: {谁在说，和这件事是什么关系：第三方讲解者 / 当事方（品牌、作者本人）/ 亲历者 / 角色或物件 / 不出声的作者；决定语气和可信度来源}
+- Audience & context: {谁看、怎么来的、在哪看：刷到随时划走 / 搜到或订阅点开愿意等 / 会议课堂 / 发给特定的人}
+- Takeaway (one sentence): {观众看完带走的一句话，以及希望他产生的感受；写不出来先别写大纲}
+- Core question: {观众心里会问的那个问题，整片只围绕答这一个问题}
+- Domain & boundaries: {这一行的规矩和不能踩的红线，如金融医疗监管口径、学术出处、新闻时效、当事人同意；无则写 none}
+
+- Concept (one line): {这支片子怎么讲，以及它怎么服务上面定的目的。可以用形式讲内容（如把按下回车后的 3 秒放慢到 2 分钟，屏幕上的计时器一直在走），也可以选一个视角、重排材料或直接讲。关卡 ① 用立意卡定讲法（playbook/12-ideation.md），后面的结构和画面顺着它走}
 - Specifics: {the 3–5 items from NOTES.md 素材清单 the film is built on: numbers, verbatim quotes, artifacts, each with its source}
 - Spine (one line): {the story in one sentence: X wants/asks ___, but ___, so ___}
 - Recurring motif: {one object/visual that evolves and pays off}
-- What the viewer should know/feel at the end: {…}
 - Source material: {paper path / product URL / data.csv / song path / script}
 
 ## Outline
