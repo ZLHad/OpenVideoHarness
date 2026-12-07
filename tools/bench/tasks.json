@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "H",
+      "suite": "core",
+      "title": "冬天呼出的白气",
+      "prompt": "帮我快速做一版 9:16 的抖音科普短视频，讲讲冬天呼出的气为什么是白的。可以用配乐和音效，不要旁白，关掉声音也要看得懂。",
+      "purpose_hint": "解释日常物理现象",
+      "contrast_pair": null,
+      "expected_aspect": "portrait",
+      "effort": "quick",
+      "has_narration": false,
+      "tags": ["science", "short", "silent-readable"]
+    },
+    {
+      "id": "P",
+      "suite": "core",
+      "title": "世界人口的十亿年表",
+      "prompt": "想做一个发 B 站的 16:9 横屏数据故事，看看世界人口每多 10 亿用了多少年。数据是 1804 年 10 亿、1927 年 20 亿、1960 年 30 亿、1974 年 40 亿、1987 年 50 亿、1999 年 60 亿、2011 年 70 亿、2022 年 80 亿。不用旁白，用画面讲清各段隔了多少年，静音也能看懂。",
+      "purpose_hint": "比较人口里程碑间隔",
+      "contrast_pair": null,
+      "expected_aspect": "landscape",
+      "effort": "standard",
+      "has_narration": false,
+      "tags": ["data-story", "population", "silent-readable"]
+    },
+    {
+      "id": "S",
+      "suite": "core",
+      "title": "拾页 App 发布短片",
+      "prompt": "给虚构 App「拾页」做一支 16:9 横屏发布短片，发视频号。它是个把零散读书笔记按主题串成卡片流的阅读工具。请演示怎么从摘录一键建笔记、拖动排序同主题的卡片，以及离线按关键词找回原文和笔记。不用旁白，静音刷到也要明白它能做什么。",
+      "purpose_hint": "用具体场景展示产品卖点",
+      "contrast_pair": null,
+      "expected_aspect": "landscape",
+      "effort": "standard",
+      "has_narration": false,
+      "tags": ["product-launch", "fictional", "silent-readable"]
+    },
+    {
+      "id": "R1",
+      "suite": "core",
+      "title": "重疾险到底赔什么",
+      "prompt": "我想做一支带旁白的 16:9 横屏科普视频，从第三方讲解者的角度讲讲重疾险。观众没学过保险，想知道重疾险到底赔什么、什么情况下能赔，以及它和百万医疗险有什么区别。只做科普，不卖产品。",
+      "purpose_hint": "第三方解释保障与赔付区别",
+      "contrast_pair": "critical-illness",
+      "expected_aspect": "landscape",
+      "effort": "standard",
+      "has_narration": true,
+      "tags": ["insurance", "explainer", "narrated"]
+    },
+    {
+      "id": "R2",
+      "suite": "core",
+      "title": "安护宝品牌短片",
+      "prompt": "给我们虚构的重疾险产品「安护宝」做一支 30–60 秒的 9:16 竖屏信息流广告。请用品牌方的口吻，让刷到的人记住安护宝，觉得保障条件说得清楚、产品可信，愿意点进咨询。用画面和字卡讲清楚，不用旁白。",
+      "purpose_hint": "品牌方建立信任并引导咨询",
+      "contrast_pair": "critical-illness",
+      "expected_aspect": "portrait",
+      "effort": "standard",
+      "has_narration": false,
+      "tags": ["insurance", "product-promo", "fictional", "silent-readable"]
+    },
+    {
+      "id": "T",
+      "suite": "extended",
+      "title": "snip 三步上手",
+      "prompt": "给虚构的命令行工具「snip」做个带讲解的 16:9 横屏上手教程。按安装、保存一段代码、按关键词检索这三步演示，让第一次用终端的人也能跟上。用代码把终端界面和输入、回显的操作做出来，不用录屏。",
+      "purpose_hint": "演示从安装到检索的操作",
+      "contrast_pair": null,
+      "expected_aspect": "landscape",
+      "effort": "standard",
+      "has_narration": true,
+      "tags": ["tutorial", "cli", "fictional", "narrated"]
+    },
+    {
+      "id": "E",
+      "suite": "extended",
+      "title": "TCP 拥塞窗口的锯齿",
+      "prompt": "做一支 16:9 横屏、有旁白、超过 3 分钟的深度讲解。用经典 TCP Reno 举例，讲清为什么拥塞窗口会反复涨上去又掉下来，形成周期性的锯齿。希望观众看懂慢启动、拥塞避免、丢包降窗这几个过程，以及它们在窗口曲线上各是什么样子。",
+      "purpose_hint": "解释反馈如何形成周期波动",
+      "contrast_pair": null,
+      "expected_aspect": "landscape",
+      "effort": "standard",
+      "has_narration": true,
+      "tags": ["networking", "deep-explainer", "narrated"]
+    }
+  ]
+}
