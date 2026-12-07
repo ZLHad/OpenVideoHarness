@@ -4,7 +4,7 @@ What changed since the last release is in `changes/`, one file a change; `python
 
 ## v0.11.0 — 2026-12-07
 
-A minor release: OpenVideoHarness now runs natively on Windows as well as macOS and Linux, and it gains content packs — folders of styles, components, recipes, taste notes, video types and sound effects that layer over Core without editing it. Studio is no longer part of this repository: v0.10.0 remains the last release that carries it, and `bin/vh studio` hands a film to a Studio installed elsewhere.
+A minor release: OpenVideoHarness now runs natively on Windows as well as macOS and Linux, and it gains content packs — folders of styles, components, recipes, taste notes, video types and sound effects that layer over Core without editing it.
 
 ### What's new
 
@@ -212,18 +212,18 @@ The full entries follow, newest first.
 - 新加一组检查：在 `tools/ci/groups/` 下加一个 `<组>.sh`，再在 `tools/ci-shards.txt` 里加一行（`CONTRIBUTING.md` 的"推送前自查"）。
 
 **补回"读 key 都经 `tools/keys.py`"的检查；`bin/vh sync-agents --check`；入口文件有了大小上限；手绘引擎的 p5 升到 2.4.0**
-- Why: 查"每处读服务的 key 都经 `tools/keys.py`"的那项检查原来放在 Studio 设置页那组检查里，Studio 移出这个仓库后就没人查了；`sync-agents` 给了 `--check` 也照样重写文件；`CLAUDE.md` 已经 29 KB，离 Codex 读 `AGENTS.md` 的上限只差 3 KB 多，超了不会报错，只会悄悄丢掉后面的部分。
+- Why: 查"每处读服务的 key 都经 `tools/keys.py`"的那项检查原来放在 Studio 设置页那组检查里，那组检查拿掉以后就没人查了；`sync-agents` 给了 `--check` 也照样重写文件；`CLAUDE.md` 已经 29 KB，离 Codex 读 `AGENTS.md` 的上限只差 3 KB 多，超了不会报错，只会悄悄丢掉后面的部分。
 - `tools/ci/py/keyreads.py`（`static_checks` 每次跑）：在 `bin/`、`tools/`、`engines/`、`components/`、`styles/` 的代码里找绕过 `tools/keys.py` 直接从环境变量读 key 的地方，自己先拿旧写法试一遍，确认还认得出来。
 - `bin/vh sync-agents --check`：说出 `CLAUDE.md` 的命令行一行、`AGENTS.md`、插件里的 skill 副本和版本哪些过时，什么都不写，有过时的就退出 1；不认识的参数现在是用法错误（2），以前会被悄悄忽略、照样重写。
 - `doc_checks`：`CLAUDE.md` 和 `AGENTS.md` 都不超过 32768 字节（Codex CLI 读 `AGENTS.md` 的默认上限），超了就红，提示挪一部分进 `playbook/`。
 - 手绘引擎（`engines/ClaudeAnimationBase`）的 p5 从 2.3.3 升到 2.4.0（#244）：showcase 01 在两个版本下渲 0.5、3、6、9、11.5 秒的全图，逐像素相同。
 - 拆 `tools/ci.sh` 时留下的两个没用的变量（activity 组的 `i`、history 组的 `n0`）删掉，它们整文件的 SC2034 豁免也去掉了。
 
-**Studio 移出这个仓库；工程文件有了正式规范**
-- Why: 这个仓库只放 Skills、`bin/vh`、引擎和规则，Studio 不再随它发布；v0.10.0 是最后一个带 Studio 的版本，它的 Release 照旧可以下载。
-- `tools/desk/`（Studio 的窗口、控制台、agent 列、设置页、服务和它们的测试）移出；公开命令要用的读取和审阅页资源留在 `tools/project_reader.py`、`tools/review_feedback.py`、`tools/review_ui/`。`bin/vh desk` 和 `bin/vh gate --desk / --wait` 不再有；关卡出本地审阅页，人在对话里回复，agent 把原话记进 `REVIEW.md`。旧片子里 Studio 存下的反馈照样读得懂。
+**工程文件有了正式规范；`bin/vh studio` 把片子交给另装的 Studio**
+- Why: 让客户端按一份写清楚的规范读写片子。
+- 公开命令要用的读取和审阅页资源放在 `tools/project_reader.py`、`tools/review_feedback.py`、`tools/review_ui/`。`bin/vh desk` 和 `bin/vh gate --desk / --wait` 不再有；关卡出本地审阅页，人在对话里回复，agent 把原话记进 `REVIEW.md`。旧片子里 Studio 存下的反馈照样读得懂。
 - `bin/vh studio [片子]` 还在，改成把片子交给装在仓库之外的 Studio：`$OVH_STUDIO`、OVH Studio 图标打开的目录、体验版目录，找到哪个用哪个，交过去时 `$OVH_PROJECTS` 指向这里的片子，`$OVH_CORE` 指向这个仓库。`bin/vh studio --install`（`install.sh --studio` 调它）把 v0.10.0 体验版装进单独的目录，把旧图标改绑过去（开着别的 Studio 目录的图标不动），并把体验版的 `projects/` 换成指向这里片子目录的链接：Studio 列出的、新建的都是这里的片子。`--where` 说找到了哪个；v0.10.0 小启动器图标的 `--icon open|alive|quit` 也照样交出去。
-- 升级后的老用户：OVH Studio 图标还指向这个已经没有 Studio 的目录时，安装器和 `bin/vh doctor` 的 studio 一行都说怎么改绑。
+- 升级后的老用户：OVH Studio 图标还指向这个目录时，安装器和 `bin/vh doctor` 的 studio 一行都说怎么改绑。
 - 新的 `docs/project-format.md`：工程文件规范（文件夹里有什么、人写的文档怎么读、客户端能写什么、要数据找哪条命令、版本和兼容）。新命令 `bin/vh version [--json]` 报 Core 的版本、格式版本和命令表版本，给客户端启动时对照。`tools/artifacts.json` 里 Studio 写的几类文件从 `legacy` 改标成 `app`。
 - 客户端（例如 Studio）目前还直接 import 这里的 16 个模块，名单写在 `docs/project-format.md` 的过渡期一节；名单上的名字改动当成接口变更，`tools/ci.sh` 每次核对名单上的名字都在。客户端在用的 `review.stage_for` 和 `settings.set_studio` 放回来了。
 
