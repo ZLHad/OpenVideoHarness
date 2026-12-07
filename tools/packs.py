@@ -11,8 +11,6 @@ import version
 import video_types
 
 HERE = Path(__file__).resolve().parent
-OPEN = {"CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "MIT", "Apache-2.0", "BSD-2-Clause",
-        "BSD-3-Clause", "OFL-1.1", "ISC"}
 NO_CREDITS = {"CC0-1.0", "PRIVATE", "0BSD", "MIT-0", "Unlicense", "WTFPL"}
 PROG = "pack"
 
@@ -43,8 +41,8 @@ def _licence_problems(m):
         return [f"{lic}: NC and ND licences are not allowed"]
     if lic not in _spdx_ids():
         return [f"{lic}: expected an SPDX licence identifier"]
-    if {"styles", "components", "sounds"}.intersection(m["kinds"]) and lic not in OPEN:
-        return [f"{lic}: styles, components and sounds need one of {', '.join(sorted(OPEN))}"]
+    if {"styles", "components", "sounds"}.intersection(m["kinds"]) and lic not in pack_roots.OPEN_LICENSES:
+        return [f"{lic}: styles, components and sounds need one of {', '.join(sorted(pack_roots.OPEN_LICENSES))}"]
     return []
 
 
@@ -75,7 +73,7 @@ def list_packs(project=None):
         links = {}
         problems.append(str(e))
     core = pack_roots.Pack(pack_roots.BUILTIN, "builtin", pack_roots.CORE, version.info()["core"] or "0.0.0",
-                           {"tier": "verified", "kinds": list(pack_roots.WIRED)})
+                           {"tier": "verified", "kinds": list(pack_roots.BUILTIN_KINDS)})
     rows, items = [], defaultdict(list)
     for pack, active in [*pack_roots.discover(project, root, links), (core, True)]:
         m = pack.manifest or {}
@@ -92,6 +90,8 @@ def list_packs(project=None):
             source = pack_roots.builtin_root(kind) if pack is core else pack_roots.kind_root(pack.dir, m, kind)
             if kind == "types" and pack is not core:
                 names = [(entry["id"], doc) for entry, doc in video_types.pack_types(source, bad)]
+            elif kind == "sounds":
+                names = [(sound["id"], path) for sound, path in pack_roots.sound_items(source, bad)]
             else:
                 names = list(pack_roots.item_paths(kind, source, builtin=pack is core))
             row["counts"][kind] = len(names)
@@ -237,6 +237,8 @@ def _remove(ident):
                 for path in reversed(paths):
                     shutil.rmtree(path)
                 return "installed", paths, False
+    if pack_roots.plain_dir(pack_roots.bundled_root() / ident[1:]):
+        raise PackError("refused", f"{ident} is bundled with Core and is read-only")
     raise PackError("not_found", f"no linked or installed pack {ident}")
 
 

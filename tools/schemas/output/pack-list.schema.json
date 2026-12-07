@@ -59,6 +59,6 @@
     }
    }
   },
-  "layer": {"enum": ["project", "linked", "installed", "builtin"]}
+  "layer": {"enum": ["project", "linked", "installed", "bundled", "builtin"]}
  }
 }

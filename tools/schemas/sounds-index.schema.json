@@ -1,0 +1,33 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/sounds-index.schema.json",
+ "title": "Pack sounds index v1",
+ "$ref": "#/$defs/index",
+ "$defs": {
+  "index": {
+   "type": "object",
+   "required": ["version", "sounds"],
+   "properties": {
+    "version": {"enum": [1]},
+    "sounds": {"type": "array", "items": {"$ref": "#/$defs/sound"}}
+   }
+  },
+  "sound": {
+   "type": "object",
+   "required": ["id", "file", "family", "hit", "role", "duration", "sha256", "license", "creator", "source_url", "title"],
+   "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+    "file": {"type": "string", "pattern": "^[^\\\\:\\u0000-\\u001f]+$", "description": "POSIX path relative to the sounds folder."},
+    "family": {"type": "string", "pattern": "\\S"},
+    "hit": {"type": "number", "description": "Seconds from the first sample to the middle of the loudest 50 ms."},
+    "role": {"enum": ["hero", "detail", "ambience", "signal"]},
+    "duration": {"type": "number", "description": "Length in seconds."},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "license": {"type": "string", "description": "One SPDX identifier from the open pack license list."},
+    "creator": {"type": "string", "pattern": "\\S"},
+    "source_url": {"type": "string", "pattern": "^https?://[^\\s/]+[^\\s]*$"},
+    "title": {"type": "string", "pattern": "\\S"}
+   }
+  }
+ }
+}

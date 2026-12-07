@@ -12,7 +12,7 @@
    "purpose": "随项目携带的内容包清单，记录包的身份、种类、许可和版本要求。",
    "made_by": "person",
    "writers": [],
-   "readers": ["pack", "style", "components", "recipes", "know"],
+   "readers": ["pack", "style", "components", "recipes", "know", "sfx"],
    "required": null,
    "version_key": "version",
    "schema": "tools/schemas/pack.schema.json",
@@ -28,8 +28,8 @@
    "stages": ["any"],
    "purpose": "记录项目用过的内容包、内容摘要和 HyperFrames 版本及安装方式。",
    "made_by": "tool",
-   "writers": ["new", "hf-init", "components", "style"],
-   "readers": ["pack", "status", "doctor", "new", "hf-init", "components", "style", "types", "recipes", "know", "gate", "rhythm", "clean"],
+   "writers": ["new", "hf-init", "components", "style", "sfx"],
+   "readers": ["pack", "status", "doctor", "new", "hf-init", "components", "style", "types", "recipes", "know", "gate", "rhythm", "clean", "sfx"],
    "required": null,
    "version_key": "version",
    "schema": "tools/schemas/packs-lock.schema.json",
@@ -45,7 +45,7 @@
    "stages": ["any"],
    "purpose": "协调同时写入项目内容包和引擎记录的命令。",
    "made_by": "tool",
-   "writers": ["new", "hf-init", "components", "style"],
+   "writers": ["new", "hf-init", "components", "style", "sfx"],
    "readers": ["clean"],
    "required": null,
    "version_key": null,
@@ -70,6 +70,23 @@
    "stale": null,
    "clean": "stays",
    "doc": "docs/packs.md#视频类型"
+  },
+  {
+   "id": "pack-sounds",
+   "path": ".ovh/packs/<id>/<id>/sounds/index.json",
+   "kind": "file",
+   "format": "json",
+   "stages": ["4", "8"],
+   "purpose": "随项目携带的音效包索引，记录声音的落点、混音类别、许可和出处。",
+   "made_by": "person",
+   "writers": [],
+   "readers": ["pack", "sfx"],
+   "required": null,
+   "version_key": "version",
+   "schema": "tools/schemas/sounds-index.schema.json",
+   "stale": null,
+   "clean": "stays",
+   "doc": "docs/packs.md#录音音效"
   },
   {
    "id": "brief",
@@ -1493,7 +1510,7 @@
    "stale": null,
    "clean": "stays",
    "doc": "tools/audio/README.md#音效",
-   "note": "Two shapes, both read by tools/audio/time_refs.py: a plain list with t in seconds, or {\"refs\", \"events\"} with t written as references. bin/vh sfx place writes <out>.events.json beside its track: an object with \"track\", \"events\" and each event's levels."
+   "note": "Two shapes, both read by tools/audio/time_refs.py: a plain list with t in seconds, or {\"refs\", \"events\"} with t written as references. bin/vh sfx place writes <out>.events.json beside its track with each event's levels and any pack sound's provenance and effective hit."
   },
   {
    "id": "score",

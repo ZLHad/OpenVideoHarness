@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 5,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs.",
+  "interface": 6,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs.",
   "stages": [
     {
       "id": "env",
@@ -174,7 +174,7 @@
       "usage": [
         {
           "synopsis": "pack list [--kind KIND] [--project DIR] [--json]",
-          "text": ["pack IDs, versions, tiers, layers, directories, kinds, counts, overrides, conflicts and problems with packs or links.json"]
+          "text": ["pack IDs, versions, tiers, layers (including bundled), directories, kinds, counts, overrides, conflicts and problems with packs or links.json"]
         },
         {
           "synopsis": "pack check DIR [--json] | pack add DIR [--link] [--force] [--json] | pack remove ID [--json]",
@@ -182,6 +182,7 @@
             "check a local pack's manifest and files; JSON reports dir, id, pack_version, tier, kinds, files and verdict",
             "add checks first, then copies the folder or records its path (--link); --force replaces an existing copy or link",
             "remove drops the link if present and reports whether installed copies remain. With no link, it removes every installed version of that ID",
+            "packs bundled with Core are read-only",
             "remove JSON includes id, layer, dir (the first affected directory), dirs (every affected directory), and installed_remaining"
           ]
         },
@@ -1966,27 +1967,32 @@
     },
     {
       "name": "sfx",
-      "summary": "The built-in synthesized sound effects: write the library, place effects on action times (stereo, pan, distance), audition a family; and recorded ones: search the sound library and Openverse, pick one into the project with its licence on record.",
+      "summary": "Place built-in and recorded sound effects on action times (stereo, pan, distance). Browse pack sounds, export or audition built-ins, and find recordings in the sound library and Openverse.",
       "when": "sound design, once the action times are known",
       "stages": ["4", "8"],
       "reads": [
         "<events.json> (place)",
+        "<project>/.ovh/packs/ and <project>/.ovh/packs.lock (pack sounds)",
         "the sound library (search, pick: --lib, $OVH_SOUND_LIB, LOCAL.md's 声音库, else ~/.ovh/sound) and Openverse (--offline <folder>: recorded answers)"
       ],
       "writes": [
         "<dir>/*.wav and sfx-lib.json (lib)",
         "<out.wav> and <out>.events.json (place)",
+        "<project>/audio/sfx/, <project>/assets/ledger.json and <project>/.ovh/packs.lock (place uses a pack sound)",
         "--out f.wav, --png (audition)",
         "<project>/audio/sfx/<name>.wav and its record in assets/ledger.json; the library's ledger.jsonl and files (pick)"
       ],
       "usage": [
         {
-          "synopsis": "sfx lib <dir> | sfx place <events.json> <out.wav> [dur]",
+          "synopsis": "sfx lib <dir> | sfx lib --packs | sfx place <events.json> <out.wav> [dur] [--lib DIR]",
           "text": [
             "built-in SFX library / place SFX on action times (stereo, pan/dist)",
             "each event of a built-in gets a variant, a step along its film's walk for that sound (pin one:",
             "\"variant\": n), and can be shaped to its move: dur, pitch|center, dir up|down, bright, tone,",
-            "pan_from/pan_to (tools/audio/sfx.py has the details); sfx lib also writes sfx-lib.json"
+            "pan_from/pan_to (tools/audio/sfx.py has the details); sfx lib also writes sfx-lib.json",
+            "--packs lists pack sound names, families, lengths, hit points and source layers",
+            "sfx place accepts pack sounds by short or full name (@ovh/cc0-starter-sounds:whoosh-2)",
+            "the index gives the hit and role unless the event sets them. The sidecar records the pack provenance and effective hit"
           ]
         },
         {
@@ -2013,7 +2019,7 @@
       "subcommands": [
         {
           "name": "lib",
-          "summary": "write the built-in library"
+          "summary": "write the built-in library or list pack sounds"
         },
         {
           "name": "place",

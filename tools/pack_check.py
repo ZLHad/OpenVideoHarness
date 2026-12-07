@@ -6,6 +6,7 @@ import purity
 import recipes
 import styles
 import video_types
+from audio import sound_packs
 from key_policy import SECRET_NAME, env_reads
 
 SCRIPT = {".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".py", ".sh", ".bash", ".ps1", ".html", ".css"}
@@ -47,4 +48,7 @@ def content_problems(folder, manifest, files):
         bad += component_check.check(roots["components"])
     if "recipes" in roots:
         bad += recipes.pack_problems(roots["recipes"], type_records)
+    if "sounds" in roots:
+        root = roots["sounds"]
+        bad += sound_packs.check(root, (f for f in files if f.is_relative_to(root)))
     return bad

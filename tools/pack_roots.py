@@ -13,8 +13,12 @@ HERE = Path(__file__).resolve().parent
 CORE = HERE.parent
 BUILTIN = "@core/builtin"
 KINDS = ("styles", "components", "recipes", "types", "domains", "sounds", "providers", "taste")
-WIRED = ("styles", "components", "recipes", "types", "taste")
+BUILTIN_KINDS = ("styles", "components", "recipes", "types", "taste")
+WIRED = (*BUILTIN_KINDS, "sounds")
+OPEN_LICENSES = {"CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "MIT", "Apache-2.0", "BSD-2-Clause",
+                 "BSD-3-Clause", "OFL-1.1", "ISC"}
 ID = re.compile(r"@[a-z0-9-]+/[a-z0-9-]+")
+SOUND_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 MAX_BYTES = 8_000_000
 LOCK_PATH = Path(".ovh/packs.lock")
 _warned_links = False
@@ -303,15 +307,23 @@ def install_paths(root, only=None):
             yield ident, ver, folder
 
 
+def _directory_packs(root, layer):
+    for ns in _dirs(root):
+        for folder in _dirs(ns):
+            ident = f"@{ns.name}/{folder.name}"
+            if ID.fullmatch(ident):
+                pack = _load(folder, layer, ident)
+                yield pack, pack.manifest is not None
+
+
+def bundled_root():
+    return CORE / "packs"
+
+
 def discover(project, root, links):
     """Yield (pack, active) in layer order, including broken and older installed packs."""
     if project is not None and plain_dir(project / ".ovh"):
-        for ns in _dirs(project / ".ovh" / "packs"):
-            for folder in _dirs(ns):
-                ident = f"@{ns.name}/{folder.name}"
-                if ID.fullmatch(ident):
-                    pack = _load(folder, "project", ident)
-                    yield pack, pack.manifest is not None
+        yield from _directory_packs(project / ".ovh" / "packs", "project")
     for ident, folder in sorted(links.items()):
         pack = _load(folder, "linked", ident)
         yield pack, pack.manifest is not None
@@ -323,7 +335,8 @@ def discover(project, root, links):
             lock = None  # pack verify reports this; ordinary resolution can still proceed
         if lock:
             for pack in lock["packs"]:
-                pins[pack["id"]].add(pack["pack_version"])
+                if pack["layer"] != "bundled":
+                    pins[pack["id"]].add(pack["pack_version"])
     paths = install_paths(root)
     if pins:
         # Stable sort within each ID: keep SemVer order among pins and among the fallback versions.
@@ -335,6 +348,7 @@ def discover(project, root, links):
         if active:
             chosen.add(ident)
         yield pack, active
+    yield from _directory_packs(bundled_root(), "bundled")
 
 
 def builtin_root(kind):
@@ -357,7 +371,8 @@ def iter_sources(kind, project=None):
             source = kind_root(pack.dir, pack.manifest, kind)
             if plain_dir(source):
                 yield pack.id, pack.manifest["tier"], pack.layer, source, pack.dir
-    yield BUILTIN, "verified", "builtin", builtin_root(kind), CORE
+    if kind in BUILTIN_KINDS:
+        yield BUILTIN, "verified", "builtin", builtin_root(kind), CORE
 
 
 def iter_roots(kind, project=None):
@@ -400,6 +415,11 @@ def pack_files(folder, manifest):
             raise ValueError("pack.json: expected CREDITS.md at the pack-relative credits path")
     if os.path.lexists(credits) and not plain_dir(credits):
         paths[credits.relative_to(folder).as_posix()] = credits
+    licenses = folder / "LICENSES"
+    if ovh_filelock.is_reparse_or_symlink(licenses):
+        paths["LICENSES"] = licenses
+    elif plain_dir(licenses):
+        paths.update((f.relative_to(folder).as_posix(), f) for f in files_under(licenses))
     for kind in manifest["kinds"]:
         root = kind_root(folder, manifest, kind)
         if ovh_filelock.is_reparse_or_symlink(root):
@@ -409,6 +429,37 @@ def pack_files(folder, manifest):
         elif kind in manifest.get("layout", {}):
             raise ValueError(f"{root.as_posix()}: mapped {kind} folder changed while reading the pack")
     return paths
+
+
+def sound_items(root, problems=None):
+    """Read the declared recordings and their paths, without probing or decoding audio."""
+    path = root / "index.json"
+    bad = [] if problems is None else problems
+    try:
+        rows = read_json(path, "sounds-index.schema.json", "index", root=root)["sounds"]
+    except (OSError, ValueError) as e:
+        bad.extend(f"{path.as_posix()}: {line}" for line in str(e).splitlines())
+        return
+    seen = set()
+    for row in rows:
+        ident, file = row["id"], row["file"]
+        audio = relative_file(root, file) if file != "index.json" and PurePosixPath(file).as_posix() == file else None
+        if not SOUND_ID.fullmatch(ident):
+            issue = "expected a lower-case sound slug"
+        elif ident in seen:
+            issue = "duplicate sound ID"
+        elif audio is None:
+            issue = f"expected a regular sound file at {file!r} within the sounds folder"
+        elif not (0 < row["duration"] < float("inf") and 0 <= row["hit"] <= row["duration"]):
+            issue = "expected a positive duration and a hit between zero and duration"
+        elif row["license"] not in OPEN_LICENSES:
+            issue = f"{row['license']}: sound license must be one of {', '.join(sorted(OPEN_LICENSES))}"
+        else:
+            yield row, audio
+            issue = None
+        seen.add(ident)
+        if issue:
+            bad.append(f"{path.as_posix()}: {ident}: {issue}")
 
 
 def item_paths(kind, root, *, builtin=False):
@@ -439,6 +490,9 @@ def item_paths(kind, root, *, builtin=False):
                     yield rel.as_posix(), f
                 elif not not_a_recipe(rel):
                     yield f.stem, f
+    elif kind == "sounds":
+        for sound, path in sound_items(root):
+            yield sound["id"], path
     elif plain_dir(root):
         for p in sorted(root.iterdir()):
             if not p.name.startswith(("_", ".")) and (_plain_file(p) or plain_dir(p)):

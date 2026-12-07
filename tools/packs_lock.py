@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from collections.abc import Mapping
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -16,7 +17,7 @@ import pack_roots
 
 LOCK = pack_roots.LOCK_PATH
 GUARD = Path(".ovh/.packs-write.lock")
-LAYERS = ("project", "linked", "installed")
+LAYERS = ("project", "linked", "installed", "bundled")
 PACK_FIELDS = ("id", "pack_version", "tier", "layer", "sha256")
 VH = "ovh" if sys.platform == "win32" else "bin/vh"
 
@@ -40,7 +41,7 @@ def _digest(folder, manifest, manifest_bytes):
 
 def _snapshots(uses):
     sources = defaultdict(list)
-    for use, item in uses.items():
+    for use, item in uses:
         if item is not None and item.pack != pack_roots.BUILTIN:
             sources[item.pack, item.layer, item.pack_dir].append(use)
     for (ident, layer, folder), names in sources.items():
@@ -89,10 +90,10 @@ def _publish(path, record):
 
 @contextmanager
 def record(project, *, uses=None, hyperframes=None):
-    """Write the supplied uses and/or engine after the caller succeeds. None as a use's source clears that slot."""
+    """Write uses (a mapping or pairs) and/or an engine after success. None as a source clears that slot."""
     path = project / LOCK
-    uses = uses or {}
-    external = any(item is not None and item.pack != pack_roots.BUILTIN for item in uses.values())
+    uses = tuple(uses.items() if isinstance(uses, Mapping) else uses or ())
+    external = any(item is not None and item.pack != pack_roots.BUILTIN for _, item in uses)
     guard = project / GUARD
     if not (hyperframes or external or (uses and (os.path.lexists(path) or guard.is_file()))):
         yield
@@ -104,7 +105,7 @@ def record(project, *, uses=None, hyperframes=None):
         previous = pack_roots.read_lock(project) or {"version": 1, "engines": {}, "packs": []}
         updated = dict(previous)
         if uses:
-            updated["packs"] = _merge(previous["packs"], _snapshots(uses), set(uses))
+            updated["packs"] = _merge(previous["packs"], _snapshots(uses), {use for use, _ in uses})
         if hyperframes:
             updated["engines"] = dict(previous["engines"], hyperframes=hyperframes)
         yield

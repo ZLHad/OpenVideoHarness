@@ -2,6 +2,7 @@
 
 usage (via bin/vh sfx; recorded effects from the sound library and Openverse: bin/vh sfx search -h, sfx pick -h):
   python tools/audio/sfx.py lib <out_dir>                         the built-in library: 48 kHz mono WAVs, the plain variant 0
+  python tools/audio/sfx.py lib --packs                          pack sound names, families, durations and hit points
   python tools/audio/sfx.py place <events.json> <out.wav> [duration_s] [--lib DIR]   → 48 kHz STEREO track
                                                                   + <out>.events.json: levels, variants
   python tools/audio/sfx.py audition <name|all> [n] [key=value …] [--walk] [--out FILE.wav] [--png]
@@ -17,8 +18,10 @@ usage (via bin/vh sfx; recorded effects from the sound library and Openverse: bi
 events.json: [{"t": 3.20, "sfx": "click", "gain_db": -6}, {"t": 7.95, "sfx": "whoosh", "pan": -0.6, "dist": 3}, …]
   t in seconds; or the list under a header {"refs": {…}, "events": [ … ]} with t written as a reference ("@a4>",
   "@#e2", {"$music": [12, 3]}: tools/audio/time_refs.py), so the sounds move with the narration, music or time map
-  "sfx" is a library name or a path to your own sound (recorded / licensed: log its source in NOTES.md; any format,
-  bit depth or sample rate ffmpeg decodes; stereo files are folded to mono and treated as a point source).
+  "sfx" is a built-in name, a path to your own recording, or a pack sound such as "whoosh-2" or
+  "@ovh/cc0-starter-sounds:whoosh-2". Existing file, --lib and built-in names take precedence over pack short names.
+  Packs are resolved for the project that contains the event list. Pack recordings land their indexed hit on t and
+  use their indexed role unless the event sets hit or role. Stereo recordings are folded to mono.
   t is when the sound should LAND; each built-in sound's landmark (its perceptual hit) is aligned to t,
   so a whoosh peaks on the cut and a riser peaks on the drop (a shaped or varied swell: the middle of its loudest 50 ms;
   swish_rev, tape and riser end on t, on their last sample; shimmer starts on it). A recording (a file, or a --lib WAV
@@ -77,6 +80,8 @@ The sidecar <out>.events.json lists, per event: its class and why, where it star
   The windows stop at the event's edges, so a short or front-loaded sound reads high (tick +7, click +5, pop +3 LU): the
   mix profiles' class ranges are calibrated on exactly this. A mix profile does not need the sidecar (it measures each
   event itself); it is for reading the foley's levels before mixing.
+  Each pack event also records its effective hit and a pack object with id, pack_version, sound_id, sha256, license
+  and source_url. In a project, the recording goes on the asset ledger and the pack goes into .ovh/packs.lock.
 Built-ins (all original, deterministic and license-free: MIT, part of this repo, synthesised in numpy):
   transitions  whoosh (band-swept noise, the general one) · swish_rev (a reversed swish that ends on t) · whip (short
                and sharp: cartoon, fast cuts) · swoosh_tonal (a pitched glide: sci-fi, UI) · air (a soft breath: calm,
@@ -91,12 +96,18 @@ samples whatever else was rendered first. A shaped or varied sound is levelled t
 glitch end in a 50 ms raised-cosine fade, riser in 4 ms, tape in 10 ms (their tails used to stop dead and click).
 """
 import json, os, subprocess, sys, wave, zlib
+from contextlib import ExitStack
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import numpy as np
 from scipy.signal import butter, lfilter, sosfilt
 if __name__ == "__main__" and not __package__:   # run as a file: tools/ first on the path, not this folder
     sys.path[0] = str(Path(__file__).resolve().parents[1])
 from audio import hit as H   # tools/audio/hit.py: where a sound hits (the middle of its loudest 50 ms), the same for the library's records
+from audio import sound_packs
+from assets import ledger
+import pack_roots
+import packs_lock
 
 SR = 48000
 CLASSES = ("hero", "detail", "ambience", "signal")
@@ -750,14 +761,63 @@ PLACE = "sfx place <events.json> <out.wav> [duration_s] [--lib DIR]"
 def usage(msg):   # the command line is wrong: one line, exit 2 (exit 1: the events could not be made into a track)
     print(msg if msg.startswith("sfx") else f"sfx: {msg}", file=sys.stderr); sys.exit(2)
 
+
+def place_track(src, out, events, sources, dur, lib_dir):
+    track = np.zeros((int(dur * SR), 2))
+    cache, placed, staged = {}, [], {}
+    events_path = Path(src).resolve()
+    project = ledger.project_of(events_path)
+    items = None
+    with ExitStack() as work:
+        for e in numbered(events):
+            name = e["sfx"]
+            item = None
+            if name not in LIB and sound_packs.is_reference(name) and not (
+                    Path(name).exists() or (lib_dir and (lib_dir / f"{name}.wav").exists())):
+                if items is None:
+                    items, records = sound_packs.catalog(project or events_path.parent)
+                item = pack_roots.find(items, name)
+                if item is None and ":" in name:
+                    sys.exit(f"sfx: unknown pack sound {name!r} (see sfx lib --packs)")
+            if item is not None:
+                sound = records[item]
+                if item not in staged:
+                    if not staged:
+                        folder = Path(work.enter_context(TemporaryDirectory(prefix="ovh-sfx-")))
+                    path = folder / f"{len(staged)}{item.path.suffix}"
+                    staged[item] = path, sound_packs.stage(item, sound, path, project)
+                path, pack = staged[item]
+                e = dict(e, role=e.get("role") or sound["role"])
+                recording = dict(e, sfx=path.as_posix(), hit=e.get("hit", sound["hit"]))
+                i, x, info = put(recording, cache=cache)
+                info["pack"] = pack
+            else:
+                i, x, info = put(e, lib_dir=lib_dir, cache=cache)
+            j = min(len(track), i + len(x))
+            x = x[:max(0, j - i)]
+            track[i:j] += x
+            placed.append((e, i, x, info))
+        if project is not None and staged:
+            work.enter_context(packs_lock.record(project, uses=[(f"sounds:{item.name}", item) for item in staged]))
+            for item, (path, pack) in staged.items():
+                sound_packs.remember(project, path, pack, records[item])
+        clip = int((np.abs(track) > 1).sum())
+        write(out, track)
+        side = sidecar(out, placed, sources)
+    return clip, side
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd in ("-h", "--help", "help"): print(__doc__); return
     if cmd not in ("lib", "place", "audition"):
-        usage(f"{'unknown command ' + repr(cmd) if cmd else 'which command?'}: lib <out_dir>, place <events.json> <out.wav> …, "
+        usage(f"{'unknown command ' + repr(cmd) if cmd else 'which command?'}: lib <out_dir> or lib --packs, place <events.json> <out.wav> …, "
               "or audition <name|all> … (bin/vh sfx -h for all of it)")
     if cmd == "lib":
-        if len(sys.argv) < 3 or sys.argv[2].startswith("-"): usage("sfx lib <out_dir>: which folder?")
+        if sys.argv[2:] == ["--packs"]:
+            sound_packs.list_sounds()
+            return
+        if len(sys.argv) < 3 or sys.argv[2].startswith("-"): usage("sfx lib <out_dir> or sfx lib --packs")
         d = Path(sys.argv[2]); d.mkdir(parents=True, exist_ok=True)
         for name in LIB: write(d / f"{name}.wav", builtin(name))
         man = {"written_by": "bin/vh sfx lib", "sr": SR, "sounds": {n: {"file": f"{n}.wav", "sha256": sha256(d / f"{n}.wav")} for n in LIB}}
@@ -798,12 +858,10 @@ def main():
             if e.get("role") is not None and e["role"] not in CLASSES:
                 sys.exit(f"sfx: event {k} ({e.get('sfx')} at t={e.get('t')}): role {e['role']!r} is not one of {', '.join(CLASSES)}")
             check(e, k)
-        track = np.zeros((int(dur * SR), 2)); cache = {}; placed = []
-        for e in numbered(events):
-            i, x, info = put(e, None, lib_dir, None, cache)
-            j = min(len(track), i + len(x)); track[i:j] += x[: max(0, j - i)]; placed.append((e, i, x[: max(0, j - i)], info))
-        clip = int((np.abs(track) > 1).sum()); write(out, track)
-        side = sidecar(out, placed, sources)
+        try:
+            clip, side = place_track(src, out, events, sources, dur, lib_dir)
+        except (OSError, ValueError) as e:
+            sys.exit(f"sfx: {e}")
         print(f"{len(events)} events → {out} ({dur:.2f}s, stereo) · levels → {side}" + (f"  ! {clip} samples clipped: lower gain_db" if clip else "")); return
     print(__doc__)
 
@@ -818,6 +876,8 @@ def sidecar(out, placed, sources=()):
         c, why = mix.sfx_class(e)
         row = {"i": k, "t": e["t"], **({"ref": e["ref"]} if "ref" in e else {}), "sfx": e["sfx"], "class": c, "why": why, "start": round(i / SR, 4)}
         if info["variant"] is not None: row.update(variant=info["variant"], shape=info["shape"])
+        if "pack" in info:
+            row.update(pack=info["pack"], hit=info["landmark"])
         if len(x):
             lv = mix.event_levels(x); lv["at"] += i / SR
             row.update({k2: round(v, 3) for k2, v in lv.items() if k2 in ("fast", "m400", "tp", "at", "len", "lf")})
@@ -825,7 +885,7 @@ def sidecar(out, placed, sources=()):
         rows.append(row)
     path = side_path(out)
     head = {"sources": [dict(s, path=os.path.relpath(s["path"], os.path.dirname(os.path.realpath(path)))) for s in sources]} if sources else {}
-    with open(path, "w") as fh: json.dump({"track": Path(out).name, "sr": SR, **head, "events": rows}, fh, ensure_ascii=False, indent=1)
+    with open(path, "w", encoding="utf-8") as fh: json.dump({"track": Path(out).name, "sr": SR, **head, "events": rows}, fh, ensure_ascii=False, indent=1)
     return path
 
 if __name__ == "__main__":

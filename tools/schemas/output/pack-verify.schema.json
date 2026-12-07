@@ -43,7 +43,7 @@
    "properties": {
     "pack_version": {"type": "string"},
     "tier": {"enum": ["verified", "community", "draft"]},
-    "layer": {"enum": ["project", "linked", "installed"]},
+    "layer": {"enum": ["project", "linked", "installed", "bundled"]},
     "sha256": {"type": ["string", "null"]},
     "dir": {"type": "string"}
    }

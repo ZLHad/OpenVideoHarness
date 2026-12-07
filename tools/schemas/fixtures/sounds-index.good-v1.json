@@ -1,0 +1,16 @@
+{
+ "version": 1,
+ "sounds": [{
+  "id": "page-1",
+  "file": "pages/page-1.wav",
+  "family": "page",
+  "hit": 0.1,
+  "role": "detail",
+  "duration": 0.5,
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "license": "CC0-1.0",
+  "creator": "Example",
+  "source_url": "https://example.com/sounds/page-1",
+  "title": "Page turn"
+ }]
+}

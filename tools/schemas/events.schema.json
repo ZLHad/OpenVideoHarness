@@ -21,14 +21,29 @@
    "properties": {
     "id": {"type": "string"},
     "t": {"type": ["number", "string", "object"]},
-    "sfx": {"type": "string"},
+    "sfx": {"type": "string", "description": "Built-in name, recording path, or for sfx place a pack sound's short or qualified name."},
     "gain_db": {"type": "number"},
     "pan": {"type": "number"},
     "pan_from": {"type": "number"},
     "pan_to": {"type": "number"},
     "dist": {"type": "number"},
     "role": {"type": "string"},
-    "variant": {"type": "integer"}
+    "variant": {"type": "integer"},
+    "hit": {"type": "number", "description": "Seconds into the sound to align to t. On a pack event in the sidecar, the effective hit used."},
+    "pack": {"$ref": "#/$defs/pack"}
+   }
+  },
+  "pack": {
+   "type": "object",
+   "description": "Provenance written in the sfx place sidecar for a sound from a pack.",
+   "required": ["id", "pack_version", "sound_id", "sha256", "license", "source_url"],
+   "properties": {
+    "id": {"type": "string"},
+    "pack_version": {"type": "string"},
+    "sound_id": {"type": "string"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "license": {"type": "string"},
+    "source_url": {"type": "string"}
    }
   }
  }

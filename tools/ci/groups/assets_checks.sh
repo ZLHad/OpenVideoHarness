@@ -211,6 +211,8 @@ library_checks() {   # the sound library (tools/audio/library.py: bin/vh sfx sea
   if [ "$rc:$rc2" = 0:0 ] && a=$(python3 "$ROOT/tools/ci/py/assets_checks/sfx_ambience_start.py" "$t/bed.wav" "$t/hero.wav" </dev/null 2>&1)
   then ok "sfx place: an ambience recording (rain) starts on its t, its loudest moment 1 s in kept where it is; the same file as a hero lands that moment on t"
   else bad "an ambience recording's start (exits $rc:$rc2): ${a:-} $(tail -c 300 "$t/e8")"; fi
+  if a=$(VH_BASH="$VH_BASH" python3 "$ROOT/tools/ci/py/assets_checks/sfx_pack_place.py" 2>&1 </dev/null); then ok "sfx place: $a"
+  else bad "sfx pack placement: $a"; fi
   a=$(vh sfx lib "$t/builtin" 2>&1); rc=$?; b=$(vh sfx search -h 2>&1); rc2=$?
   mkdir -p "$t/rec"; printf '{"results": [{"id": "x"}]}' > "$t/rec/ov.json"
   printf '{"v": 1, "responses": [{"url": "https://api.openverse.org/v1/audio/?q=whoosh&source=freesound&license=cc0&page_size=1", "status": 200, "body": "ov.json"}]}' > "$t/rec/responses.json"
