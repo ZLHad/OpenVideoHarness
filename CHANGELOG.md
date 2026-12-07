@@ -2,6 +2,231 @@
 
 What changed since the last release is in `changes/`, one file a change; `python3 tools/changes.py show` prints it.
 
+## v0.11.0 — 2026-12-07
+
+A minor release: OpenVideoHarness now runs natively on Windows as well as macOS and Linux, and it gains content packs — folders of styles, components, recipes, taste notes, video types and sound effects that layer over Core without editing it. Studio is no longer part of this repository: v0.10.0 remains the last release that carries it, and `bin/vh studio` hands a film to a Studio installed elsewhere.
+
+### What's new
+
+- **Native Windows:** a cross-platform Python entry point (`bin/ovh`, `bin/ovh.cmd`, `bin/vh.cmd`; `bin/vh` still works) covers every command; `install.ps1` installs without WSL or Git Bash. File locks, process handling, the browser connection (loopback WebSocket CDP) and key storage (Windows Credential Manager) work on all three systems, swatches render with one Python renderer, and Windows CI makes a film end to end.
+- **Content packs (`ovh pack`):** a versioned `pack.json`; lookup by layer (project > linked > installed > bundled > built-in); `pack add`, `remove`, `list`, `check` and `verify`. Styles, components, recipes, knowledge search, video types and sounds all read packs. A pack is only what its manifest declares, so an existing working folder can be linked as one (`layout` maps a kind to another folder). See `docs/packs.md`.
+- **Video types from a manifest:** the 12 types are defined in `video-types/types.json`, and a pack can add its own type that `bin/vh new` scaffolds like a built-in one.
+- **One HyperFrames install per version per machine:** projects record the exact version and share the install; `bin/vh hf run <project> …` runs the project's own HyperFrames; `--local-deps` keeps the old per-project install.
+- **Project lock:** `.ovh/packs.lock` records the packs and HyperFrames version a film was made with, and `ovh pack verify` reports what has changed since.
+- **Sound packs and the first official pack:** `sfx` events can name a pack recording, which lands on its hit point and is recorded with its source and licence. `@ovh/cc0-starter-sounds` ships with Core: 16 CC0 recordings (`bin/vh sfx lib --packs`).
+- **A command-and-JSON interface for clients:** `bin/vh version [--json]`, `--json` on more commands, the project-folder specification in `docs/project-format.md`; the interface number is now 6.
+- **Checks and fixes:** `bin/vh check` says what happens in a film's first seconds and fails an unchanged template film; `qa` flags crowded loud sound effects; recorded sound effects are placed by their hit point; `tools/ci.sh` is split into one file per group; `ws` is updated to 8.23.1 for GHSA-37g9-w4hg-h9qr.
+
+Known and not fixed: `install.ps1 -Studio` and `-Obscura` do not work on Windows yet.
+
+The full entries follow, newest first.
+
+**`ws` 从 8.22.0 升到 8.23.1，修掉一条高危安全公告**
+- Why: 手绘引擎和风格样片渲染器经 `puppeteer-core` 带进来的 `ws` 锁在 8.22.0，落在 GHSA-37g9-w4hg-h9qr（CVE-2026-140009）的受影响范围（8.0.0 到 8.23.0 之前）里：对端不停发 ping、自己又不读，`ws` 自动回的 pong 会一直堆在内存里，直到进程被耗尽内存杀掉。
+- `engines/ClaudeAnimationBase/package-lock.json` 和 `styles/_swatch/package-lock.json` 只改 `ws` 这一项，别的包不动；`puppeteer-core` 要的版本范围（`^8.22.0`、`^8.21.3`）本来就容得下 8.23.x，不用加 `overrides`。新建的手绘项目装上的就是新版本。
+
+**音效事件可以直接调用内容包里的录音**
+- 给切镜、提示和小动作配音效时，可以按家族、时长和落点选录音。Core 随附 16 条 CC0 音效，运行 `bin/vh sfx lib --packs` 即可查看。
+- `sfx place` 支持短名和带包名的全名，按事件表所属项目解析，用索引里的落点和混音类别。项目会登记来源、许可和用到的包版本。
+- `pack list` 显示随 Core 分发的 `bundled` 层。链接或安装同名包可以覆盖随附版。
+
+**按清单挂载现有目录作为内容包**
+- 个人资料常和项目素材放在同一目录，品味文档也可能已经放在 `styles/`。
+- 校验、安装、解析和项目锁摘要只处理清单、署名文件及声明的目录。用 `layout` 指定目录，引用继续使用 kind 名。
+- 声明的类别都属于 `taste`、`types`、`domains` 时，资料包可以使用 `PRIVATE`。
+
+**项目保存内容包和 HyperFrames 的版本记录**
+- Why: 把项目搬到另一台机器时，可以查清重渲所用的内容包和引擎是否与制作时一致。
+- 新建项目、初始化 HyperFrames、附加风格或组件时按需写入 `.ovh/packs.lock`。安装层优先选用锁里记录的版本。
+- `ovh pack verify` 报告缺失、版本变化、摘要变化或更高层覆盖，并给出恢复命令。`doctor` 和 `status` 提示锁异常。
+
+**HyperFrames 按版本共用本机安装**
+- Why: 同一版本的 HyperFrames 原先要在每个项目里安装一次，重复的 `node_modules` 占用了磁盘空间。
+- `new` 和 `hf-init` 默认在项目里记录精确版本，并复用共享缓存。已有项目优先使用自己的安装，`--local-deps` 可继续把依赖装进项目。
+- `hf run` 调用项目实际使用的 HyperFrames。`doctor <项目>` 和 `status <项目>` 显示安装来源、版本及缺失时的补装命令。
+
+**视频类型由清单定义，内容包可添加自己的类型**
+- Why: 把建项目、审阅和节奏工具共用的类型默认值放在一处，新增类型即可沿用 Core 的脚手架。
+- `bin/vh` 和 `ovh` 保留 12 种内置类型的项目输出，类型列表可显示包来源并输出 JSON。
+- 内容包用带 `"version": 1` 的 `types/<id>/type.json` 和 `TYPE.md` 声明类型，项目在 BRIEF 里保留带包名的文档引用。
+
+**支持本地内容包与分层解析**
+- Why: 让个人和社区可以复用风格、组件、配方和品味文档，无需修改 Core。
+- 新增 v1 内容包清单和 `ovh pack`，支持校验、安装、链接和卸载，提供项目、链接、已安装与内置四层解析。
+- 风格、组件、配方和知识检索可读取内容包。列表显示来源和覆盖关系，同层重名可用包限定名称消歧。
+
+**原生 Windows 安装脚本，样片渲染各平台共用一个 Python 渲染器**
+- Why: Windows 用户可以在原生终端里装好 OpenVideoHarness，并渲染风格、组件和配方的样片，不用装 WSL 或 Git Bash。
+- 新增 `install.ps1`：检查前置依赖，`-DryRun` 只打印安装计划、不写不下载，下载时沿用已保存的镜像设置，中文控制台也按 UTF-8 显示；在当前 PowerShell 窗口里运行（`irm … | iex`）时，装完把改过的环境变量还原。README 里的一行安装命令先启用 TLS 1.2，Windows PowerShell 5.1 也能下载。`-Studio` 和 `-Obscura` 在 Windows 上还不能用，会说明并跳过。
+- 样片改由 `tools/swatch_render.py` 渲染，`styles/_swatch/render.sh` 只转给它；输出和原来的脚本一致，软链接的场景目录仍用链接名作 slug，AAC 真峰值仍按两位小数判断和重混，成片一步替换到位。mux 记录里的路径一律用正斜杠。
+
+**macOS 上渲染续跑的检查不再因 Chrome 中途自动更新而失败**
+- Why: GitHub 的 macOS 机器上，Chrome 自带的更新程序会在检查跑到一半时装上新版本（12-06 三台机器同时从 158.0.8127.89 升到 .108，正好落在被中断的渲染和它的续跑之间）。续跑看到浏览器变了，就不用留下的片段、从头再画，这是对的；但"磁盘只够放留下的片段"那项检查因此失败，失败说明里讲原因的那一行又被截掉了，几个 PR 和夜间检查都因此要重跑。
+- `tools/ci/groups/render_checks.sh`：续跑那一组渲染如果有一次说 "changed: browser"，就从被中断的那次起整组再跑一遍，用来对照的整片也一起重渲，并在输出里说一句；失败说明同时保留输出的开头和结尾。
+- 带动态模糊的那项续跑检查也认 "changed: browser, the motion blur"：浏览器跟着变时，片段同样不被采用。
+- 渲染本身没有改：浏览器版本一变，留下的片段仍然不用。
+
+**跨平台 `ovh` Python CLI 入口与 Windows 端到端出片链路**
+- Why: 此前所有子命令均通过 1,674 行的 Bash 脚本 `bin/vh` 分发，`tools/versions.py` 使用仅限 POSIX 的 `os.statvfs`，`tools/doctor.py` 读取 `st_blocks`，`tools/film/{versions,edit}.mjs` 硬编码 `python3`，`tools/audio/tts.py` 默认硬编码仅支持 Apple Silicon 的 `qwen`，导致原生 Windows 无法在不装 WSL/Git Bash 的情况下运行完整出片流程。
+- 新增纯标准库跨平台主入口 `tools/cli.py` 与平台包装 `bin/ovh`、`bin/ovh.cmd`、`bin/vh.cmd`（保留 `bin/vh` 兼容别名），完整覆盖 `tools/commands.json` 全部 74 条命令、UTF-8 控制台编码、镜像环境变量注入、`activity.jsonl` 运行日志、信号透传与 `cancel` 进程匹配、`doctor`/`new`/`frames`/`render`/`check`/`web`/`style` 流程；`tools/readpath.py` 内置纯 Python `effort()` 解析并供 `tools/cli.py` 复用，去掉内部 `bash bin/vh` 依赖。
+- 修复 `tools/versions.py`（改用 `shutil.disk_usage`）、`tools/doctor.py` 与 `tools/modules.json`（Windows `python3`/字体/内存/`st_blocks`/平台名与原生安装提示）、`tools/platform_env.py`（补齐 Playwright Chromium 发现）、`tools/plugin_version.py`（规范化 LF 哈希兼容 Windows CRLF 检出）、`tools/film/{versions,edit,render,activity}.mjs`（支持 `OVH_PYTHON` / `python`、`PYTHONUTF8=1` 与 POSIX 相对路径归一化）以及 `tools/audio/tts.py` 非 Apple Silicon 平台默认切至免 key 的 `edge`。
+- 新增 `tools/ci/py/static_checks/cli_portable.py` 并在 `windows-latest` CI 上无 Bash/WSL 原生跑通 `ovh doctor` → `ovh new --engine page` → `ovh frames` → `ovh render` → `ovh check --json` → `ovh status --json` 完整成片闭环及回归校验。
+
+**Windows 浏览器 CDP 传输与 Node 跨平台路径修复**
+- Why: `tools/textcheck/browser.mjs` 原本固定使用 POSIX 专属的 `--remote-debugging-pipe`（fd 3/4）和 `process.kill(-pid)` 负进程组强杀，且 `tools/film/*.mjs` 里 6 处 `new URL(import.meta.url).pathname` 在 Windows 上会带前导 `/C:/...`，导致渲染、抽帧、`textcheck` 和 `bin/vh web` 在 Windows 上均不可用。
+- `tools/textcheck/browser.mjs` 改为双传输协议：POSIX 默认维持 `--remote-debugging-pipe` 不变，Windows（及 `OVH_CDP_TRANSPORT=ws`）自动切换为 `--remote-debugging-port=0` + 基于 `node:net` 的零依赖直连回环 RFC 6455 WebSocket 客户端（天然免疫 `HTTP_PROXY`/`NODE_USE_ENV_PROXY=1`，严格校验 `ws://127.0.0.1|localhost|[::1]:<port>/devtools/browser/<id>`）；同步补齐 Windows `System32\taskkill.exe /T /F` 进程树与孤儿辅助进程清理、`SIGBREAK` 信号处理和大小写敏感安全的 `insideDir()`。
+- 修复 `tools/film/{host,edit,patch,render,versions}.mjs` 中全部 6 处 `new URL(import.meta.url).pathname` 为 `fileURLToPath(import.meta.url)`；`tools/web/web.py` 与 `bin/vh` 的 `cmd_web` 补齐 `TemporaryFile`、`procutil.ProcessTreeGuard`、POSIX `SIGTERM`/`SIGHUP` 转发与精确 `lstart` 进程组清理，防止中断或超时泄漏 Chrome 与临时目录。
+- 新增 `tools/ci/py/static_checks/browser_portable.py`（禁止 `.pathname` 倒退的静态守卫 + WebSocket CDP 12 MB 大帧/分片/严格握手与帧校验/卡死清理/重试契约/路径穿越单测 + `--with-browser` 真浏览器实测），并接入 `windows-latest` CI 原生实测无头 Chrome/Edge 截帧。
+
+**跨平台底层原语：统一文件锁、进程管理、平台目录探测与 Windows 凭据库**
+- Why: 为 Windows 原生兼容打基础，`tools/` 里原先散落着 7 处 `fcntl.flock`、`os.O_NOFOLLOW`、`os.killpg`、`ps` 进程查询，以及仅支持 macOS/Linux 的密码库与字体/浏览器目录查找。
+- 新增纯标准库模块 `tools/ovh_filelock.py`（POSIX `fcntl.flock` + Windows `LockFileEx` 共享/独占锁与 reparse-point 安全的 `open_nofollow` / `unlink_nofollow` / `rmdir_nofollow`，命名避开 PyPI `filelock` 防止遮蔽 `huggingface_hub`）、`tools/procutil.py`（跨平台进程存活/启动时间/CreationDate 校验/Job Object 与 System32 绝对路径终止）、`tools/platform_env.py`（跨平台配置/缓存目录、无 CWD 劫持的 `which` 与 Chrome/Edge 探测、系统字体目录），并迁移 `settings`、`history`、`versions`、`clean`、`activity`、`standing`、`cancel`、`fonts`、`hf`、`web`、`assets/{budget,ledger,image}`、`audio/mixstate`、`scout/refs`。
+- `tools/keys.py` 新增 Windows Credential Manager（`wincred`）后端（`ctypes` 调 `advapi32.dll`，UTF-8 blob 支持完整 2048 字符上限，区分 `ERROR_NOT_FOUND` 与真实失败）；同步更新 `tools/schemas/output/settings-keys.schema.json` 与 `docs/project-format.md`。
+- `static_checks` 新增 `portable_primitives.py`（防倒退 AST 检查 + 跨平台行为单测），并在 `.github/workflows/ci.yml` 增加 `windows-primitives` 原生 Win64 验证任务。
+
+**过渡期的 import 白名单删掉了：仓库外的客户端不 import 这里的模块，接口是片子的文件夹、`bin/vh … --json` 和 `bin/vh version`**
+- Why: 客户端写设置、存删 API Key 也改用了命令（`settings set`、`settings mirror --no-chrome --json`、`settings keys`、`keys save`、`keys clear`，`settings --json` 的 `exports`）。查进程、失败的 JSON 记录、审阅台写进活动记录的那一行，它自己留了一份。`activity`、`jsonerr`、`keys`、`settings` 这四个模块不再被 import，表上没有名字了。
+- `docs/project-format.md` 的过渡期一节删掉：白名单、讲白名单怎么用的几句、`tools/textcheck/browser.mjs` 那一句（客户端的页面测试有了自己的一份），以及已经过时的两句（`settings.set_studio` 这里自己不用；写入和密钥还没有命令）。还成立的三段挪到别处：v0.10.0 体验版那段进"版本和兼容"；不带 Core 拷贝的 Studio 怎么找 Core、`in_studio` 怎么认 Studio 的 agent，进"把片子交给客户端"。
+- `CONTRIBUTING.md`：仓库外的客户端不 import 这里的模块，用片子的文件夹、`bin/vh … --json` 和 `bin/vh version`。
+- 核对白名单的检查（`studio_checks` 里那一项，和它查 `browser.mjs` 有没有 `launchTab` 的那一行）一起删掉。`tools/settings.py`、`tools/review.py` 里指向过渡期一节的 docstring 改成指向命令。
+
+**写设置、存删 API Key、列要 key 的服务，都能从命令做：`settings set`、`settings mirror --no-chrome --json`、`settings keys`、`keys save`、`keys clear`；`settings --json` 多了 `exports`**
+- Why: 仓库外的客户端改这台机器的设置、存删服务的 API Key 时，还要 import `tools/settings.py`、`tools/keys.py`。`docs/project-format.md` 写明接口是片子的文件夹和 `bin/vh … --json`，模块不是接口；写的这一半补上命令，过渡期的 import 白名单才能接着删。
+- `bin/vh settings set <名> <值> [--json]`、`set <名> --unset [--json]`：Studio 的三项设置（`studio_lang`、`studio_theme`、`agent_default`）。`--json` 打出写完以后 `bin/vh settings --json` 的那份记录。名字或值不对退出码 2（`usage`），设置文件是更新的版本写的退出码 1（`refused`），写不进退出码 1（`failed`）。
+- `bin/vh settings mirror cn|off|auto [--why TEXT] [--no-chrome] [--json]`：`--no-chrome` 只改设置，选 cn 时不再接着从镜像下 HyperFrames 的 Chrome，渲染的命令第一次要用时自己会下；`--json` 时 stdout 只有写完以后的那份记录，给人看的字走 stderr。几个开关在模式后面不分先后。
+- `bin/vh settings --json` 多一个字段 `exports`：`bin/vh` 为镜像设置导出或去掉的每个变量（`tools/mirrors.txt` 的各镜像变量，加上 `OVH_MIRROR`）在这次运行里的值，没有的是 `null`。一直开着的进程改完设置读一次，照着设上或删掉自己的环境变量，它之后起的进程就跟上设置。给最终值而不是差值：`bin/vh` 开头已经按设置改过环境，差值会对着改过的环境算错。
+- `bin/vh settings keys [--json]`：这台电脑的密码存储是哪一种，每个 key 命令会从哪里拿到（`env`、`studio` 或 `null`）、存储里有没有一份，以及 `tools/modules.json` 里要 key 的服务；从不输出 key 的值。`bin/vh settings keys save <名> [--json]` 把标准输入的一行存进密码存储（在终端里输入时不显示），`keys clear <名> [--json]` 删掉存着的那份；key 从不进命令参数。不像 key 是 `invalid`，没有密码存储时 `save` 是 `missing_tool`，存储没收下是 `failed`，名字不认识是 `usage`；带 `--json` 成功时打出改完以后的 `settings keys --json`。这三条由 `tools/keys.py` 执行（`bin/vh` 交给它），碰 key 的还是只有这一个模块。
+- `bin/vh version --json` 多一个整数字段 `interface`（文字那一行末尾多 " · interface 1"），来自 `tools/commands.json` 的 `interface`：每加一条客户端可能用到的命令、子命令、开关或 `--json` 字段，它加一，只加不减。客户端要几就要求至少是几，遇到旧的 Core 能直说该更新了；没有这个字段的 Core 比 1 旧。1 是上面这些写设置、存删 key 的命令，加上读一支片子数据的 `artifacts read`、`status --light`、`--words`、`projects <项目>`、`review --body`、`--stage`、`--words`。以前只有 `commands`，它是 `bin/vh commands --json` 的形状，加命令、加字段时都不动。`tools/commands.py check` 查它是 1 以上的整数。
+- 除了 `version` 多出的 `interface`，不带新开关时各命令的结果一个字没变（`-h` 和用法错误里的 usage 行多了新开关）；`bin/vh settings` 的失败现在都是 `tools/jsonerr.py` 的形状，以前带 `--json` 失败时 stdout 是空的。`bin/vh settings` 不认识的子命令，只在它像一个词时才照着说一遍，以前整行照说，贴错地方的 key 会打出来。
+- 检查：`settings-keys.schema.json` 是新的，`settings.schema.json` 多了 `exports`，`contract_checks` 真跑它们和它们的失败。`smoke_checks` 加了两项：写设置和镜像打出的每份记录、各种环境下的 `exports`，都和 `tools/settings.py` 的函数给的相同，`--no-chrome` 什么也不下；存删 key 在检查自己的密码存储上做（macOS 一个临时钥匙串，Linux 一个替身 `secret-tool`），对着 `tools/keys.py` 的函数查，也查 `bin/vh doctor --json` 的 `key_source`、环境变量优先、终端里输入不显示、`keys.local_way` 在 Linux 上的说法，用过的假 key 从不出现在输出里。`version.schema.json` 加了 `interface`，`studio_checks` 的 version 那一项查它和表里的一样、文字那一行也带着它。
+
+**过渡期的 import 白名单只剩四行：`activity`、`jsonerr`、`keys`、`settings`**
+- Why: 客户端读数据的地方都改用了命令（`artifacts read`、`status --light`、`status --words`、`projects <项目>`、`review --body`、`--stage`、`--words` 等），读数据的九个模块不再 import。白名单只减不加，用不到的名字留在表上，只会让这些模块改起来束手束脚。
+- `docs/project-format.md` 过渡期一节的表去掉 `checkrec`、`gatecheck`、`packcheck`、`projects`、`resolved`、`review`、`shot_source`、`standing`、`status` 九行；剩下四行也去掉客户端不再用的名字：`activity` 的 `read`、`runs`，`keys` 测试用的 `forget`、`has_codex`、`missing`、`_CACHE`，`settings` 读设置的 `load`、`path`、`studio`、`mirror`、`kept_own`。
+- 核对这张表的检查不再要求至少 10 行，改成这一节写出来的每一行表格都要读得出来（至少一行）：表再缩，也不用跟着改数。
+
+**读一支片子要的数据，都能从命令拿到：`artifacts read`、`status --light`、`projects <项目>`、`review --body`、`--stage`、`--words`**
+- Why: 客户端读一支片子时，有几样还只能 import `tools/` 的 Python 模块拿：文档读成的数据、快的一份状态、单独一支片子的那一行、在自己窗口里显示的审阅页和播放器、几张文案表。`docs/project-format.md` 写明接口是片子的文件夹和 `bin/vh … --json`，模块不是接口；读的这一半补齐，过渡期的 import 白名单才能接着删。
+- `bin/vh artifacts read <项目> [--json]`：片子的文档写了什么，读成数据（`tools/project_reader.py` 的 `read_project`，`status`、`review` 读的也是它）：大纲、文案、素材、决定、审阅记录、每一页审阅、提交、镜头表、节拍、各文档的 HTML。做成 `artifacts` 的子命令，没有往顶层加动词（`CONTRIBUTING.md`：新命令按题目成组），命令还是 74 条。
+- `bin/vh status <项目> --light`：`bin/vh projects` 每一行用的那份快的读法，不读素材台账、cast 和调研（这三项是 `null`）。`bin/vh status --words [--json]`：`now` 那一句用的字（`tools/standing.py` 的 `WORDS`）。
+- `bin/vh projects <项目>… [--assign] [--json]`：只列点名的片子，一支一行，和列表里的那一行同一个读法；记录的形状不变，`roots` 是 `[]`。
+- `bin/vh review <项目> [页] --body [--live] [--lang zh|en] [--link-base URL] [--json]`：这一页的正文，和审阅视图同一份标记；`--json` 另带标题、要定的事做成的卡片、时间尺上的标记、错误和警告。不是这一轮的页，找不到的文件轻声说。`bin/vh review <项目> --stage <片子>`：片子放进审阅视图的播放器，带着时间尺。`bin/vh review --words [--json]`：审阅页四周的字、各站的名字，和拼出任何页名的两句。这几个都只打印，不写文件，不记日志；没有这一页、页没填完、片子不在项目里或不是视频，退出码 2。
+- 不带新开关时，各命令的结果一个字没变（`-h` 和用法错误里的 usage 行多了新开关）。`bin/vh review` 的开关不再认缩写（`bin/vh` 按写全的 `--body`、`--stage`、`--words` 决定不记日志；以前它只有 `-h`、`--help`）。`bin/vh artifacts read` 遇到一份形状不对的记录（比如一页审阅的 `decisions` 写成了数字）读不下去时，退出码 2，`invalid`，不出 traceback。`review.gate_title` 里"第几页"和"审阅页 X"两句提成 `PAGE_N`、`OTHER_PAGE`，结果不变，`--words` 打出的就是它们。
+- 检查：新输出各有 schema（`artifacts-read`、`status-words`、`review-words`、`review-body`、`review-stage`），`contract_checks` 真跑它们和它们的失败；`status.schema.json` 的 `assets` 多认一个 `null`（`--light`）。`artifacts_checks`、`status_checks`、`projects_checks`、`review_checks` 在 showcase 的片子和审阅 fixtures 上查：命令打出的和直接调这些函数的结果相同，`--body`、`--stage` 什么也不写。
+
+**安装要多大，按现在的仓库重新量过；LOCAL.example 里机器那几行和 doctor 写的对上**
+- Why: 只拉最新一个提交的克隆，10 月量的是下载约 95 MB、占盘约 200 MB；12 月 1 日从 GitHub 实际克隆，是下载约 110 MB、占盘约 230 MB（`du`，MiB）。默认安装连两处 node_modules（约 180 MB）一共约 410 MB，"约 400 MB"那句不用改。
+- README（中英文）和 `install.sh` 开头的说明改成新量的数。
+- `LOCAL.example.md`：已装工具、已装引擎两行的占位改成 `bin/vh doctor --fill-local` 写进去的样子（多了 git、Blender、ManimGX；canvas-film 内置，不用装）；渲染速度一行注明第一次渲染以后自己写；API key 的例子加上 `GEMINI_API_KEY`、`MINIMAX_API_KEY`。
+
+**过渡期的 import 白名单少了三行：`assets.ledger`、`schemalite`、`vhdraw`**
+- Why: 仓库外的客户端不再 import 这三个模块：文件哈希、照 schema 查记录、按名字找片子，它改成自己做。白名单只减不加，用不到的名字留在表上，只会让这几个模块改起来束手束脚。
+- `docs/project-format.md` 过渡期一节的表去掉这三行；`standing` 那一行的"谁在用"补上"在做"那一句（客户端拿 `WORDS` 不只在测试里）。
+- `vhdraw` 不再转发 `project_dir`、`projects_base`：仓库里没有从它取这两个名字的地方，要用就从 `tools/projects.py` 取。`vhdraw.Usage`、`vhdraw.shown` 照旧。
+- 按名字找片子的规则没变：一个文件夹，或者 `$OVH_PROJECTS`、`<仓库>/projects` 下的名字，日期前缀可以省。
+
+**CI 里跨行的 `python3 -c` 也挪成文件，`ci_select --check` 拦组文件里的 Python**
+- Why: 上一轮把组文件里的 heredoc 挪成了文件，还剩 27 段跨行的 `python3 -c`：pyflakes 照样查不到，出错只报 `<string>` 的行号，想单独跑也得先抠出来。组文件里新写的 Python 也没有东西拦着。
+- 27 段挪进 `tools/ci/py/<组>/<名字>.py`，Python 文字不变（逐段和 bash 自己读出来的程序比过）。组文件里改成 `python3 "$ROOT/tools/ci/py/<组>/<名字>.py" <原来的参数> </dev/null`；有两段从管道读标准输入，照旧接管道。`concept_checks` 那段原来在双引号里靠 shell 插值拿到 `$i`，改成参数传，造出的 PNG 和原来逐字节相同。
+- `python3 tools/ci_select.py --check` 拦 `tools/ci.sh` 和组文件里的两种写法：当作 Python 程序的 heredoc（`python3 - <<'PY'`、写出一个 .py 文件、定界符以 `PY` 开头）和跨行的 `python3 -c`（`python3.11`、`-W ignore` 这样带选项的、`-c` 后面换行才写程序的也算）。单行的 `-c` 照旧可以，给一个 .py 文件喂数据的 heredoc 也可以；`tools/ci/lib.sh` 不查。拿挪之前的组文件试过：#261 之前的 272 段 heredoc 和这次的 27 段都报出来，HTML、JS、shell 替身这些 heredoc 和算术里的 `<<` 不报。
+- 检查：`plumbing_checks` 测 `ci_select` 的小仓库里，一组的文件写了喂给 Python 的 heredoc、写出 .py 文件的 heredoc（`>` 写在标记前后都算）、几种跨行的 `-c`，`--check` 都报；单行的 `-c`、移位、HTML 的 heredoc、给 .py 文件喂数据的 heredoc 不报。`CONTRIBUTING.md` 的"推送前自查"跟着改。
+
+**`tools/` 的 Python 一种办法找模块：子目录变成包，里面的模块一律带包名 import**
+- Why: `tools/` 子目录（assets、audio、model3d、scout、web）里的模块有两种名字：先把子目录塞进路径再写 `import ledger`，或者带包名写 `assets.ledger`。同一个进程里两种都出现时，同一个模块会载入两份，各有各的缓存。改 `sys.path` 的有 68 个文件 111 行，写法十几种；子目录没有 `__init__.py`，路径上别处同名的文件夹（比如片子里的 `assets/`）还会被拼进同名的包。
+- 五个子目录各加一个空的 `__init__.py`，成了正式的包。它们的模块从哪儿 import 都带包名：`from assets import ledger`、`from audio.mixstate import Build`；`tools/assets/assets.py` 是 `from assets import assets`。
+- 改 `sys.path` 只剩两种写法。子目录里能直接跑的脚本开头一句：作为文件跑时把 `sys.path[0]` 从自己的目录换成 `tools/`，被 import 时不动。CI 的 py 文件只把 `tools/` 放进路径。顶层的脚本和模块不改：`python3 tools/x.py` 时 `tools/` 本来就在最前面。`tools/<名>.py` 的路径和各脚本 `-h` 的输出都没变。
+- 仓库外的客户端照旧把 `tools/` 放进路径，按 `docs/project-format.md` 的白名单 import，表上的名字都还在（`assets.ledger.sha256_file`、`vhdraw.project_dir` 等）。不再能用的写法：先把 `tools/audio` 这样的子目录放进路径，再写裸名字（`import mix`）。仓库里这样写的几处一起改了：`styles/_swatch/custom_sfx.py`、`styles/_swatch/render.sh`、四支 showcase 的 `tools/build_audio.sh`、`playbook/11-composition.md` 的示例代码。
+- 找项目目录的 `project_dir`（连同 `Usage`、`projects_base`）挪进 `tools/projects.py`，11 个模块不再为它 import 画图的 `vhdraw`；`vhdraw` 留了同名的转发，`vhdraw.Usage` 和 `projects.Usage` 是同一个类。
+- 检查：`static_checks` 用 AST 读 `tools/` 和 `styles/_swatch/` 下的每个 .py：`sys.path` 不是用这两种写法改的（或者换个名字去改：`import sys as s`、`from sys import path`、`p = sys.path`），子目录里能直接跑、又 import tools 模块的脚本没有那句开头（或者开头写在 import 之后），子目录的模块不带包名 import（或者只 import 包本身、写相对 import、`importlib.import_module("ledger")`），就失败；`tools/ci_select.py` 按模块的全名认谁 import 了谁（`from assets import ledger`、`import assets.ledger`、`from assets.ledger import x` 都认；只 import `ledger` 的不再被算成用了 `assets.py`）。`plumbing_checks` 测 `ci_select` 的小仓库补了这几种写法。规矩写进 `CONTRIBUTING.md` 的"加命令、加状态"。
+
+**`bin/vh readcheck`、`textcheck`、`determinism` 有了 `--json`**
+- Why: 底线检查里这三条只有给人读的输出，程序要用得解析文字。
+- 三条都加 `--json`：结论是一份记录打在标准输出上，给人读的行改到标准错误；形状照 `bin/vh check --json`：`version`、`tool`、`exit`、`verdict`、`counts`（`fail`、`warn`、`info`）、`findings`（每条 `kind`、`severity`、`message`、`t`、`t1`、`evidence`）。各自另有：readcheck 的每段字（时长、底线、目标）；textcheck 的读数统计，每个数仍在 `textcheck.json`；determinism 的每个时刻三种比法的 PSNR。schema 在 `tools/schemas/output/`，`contract_checks` 拿真命令对；失败一律是 `tools/jsonerr.py` 的形状（textcheck 什么都没量到也算失败，不算通过）。
+- `readcheck --json` 只用于检查，和 `--budget`、`--export` 一起给是用法错误。`bin/vh textcheck`、`determinism` 找不到浏览器时，`--json` 也给出 `missing_tool`。
+- 检查：`decision_checks`、`textcheck_checks`、`film_checks` 各加一条，解析三条命令的 JSON；`contract_checks` 把三条的输出和失败都对 schema。
+
+**`tools/ci.sh --changed` 不再把 Python 的属性调用当成 bash 函数**
+- Why: `smoke_checks` 里一段 Python 调 `R.library_checks(lib)`（`tools/recipes.py` 的函数），`tools/ci_select.py` 把它算作调用了 bash 函数 `library_checks`，改 `library_checks` 时 `--changed` 会多跑 `smoke_checks`。
+- 在检查的脚本里找谁调用一个函数时，跟在点号后面的同名词不算（`bin/vh` 那边本来就不算）。改 `library_checks` 现在只跑 `assets_checks` 和每次都跑的几组。
+- 检查：`plumbing_checks` 测 `ci_select` 的小仓库里，一组的 Python 调了和另一组的辅助函数同名的模块函数，改那个辅助函数不会多选这一组。
+
+**`bin/vh check`：暗的静止段只由一个检测说，冻结和静止占比不再对不上**
+- Why: `check` 的"冻结"来自 ffmpeg 的 freezedetect，"静止占比"来自 `tools/isoframes.py --motion`；后者按自己在 192x108 下量的亮度把黑的静止段让给黑场检测。合成片实测：纯黑的一段同时报"黑场"和"冻结"；黑底上 3% 的白点（静止的星空）blackdetect 在原尺寸下不算黑场，扫描却当它是黑场，于是这一段报"冻结"、不算进静止占比（28%，实为 55%）。均匀的暗灰两边门槛一致，不出错。
+- `isoframes.py --black <blackdetect 的输出>`：哪些静止段算黑场，按 blackdetect 的时段定（盖住一半以上），`check` 把自己的那份传进去；不给时照旧用扫描自己的量法。
+- `check` 的记录和逐行输出里，黑场时段盖住一半以上的冻结不再另报（和上面同一条规则；一直冻到片尾的，看它的前 3 秒）：真黑归黑场，暗而不黑的算静止，冻结行和静止占比说同一件事。
+- 检查：`smoke_checks` 用 lavfi 现场生成纯黑、星空、灰三段静止加两段动的画面，查黑场只报一次、星空报冻结也算进静止、静止占比 55% 上下。
+
+**`keyreads.py` 挪进 `tools/ci/py/static_checks/`**
+- Why: 查"读 key 都经 `tools/keys.py`"的这段 Python 只有 `static_checks` 跑，却放在 `tools/ci/py/` 的顶上，是唯一一个不在组目录里的，所以 `tools/ci-paths.txt` 要为它单写一行。
+- 挪到 `tools/ci/py/static_checks/keyreads.py`，`static_checks` 按 `"$ROOT/tools/ci/py/static_checks/keyreads.py"` 跑它，查的东西不变；`tools/ci-paths.txt` 里它那一行删掉，改它时照组目录的规矩只跑 `static_checks`。
+- `python3 tools/ci_select.py --check` 现在也查 `tools/ci/py/` 顶上没有 Python 文件：每个都在跑它的那一组的目录里（`CONTRIBUTING.md` 的"推送前自查"）。`plumbing_checks` 的小仓库加了这种例子。
+
+**`bin/vh check` 说开头几秒发生了什么，什么都没发生时警告**
+- Why: 静止段从 3 秒起才报，开头没有专门的检查；钩子只靠 reviewer 看 0–3 秒的逐帧图。
+- `tools/isoframes.py --motion` 多报一行：前 3 秒有几个画面事件（硬切，和静止 0.2 秒以上之后又动起来）、第一个在几秒、静止占多少。一个事件都没有时是警告，不失败；`check` 带出这一行，记录里多一条 `check.opening`，出路指向钩子配方。`--opening <秒>`、`--opening-events <个>` 可调。
+- 默认值是量出来的：五支 showcase 成片和 33 支风格样片，前 3 秒都有 1 个以上的事件。静止占比只说不判：慢慢写出来的公式变化太小，算不上在动（showcase 03 开头 97% 静止，但有 2 次开始动）。没有跟 BRIEF 的 `Pace` 走：这一行查的是"开头有没有东西发生"，快慢各档都该有。
+- `check --json` 记录的 `motion` 多一个 `opening`（`docs/project-format.md`）。
+- 检查：`smoke_checks` 加一条，开头静止 4 秒的合成片警告，开头就在动的不警告，两支的退出码都是 0。
+
+**`bin/vh qa` 说响的音效挤在一起**
+- Why: `qa` 管重复的音效，不管它们有多密；一下接一下的冲击、轰响，每一下都没地方落。
+- 有事件表时（每种模式都查），多一项警告，不失败：hero 类的音效（`bin/vh mix` 的分类：事件的 `role`，没有就看名字，impact、boom、slam、ding 这些）两个之间不到 0.5 秒，或任意 3 秒里超过 4 个，列出时刻。0.1 秒以内的几个声音算一下叠起来的打击。
+- 默认值是口味，做成参数：`--sfx-gap`、`--sfx-per`、`--sfx-window`；`--sfx-class hero,detail` 或 `all` 把别的类也算进来。
+- 默认值在五支 showcase 片子的事件表上量过：hero 类彼此至少隔 0.75 秒、3 秒里最多 3 个，都不报。它们的细节和信号类（脚步、键盘声、计数的 tick、数据发声）本来就每 0.1 秒一个，这是设计，所以默认不算；把这些也算进来的话，五支里四支会报。
+- 检查：`smoke_checks` 加一条，挤在一起的 hero 音效报出时刻，退出码不变；放宽参数或稀疏的事件表不报。
+
+**录好的音效按击中点放**
+- Why: 内置音效按各自的落点摆放，录音和自己的音效文件却从第一个采样起落在 `t` 上：前面带一段静音的录音，响的那一下就晚了。
+- `bin/vh sound add`（登记进声音库）、从 Openverse 下载进库、`bin/vh sfx pick`（库里的和 Openverse 的）时量出击中点：最响 50 ms 的中间，毫秒，用的是合成音效本来就用的峰值查找（挪进只用标准库的 `tools/audio/hit.py`，库的命令不装 numpy 也能用）。记进库的记录和项目台账的记录（`"sound": {"hit_ms"}`）；库里没有击中点的旧记录，挑选时补量、补记。
+- `bin/vh sfx place`、`bin/vh mix` 里的录音：提前这么多开始，击中点落在 `t` 上；合成音效不变，`--lib` 里用内置音效名字的录音照旧用那个名字的落点。环境声类的录音（`bin/vh mix` 的分类：事件写了 `"role": "ambience"`，或名字里有 rain、wind、room、hum、drone 这些）照旧从第一个采样起放：铺底最响的地方常在几秒之后，按它摆会把开头截掉。事件里写 `"hit": <秒>` 指定哪一刻落在 `t` 上，`"hit": 0` 从第一个采样起放。
+- 已有的片子重混时，环境声类以外的录音会比以前早响（早多少就是它的击中点），听一遍，要原样的写 `"hit": 0`。
+- 检查：`library_checks` 加一条，前面带 300 ms 静音的测试音效登记、挑进项目，记录里有击中点，放在 t = 1 s 时峰值落在 1 s 前后一帧以内，写 `"hit": 0` 的从 t 起放；名字带 rain、最响处在 1 秒的录音放在 t = 0，第一个采样落在 0，同一个文件写 `"role": "hero"` 时最响处落在 t。
+
+**`bin/vh check` 判没改过的模板片失败**
+- Why: `bin/vh new` 建出来、一行没改的片子，渲出来能过 `check`；"没有占位"是 CLAUDE.md 的底线，原来只有 `bin/vh status` 的"还要填"在数 BRIEF 里的 `{…}`。
+- `check` 加一项失败（`check.template`，`tools/templatecheck.py`），三种情况各报一条，写明文件和行：片子的文件还是引擎的示例原样（page 的 `film.html`、canvas-film 的 `src/50-shots.js`、ClaudeAnimationBase 页面还载入的 `src/scenes/demo.js`、HyperFrames 脚手架只有一个 "Title" 标题的合成）；片子的文件里还留着模板的占位标记；BRIEF 的 Output 行的尺寸、帧率或 Resolution 行还是 `{…}`（模板说必填的就这几处，其余花括号写给人看，没定的片长也不算）。`out/review/`、`out/check/` 下的草图样片和 animatic 不算片子，不查。
+- 占位标记统一成一行 `OVH:PLACEHOLDER`，写在各引擎示例里要换掉的地方；`bin/vh hf-init` 把它写进 HyperFrames 的脚手架（`tools/hfinit.py mark`）。示例换成片子以后删掉这一行。
+- 片子还是模板时，`bin/vh status` 的下一步说先写片子、渲草稿，不再说去渲正式版。
+- 检查：`new_checks` 用 page、canvas-film 和替身 npx 搭的 HyperFrames 脚手架各建一支片子，渲 2 秒的测试画面：原样时失败并写明是哪个文件，改了画面但留着标记时失败，删掉标记后通过；BRIEF 的尺寸换回 `{W}x{H}` 时失败；`out/review/` 下的样片不报。
+
+**CI 里的 Python 挪成文件：一段一个，pyflakes 查得到，单独也能跑**
+- Why: 272 段 Python 以 heredoc 写在 `tools/ci/groups/` 的组文件里。pyflakes 查不到它们（第一次查就出了 16 处），出了错只报 `<stdin>` 的行号，想单独跑一段得先把它抠出来；macOS 自带的 bash 3.2 还会吞掉 `$( )` 里 heredoc 的反斜杠续行。
+- 每段原样搬进 `tools/ci/py/<组>/<名字>.py`，名字说它查什么。组文件里改成 `python3 "$ROOT/tools/ci/py/<组>/<名字>.py" <原来的参数> </dev/null`：stdin 和原来 heredoc 读完以后一样是空的，它起的命令不会去读终端或循环的输入。写成临时文件给后面用的换成 `cp`，存进变量再 `python3 -c` 跑的换成文件的路径，在 `tools/` 下靠当前目录 import 的那一段加了 `PYTHONPATH`。`tools/ci/lib.sh` 的 `px_are` 留在原处。挪完逐段核过：把文件塞回去和原来的组文件逐字节相同，bash 自己读到的 heredoc 正文和文件内容相同；`tools/ci.sh --committed` 整跑前后通过的检查一样。
+- pyflakes 查出来的改掉了：14 个没用到的 import，一个没用到的变量，一个没有占位的 f 字符串。`voices_end_on_zero` 里的 `import music` 看着没用，其实它载入时往声音表里加了 11 个声音，删了就少查这些，所以留着并改成用到它。
+- `tools/ci.sh --changed`（`tools/ci_select.py`）：`tools/ci/py/<组>/` 下的文件改了、加了、删了，跑那一组；`--check` 查每个文件都在某一组的目录里，那一组的文件跑它，别的文件不写到它。这些 Python 里跑的 `bin/vh` 命令照旧算给它那一组，和写在组函数里时一样。新加的检查也这样写（`CONTRIBUTING.md` 的"推送前自查"）。
+
+**真做片子时撞到的几处：系列下一集不带片长，换剪辑表只说一句，有剪辑表的项目直接出封面，脚手架的 10 秒不再悄悄截掉字幕；四条会偶发失败的检查**
+- Why: 用这套工具做一支 12 分钟的长片、几支从零开始的测试片时，撞到几处工具不顺手的地方：上一支 33:31 的片长被当成新一集的默认，换一份剪辑表看上去像镜头全丢了，封面要绕到 `film.html` 上去出，HyperFrames 脚手架根节点的 10 秒把之后的字幕都略掉了。另有四条检查在 GitHub 的机器上偶发失败，每次都得重跑。
+- `bin/vh new --from`：新一集带上一集的画幅和帧率，片长留给这一集自己写；大纲只留 `#` 和"标签"两列，"时间""小节"清空。输出和 `DECISIONS.md` 都写明上一集多长（`tools/series.py`）。
+- `bin/vh edit build`：上一次有 4 条以上、大半不在这份剪辑表里时（比如分镜的 animatic 换成了全片的剪辑表），只说"another edit list"和有几条还在，不再一条条报 "S1_1 is gone …"（`tools/edit.py`）。
+- `bin/vh frames <项目> --covers` 在有 `edit.json` 的项目上画项目自己那一页（`film.html` 等）的 `COVERS`，并说出用的是哪一页；项目没有自己的页时，照旧说怎么做（`tools/film/frames.mjs`）。
+- `bin/vh captions` 因为 `index.html` 根节点的 `data-duration` 比旁白短而略掉字幕卡时，说出两边各多长、去改哪一处；`bin/vh hf-init` 搭完脚手架时说出根节点是几秒（HyperFrames 0.8 的空白模板是 10 秒）。
+- 运行记录里，Studio 给自己起的 agent 设 `OVH_STUDIO_AGENT=1`，`bin/vh` 把它记成那次运行的 `agent.studio`；`tools/standing.py` 认一个 agent 是不是 Studio 起的，先看这一项，看父进程的老办法再留一个版本（`docs/project-format.md`、两份输出 schema）。
+- 说明：`bin/vh web` 在后台无头打开网页，不在人眼前弹窗，要点击、登录的页才用 agent 自己的浏览器（CLAUDE.md、`skills/open-video-harness-web`）；翻页里要露出章名时，翻页长度按章名的读时定，`COVERS` 的 `at` 收秒数、cue 字符串或 getter（`engines/canvas-film/README.md`）；录音文件当音效用时不能在事件里变调，先用 ffmpeg 做好几个音高（`tools/audio/README.md`）；竖屏按整个安全框排版（`playbook/03-motion-design.md`）；Manim 每段时长取整帧、进 mux 前转 BT.709（`video-types/01-math-science-explainer.md`）；`hyperframes snapshot` 的帧存在 `.hyperframes/artifacts/snapshots/<id>/`（`engines/README.md`）。
+- 检查：`status_checks` 和 `new_checks` 各有一处同名项目，跨过零点时会建出两个日期的文件夹（main 的定时检查 11-28 就这样红过一次）：`status_checks` 那一处平常测到的其实是前面另一支片子，现在用自己的名字，断言也改成它的本意（BRIEF 写了别的引擎时，quick 片子的下一步没有 manim 这类引擎命令）；`new_checks` 测"重名会被拒"之前先建一份当天的。"Ctrl-C under uv run" 等替身 uv 起来再发 Ctrl-C（最多等 60 s，原来 10 s 一到就发，等不到就说出来），替身改用一收到信号就能退的等待；"edit list after a new take" 失败时说出是帧数、PSNR 还是分段对不上。
+
+**`tools/ci.sh` 拆成一组一个文件，每项检查做的事都没变**
+- Why: 一万两千行的单个文件是改检查最大的阻力：改一组要在整个文件里找，跑着的时候不能改它，几处改动挤在同一个文件里。
+- `tools/ci.sh` 只留开头的说明、选项、隔离和分发，开头 source `tools/ci/lib.sh`（计时和 ✓ ✗ 跳过、找不到 Chrome 和 WebGL 时怎么办、`files`、`vh`，以及不止一组用到的辅助函数）和 `tools/ci/groups/` 下的每个文件：一组一个，以组名命名，带着只有这组用的辅助函数，里面只有函数定义和注释。70 个函数原样搬过去，68 个逐字节相同；`tools/ci.sh` 的用法、输出、退出码，`--shard`、`--changed`、`--committed`、`OVH_CI_SHARDS` 和 CI 的 workflow 都不变。改了的两个是查检查本身的：`plumbing_checks` 测 `ci_select` 的小仓库换成新布局；`doc_checks` 核对组表时原来读 `tools/ci.sh` 的正文找 `*_checks` 函数，拆开后会悄悄找不到，改成读这几个文件，一个都没找到或比表里的组少时失败。
+- `tools/ci.sh --changed`（`tools/ci_select.py`）把这几个文件按 bash 读它们的顺序拼成一份脚本来看：改在一组的文件里只跑那一组，改在 `lib.sh` 的辅助函数里跑调用它的组，改在 `tools/ci.sh` 的开头或分发里整跑；还没 `git add` 的新组文件也算，删掉一个组文件整跑。`python3 tools/ci_select.py --check` 还查每组恰好定义在以它命名的那个文件里、`tools/ci/groups/` 下的文件都是某一组的、同一个函数没有定义两次、`lib.sh` 和组文件里没有函数以外的代码。
+- 新加一组检查：在 `tools/ci/groups/` 下加一个 `<组>.sh`，再在 `tools/ci-shards.txt` 里加一行（`CONTRIBUTING.md` 的"推送前自查"）。
+
+**补回"读 key 都经 `tools/keys.py`"的检查；`bin/vh sync-agents --check`；入口文件有了大小上限；手绘引擎的 p5 升到 2.4.0**
+- Why: 查"每处读服务的 key 都经 `tools/keys.py`"的那项检查原来放在 Studio 设置页那组检查里，Studio 移出这个仓库后就没人查了；`sync-agents` 给了 `--check` 也照样重写文件；`CLAUDE.md` 已经 29 KB，离 Codex 读 `AGENTS.md` 的上限只差 3 KB 多，超了不会报错，只会悄悄丢掉后面的部分。
+- `tools/ci/py/keyreads.py`（`static_checks` 每次跑）：在 `bin/`、`tools/`、`engines/`、`components/`、`styles/` 的代码里找绕过 `tools/keys.py` 直接从环境变量读 key 的地方，自己先拿旧写法试一遍，确认还认得出来。
+- `bin/vh sync-agents --check`：说出 `CLAUDE.md` 的命令行一行、`AGENTS.md`、插件里的 skill 副本和版本哪些过时，什么都不写，有过时的就退出 1；不认识的参数现在是用法错误（2），以前会被悄悄忽略、照样重写。
+- `doc_checks`：`CLAUDE.md` 和 `AGENTS.md` 都不超过 32768 字节（Codex CLI 读 `AGENTS.md` 的默认上限），超了就红，提示挪一部分进 `playbook/`。
+- 手绘引擎（`engines/ClaudeAnimationBase`）的 p5 从 2.3.3 升到 2.4.0（#244）：showcase 01 在两个版本下渲 0.5、3、6、9、11.5 秒的全图，逐像素相同。
+- 拆 `tools/ci.sh` 时留下的两个没用的变量（activity 组的 `i`、history 组的 `n0`）删掉，它们整文件的 SC2034 豁免也去掉了。
+
+**Studio 移出这个仓库；工程文件有了正式规范**
+- Why: 这个仓库只放 Skills、`bin/vh`、引擎和规则，Studio 不再随它发布；v0.10.0 是最后一个带 Studio 的版本，它的 Release 照旧可以下载。
+- `tools/desk/`（Studio 的窗口、控制台、agent 列、设置页、服务和它们的测试）移出；公开命令要用的读取和审阅页资源留在 `tools/project_reader.py`、`tools/review_feedback.py`、`tools/review_ui/`。`bin/vh desk` 和 `bin/vh gate --desk / --wait` 不再有；关卡出本地审阅页，人在对话里回复，agent 把原话记进 `REVIEW.md`。旧片子里 Studio 存下的反馈照样读得懂。
+- `bin/vh studio [片子]` 还在，改成把片子交给装在仓库之外的 Studio：`$OVH_STUDIO`、OVH Studio 图标打开的目录、体验版目录，找到哪个用哪个，交过去时 `$OVH_PROJECTS` 指向这里的片子，`$OVH_CORE` 指向这个仓库。`bin/vh studio --install`（`install.sh --studio` 调它）把 v0.10.0 体验版装进单独的目录，把旧图标改绑过去（开着别的 Studio 目录的图标不动），并把体验版的 `projects/` 换成指向这里片子目录的链接：Studio 列出的、新建的都是这里的片子。`--where` 说找到了哪个；v0.10.0 小启动器图标的 `--icon open|alive|quit` 也照样交出去。
+- 升级后的老用户：OVH Studio 图标还指向这个已经没有 Studio 的目录时，安装器和 `bin/vh doctor` 的 studio 一行都说怎么改绑。
+- 新的 `docs/project-format.md`：工程文件规范（文件夹里有什么、人写的文档怎么读、客户端能写什么、要数据找哪条命令、版本和兼容）。新命令 `bin/vh version [--json]` 报 Core 的版本、格式版本和命令表版本，给客户端启动时对照。`tools/artifacts.json` 里 Studio 写的几类文件从 `legacy` 改标成 `app`。
+- 客户端（例如 Studio）目前还直接 import 这里的 16 个模块，名单写在 `docs/project-format.md` 的过渡期一节；名单上的名字改动当成接口变更，`tools/ci.sh` 每次核对名单上的名字都在。客户端在用的 `review.stage_for` 和 `settings.set_studio` 放回来了。
+
 ## v0.10.0 — 2026-11-28
 
 A minor release: start a film with no engine (`--engine page`), the `source-plate` citation component, Research Note 10 (no-engine vs. default workflow), Linux portability fixes (`textcheck` sizing and no `rsync` dependency), and final README/homepage polish.

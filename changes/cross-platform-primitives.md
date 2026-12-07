@@ -1,5 +1,0 @@
-**跨平台底层原语：统一文件锁、进程管理、平台目录探测与 Windows 凭据库**
-- Why: 为 Windows 原生兼容打基础，`tools/` 里原先散落着 7 处 `fcntl.flock`、`os.O_NOFOLLOW`、`os.killpg`、`ps` 进程查询，以及仅支持 macOS/Linux 的密码库与字体/浏览器目录查找。
-- 新增纯标准库模块 `tools/ovh_filelock.py`（POSIX `fcntl.flock` + Windows `LockFileEx` 共享/独占锁与 reparse-point 安全的 `open_nofollow` / `unlink_nofollow` / `rmdir_nofollow`，命名避开 PyPI `filelock` 防止遮蔽 `huggingface_hub`）、`tools/procutil.py`（跨平台进程存活/启动时间/CreationDate 校验/Job Object 与 System32 绝对路径终止）、`tools/platform_env.py`（跨平台配置/缓存目录、无 CWD 劫持的 `which` 与 Chrome/Edge 探测、系统字体目录），并迁移 `settings`、`history`、`versions`、`clean`、`activity`、`standing`、`cancel`、`fonts`、`hf`、`web`、`assets/{budget,ledger,image}`、`audio/mixstate`、`scout/refs`。
-- `tools/keys.py` 新增 Windows Credential Manager（`wincred`）后端（`ctypes` 调 `advapi32.dll`，UTF-8 blob 支持完整 2048 字符上限，区分 `ERROR_NOT_FOUND` 与真实失败）；同步更新 `tools/schemas/output/settings-keys.schema.json` 与 `docs/project-format.md`。
-- `static_checks` 新增 `portable_primitives.py`（防倒退 AST 检查 + 跨平台行为单测），并在 `.github/workflows/ci.yml` 增加 `windows-primitives` 原生 Win64 验证任务。
