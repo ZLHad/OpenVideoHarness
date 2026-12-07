@@ -1,0 +1,11 @@
+{
+ "candidates": [{
+  "content": {"parts": [
+   {"thought": true, "text": "Internal reasoning is a separate part."},
+   {"text": "```json\n{\"scores\": {\"av_sync\": 8, \"narration_mix\": 7.5, \"opening_hook\": 7, \"visual_progression\": 8, \"ending_closure\": 6}, \"summary\": \"The opening moves quickly. The last cut could hold longer.\", "},
+   {"text": "\"findings\": [{\"t\": 1.5, \"t1\": 2.0, \"category\": \"ending\", \"severity\": \"warn\", \"message\": \"The cut drops the tone abruptly.\", \"suggestion\": \"Give the tone a short release.\"}, {\"t\": null, \"t1\": null, \"category\": \"av_sync\", \"severity\": \"info\", \"message\": \"The tone remains stable.\", \"suggestion\": \"\"}], \"watch_points\": [{\"t\": 1.5, \"t1\": null, \"why\": \"Check the release of the last tone.\"}]}\n```"}
+  ]},
+  "finishReason": "STOP"
+ }],
+ "usageMetadata": {"promptTokenCount": 900, "candidatesTokenCount": 480, "thoughtsTokenCount": 130}
+}

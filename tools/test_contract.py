@@ -21,7 +21,7 @@ import schemalite   # noqa: E402
 import packs_lock   # noqa: E402
 
 SCHEMAS = HERE / "schemas" / "output"
-ALL = ("status", "activity", "versions", "check", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
+ALL = ("status", "activity", "versions", "check", "av-review", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
        "history-save", "history-diff", "history-restore", "gate", "new", "proxy", "thumbs", "words", "settings", "version", "studio",
        "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage", "settings-keys",
        "pack-list", "pack-check", "pack-remove", "pack-verify")
@@ -53,7 +53,7 @@ def fixture(t, sh):
     vh = VH(sh, {"OVH_PROJECTS": f"{t}/projects", "XDG_CONFIG_HOME": f"{t}/config",   # (settings: this run's own)
                  "OVH_PACKS_DIR": f"{t}/packs",
                  "OVH_STUDIO_PREVIEW_DIR": f"{t}/no-preview",   # (bin/vh studio --where: no preview of this machine's)
-                 "OVH_KEYSTORE": "none"})   # (no password store, as tools/ci.sh has it: settings keys asks no keychain of this machine's)
+                 "OVH_KEYSTORE": "none", "GEMINI_API_KEY": "", "OVH_RECORD": ""})   # no service credentials or recording in this fixture
     r = vh("new", "math", "ci-contract")
     if r.returncode:
         raise SystemExit(f"bin/vh new: exit {r.returncode}: {r.stderr[-400:]}")
@@ -133,7 +133,7 @@ def outputs(vh, p, z, e, has_film, t, browser):
             "tier": manifest["tier"], "layer": "linked", "sha256": packs_lock.digest(pack), "used_for": ["taste:example.md"]}]}
     write(Path(z) / packs_lock.LOCK, json.dumps(lock))
     runs = [("status", ["status", p]), ("status", ["status", z]), ("activity", ["activity", p]), ("activity", ["activity", z]), ("versions", ["versions", p]),
-            ("commands", ["commands"]), ("commands", ["commands", "--stage", "8"]),
+            ("commands", ["commands"]), ("commands", ["commands", "--stage", "8"]), ("av-review", ["av-review", "--prices"]),
             ("pack-list", ["pack", "list", "--kind", "taste"]), ("pack-check", ["pack", "check", str(pack)]),
             ("pack-verify", ["pack", "verify", z]), ("pack-verify", ["pack", "verify", p]),
             ("pack-remove", ["pack", "remove", manifest["id"]]), ("pack-verify", ["pack", "verify", z]), ("status", ["status", z]),
@@ -156,6 +156,15 @@ def outputs(vh, p, z, e, has_film, t, browser):
         runs.append(("peaks", ["peaks", f"{p}/out/final.mp4", "--bins", "8"]))
         runs.append(("proxy", ["proxy", f"{p}/out/final.mp4"]))
         runs.append(("thumbs", ["thumbs", f"{p}/out/final.mp4", "--every", "0.5"]))
+        av_project = Path(t) / "av-project"
+        av_film = av_project / "out" / "final.mp4"
+        av_replay = Path(t) / "av-replay"
+        write(av_project / "BRIEF.md", "# BRIEF\n\n- Budget: $5\n")
+        av_film.parent.mkdir()
+        shutil.copyfile(Path(p) / "out" / "final.mp4", av_film)
+        shutil.copytree(HERE / "fixtures" / "av-review", av_replay)
+        runs.extend([("av-review", ["av-review", str(av_film), "--dry-run"]),
+                     ("av-review", ["av-review", str(av_film), "--offline", str(av_replay)])])
     out, bad = {}, []
     for name, args in runs:
         if name in ("history-save", "history-diff"):   # (something for each to find)
@@ -188,6 +197,8 @@ def failures(t, p, browser):
         ("versions", 2, "usage", True), ("versions nope", 2, "no_project", True), (f"versions {broken}", 2, "invalid", True), (f"versions compare {p} v8 v9 --t 1", 1, "not_found", True), (f"versions {p} --bogus", 2, "usage", True),
         ("check", 2, "usage", False), ("check --bogus", 2, "usage", True), (f"check {t}/nofile.mp4", 2, "not_found", True), (f"check {plain}", 2, "no_project", True), (f"check {broken}/out/x.mp4 --bogus", 2, "usage", True),
         (f"check {broken}/out/x.mp4 --against {t}/nofile.mp4", 2, "not_found", True), (f"check {t}/projects/e", 2, "not_found", True),
+        ("av-review", 2, "usage", False), ("av-review --bogus", 2, "usage", True), (f"av-review {t}/nofile.mp4", 2, "not_found", True),
+        (f"av-review {plain}", 2, "no_project", True), (f"av-review {t}/projects/e", 2, "not_found", True),
         ("assets list", 2, "usage", True), ("assets list nope", 2, "no_project", True), (f"assets list {plain}", 2, "no_project", True), (f"assets list {broken}", 2, "invalid", True), ("assets nope", 2, "no_project", True),
         ("edit", 2, "usage", False), ("edit list nope", 2, "no_project", True), (f"edit list {p}", 2, "not_found", True), (f"edit build {p}", 2, "not_found", True), (f"edit list {broken}", 2, "invalid", True), (f"edit build {broken}", 2, "invalid", True),
         ("proxy", 2, "usage", False), ("proxy nope", 2, "no_project", True), (f"proxy {plain}", 2, "not_found", True), (f"proxy {t}/projects/e --size nope", 2, "usage", True), (f"proxy {p} --bogus", 2, "usage", True),
@@ -281,13 +292,13 @@ def main(argv):
             sch = schemas.get(name)
             if sch is None:
                 continue
-            doc = docs[0][1]
             needed = set(sch.get("required", [])) | {k for one in sch.get("anyOf", []) for k in one.get("required", [])} - {"error"}
-            for k in list(doc):
-                if k in needed:
-                    n += 1
-                    if not schemalite.problems(sch, {x: v for x, v in doc.items() if x != k}):
-                        bad.append(f"{name}: without {k} it still fits")
+            for said, doc in (docs if name == "av-review" else docs[:1]):
+                for k in list(doc):
+                    if k in needed:
+                        n += 1
+                        if not schemalite.problems(sch, {x: v for x, v in doc.items() if x != k}):
+                            bad.append(f"{said}: without {k} it still fits")
             if not needed - {"version", "v"}:
                 bad.append(f"{name}: its schema requires nothing but the version")
         report(bad, f"output contracts: a field removed from an output fails ({n} top-level fields taken out, each noticed)")

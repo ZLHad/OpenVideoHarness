@@ -1,0 +1,22 @@
+{
+ "version": 1,
+ "tool": "bin/vh av-review",
+ "mode": "review",
+ "video": "out/final.mp4",
+ "project": "/example/film",
+ "record": "out/check/final.av-review.json",
+ "t": 1765110000.0,
+ "at": "2025-12-07T23:00:00+0800",
+ "size": 123456,
+ "mtime_ns": 1765110000000000000,
+ "model": "gemini-2.5-flash",
+ "duration": 2.0,
+ "has_audio": true,
+ "replayed": true,
+ "cost": {"amount": 0, "currency": "USD", "source": "offline"},
+ "counts": {"fail": 0, "warn": 1, "info": 0},
+ "scores": {"av_sync": 8, "narration_mix": 7.5, "opening_hook": 7, "visual_progression": 8, "ending_closure": 6},
+ "summary": "The last cut could hold longer.",
+ "findings": [{"t": 1.5, "t1": null, "category": "unknown", "severity": "warn", "message": "The cut drops the tone abruptly.", "suggestion": "Give the tone a short release."}],
+ "watch_points": []
+}
