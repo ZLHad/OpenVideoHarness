@@ -40,6 +40,8 @@ class Item(NamedTuple):
     root: Path
     name: str
     path: Path
+    kind: str
+    pack_dir: Path
 
     @property
     def full_name(self):
@@ -53,7 +55,7 @@ class Item(NamedTuple):
     def reference(self):
         if self.pack == BUILTIN:
             return self.path.relative_to(CORE).as_posix() if self.path.is_relative_to(CORE) else self.path.as_posix()
-        return f"{self.pack}:{self.path.relative_to(self.root.parent).as_posix()}"
+        return f"{self.pack}:{self.kind}/{self.path.relative_to(self.root).as_posix()}"
 
 
 def packs_root():
@@ -81,17 +83,22 @@ def _plain_file(p):
     return not ovh_filelock.is_reparse_or_symlink(p) and p.is_file()
 
 
+def _plain_parts(root, parts):
+    for part in parts:
+        root /= part
+        if not plain_dir(root):
+            return False
+    return True
+
+
 def relative_file(root, name):
     """A portable file path with no indirection between it and the pack root."""
     rel = PurePosixPath(name)
     if not rel.parts or rel.is_absolute() or PureWindowsPath(name).drive or "\\" in name or ":" in name or ".." in rel.parts:
         return None
+    if not _plain_parts(root, rel.parts[:-1]):
+        return None
     path = root / rel
-    for parent in path.parents:
-        if parent == root:
-            break
-        if not plain_dir(parent):
-            return None
     return path if _plain_file(path) else None
 
 
@@ -153,7 +160,47 @@ def builtin_types():
     return catalog["types"]
 
 
-def read_manifest(folder):
+def kind_root(folder, manifest, kind):
+    return folder / PurePosixPath(manifest.get("layout", {}).get(kind, kind))
+
+
+def _layout_problems(folder, manifest):
+    layout = manifest.get("layout", {})
+    if not layout:
+        return []
+    declared = set(manifest["kinds"])
+    bad = [f"pack.json: layout has unknown kind {kind!r}" for kind in layout if kind not in KINDS]
+    if bad:
+        return bad
+    paths, dirs = {}, {}
+    base = folder.resolve()
+    for kind in dict.fromkeys([*manifest["kinds"], *layout]):
+        root = kind_root(folder, manifest, kind)
+        parts = root.relative_to(folder).parts
+        if not parts:
+            bad.append(f"pack.json: layout.{kind}: expected a folder below the pack root")
+            continue
+        other = paths.setdefault(root, kind)
+        if kind in declared and _plain_parts(folder, parts):
+            resolved = root.resolve()
+            if resolved == base or not resolved.is_relative_to(base):
+                bad.append(f"pack.json: layout.{kind}: expected a folder below the pack root")
+                continue
+            # Case variants can name the same directory on a case-insensitive filesystem.
+            st = root.stat()
+            owner = dirs.setdefault((st.st_dev, st.st_ino), kind)
+            other = owner if owner != kind else other
+        elif kind in declared and kind in layout:
+            bad.append(f"pack.json: layout.{kind}: expected an existing folder without symbolic links or junctions: {layout[kind]!r}")
+        if other != kind:
+            bad.append(f"pack.json: {other} and {kind} use the same folder: {root.relative_to(folder).as_posix()}")
+    return bad
+
+
+def manifest_snapshot(folder):
+    """Read the validated manifest and its original bytes."""
+    if not plain_dir(folder):
+        raise ValueError(f"{folder.as_posix()}: expected an ordinary pack folder")
     f = folder / "pack.json"
     if not _plain_file(f):
         raise ValueError("pack.json: expected a regular file")
@@ -172,9 +219,14 @@ def read_manifest(folder):
         bad.append("pack.json: pack_version must be a semantic version")
     if len(set(m["kinds"])) != len(m["kinds"]):
         bad.append("pack.json: kinds must be distinct")
+    bad += _layout_problems(folder, m)
     if bad:
         raise ValueError("\n".join(bad))
-    return m
+    return m, data
+
+
+def read_manifest(folder):
+    return manifest_snapshot(folder)[0]
 
 
 def _load(folder, layer, pack_id, installed_version=None):
@@ -295,15 +347,23 @@ def builtin_root(kind):
     return CORE / kind
 
 
-def iter_roots(kind, project=None):
-    """(pack_id, tier, layer, kind directory), in descending layer order."""
+def iter_sources(kind, project=None):
+    """(pack ID, tier, layer, kind directory, pack directory), in descending layer order."""
     if kind not in WIRED:
         return
     root = packs_root()
     for pack, active in discover(project_root(project), root, _resolver_links(root)):
-        if active and kind in pack.manifest["kinds"] and plain_dir(pack.dir / kind):
-            yield pack.id, pack.manifest["tier"], pack.layer, pack.dir / kind
-    yield BUILTIN, "verified", "builtin", builtin_root(kind)
+        if active and kind in pack.manifest["kinds"]:
+            source = kind_root(pack.dir, pack.manifest, kind)
+            if plain_dir(source):
+                yield pack.id, pack.manifest["tier"], pack.layer, source, pack.dir
+    yield BUILTIN, "verified", "builtin", builtin_root(kind), CORE
+
+
+def iter_roots(kind, project=None):
+    """(pack ID, tier, layer, kind directory), in descending layer order."""
+    for ident, tier, layer, root, _ in iter_sources(kind, project):
+        yield ident, tier, layer, root
 
 
 def not_a_recipe(path):
@@ -316,7 +376,7 @@ def _walk_error(error):
 
 
 def files_under(root):
-    """Walk a pack without descending into symlinks or junctions. Also yield the links for validation."""
+    """Walk a directory without descending into symlinks or junctions. Yield links for validation."""
     for directory, dirs, files in os.walk(root, onerror=_walk_error):
         base = Path(directory)
         keep = []
@@ -330,7 +390,28 @@ def files_under(root):
         yield from (base / name for name in sorted(files))
 
 
-def item_paths(kind, root):
+def pack_files(folder, manifest):
+    """The files declared by the manifest, including any links for validation."""
+    paths = {"pack.json": folder / "pack.json"}
+    credits = folder / "CREDITS.md"
+    if "credits" in manifest:
+        credits = relative_file(folder, manifest["credits"])
+        if credits is None or credits.name != "CREDITS.md":
+            raise ValueError("pack.json: expected CREDITS.md at the pack-relative credits path")
+    if os.path.lexists(credits) and not plain_dir(credits):
+        paths[credits.relative_to(folder).as_posix()] = credits
+    for kind in manifest["kinds"]:
+        root = kind_root(folder, manifest, kind)
+        if ovh_filelock.is_reparse_or_symlink(root):
+            paths[root.relative_to(folder).as_posix()] = root
+        elif _plain_parts(folder, root.relative_to(folder).parts):
+            paths.update((f.relative_to(folder).as_posix(), f) for f in files_under(root))
+        elif kind in manifest.get("layout", {}):
+            raise ValueError(f"{root.as_posix()}: mapped {kind} folder changed while reading the pack")
+    return paths
+
+
+def item_paths(kind, root, *, builtin=False):
     """The declared kind's name/path pairs, using the same layout for Core and packs."""
     if kind == "styles":
         for d in _dirs(root):
@@ -341,7 +422,7 @@ def item_paths(kind, root):
             if _plain_file(d / "slots.json"):
                 yield d.name, d
     elif kind == "types":
-        if root == builtin_root(kind):
+        if builtin:
             for entry in builtin_types():
                 yield entry["id"], CORE / entry["doc"]
         else:
@@ -366,9 +447,9 @@ def item_paths(kind, root):
 
 def item_index(kind, project=None):
     index = defaultdict(list)
-    for pack_id, tier, layer, root in iter_roots(kind, project):
-        for name, path in item_paths(kind, root):
-            index[name].append(Item(pack_id, tier, layer, root, name, path))
+    for pack_id, tier, layer, root, folder in iter_sources(kind, project):
+        for name, path in item_paths(kind, root, builtin=pack_id == BUILTIN):
+            index[name].append(Item(pack_id, tier, layer, root, name, path, kind, folder))
     return index
 
 

@@ -37,7 +37,8 @@ def _spdx_ids():
 def _licence_problems(m):
     lic = m["license"]
     if lic == "PRIVATE":
-        return [] if m["kinds"] == ["taste"] else ["PRIVATE is only allowed for a taste-only pack"]
+        return ([] if set(m["kinds"]) <= {"taste", "types", "domains"}
+                else ["PRIVATE packs may only declare taste, types and domains"])
     if re.search(r"(?:^|-)(?:NC|ND|noncommercial|noderivatives)(?:-|$)", lic, re.I):
         return [f"{lic}: NC and ND licences are not allowed"]
     if lic not in _spdx_ids():
@@ -88,11 +89,11 @@ def list_packs(project=None):
                "conflicts": [], "problems": bad}
         rows.append(row)
         for kind in row["kinds"]:
-            source = pack_roots.builtin_root(kind) if pack is core else pack.dir / kind
+            source = pack_roots.builtin_root(kind) if pack is core else pack_roots.kind_root(pack.dir, m, kind)
             if kind == "types" and pack is not core:
                 names = [(entry["id"], doc) for entry, doc in video_types.pack_types(source, bad)]
             else:
-                names = list(pack_roots.item_paths(kind, source))
+                names = list(pack_roots.item_paths(kind, source, builtin=pack is core))
             row["counts"][kind] = len(names)
             if active and kind in pack_roots.WIRED:
                 for name, _ in names:
@@ -111,10 +112,9 @@ def list_packs(project=None):
     return rows, problems
 
 
-def _files(folder):
+def _files(folder, manifest):
     bad, files = [], []
-    for f in pack_roots.files_under(folder):
-        rel = f.relative_to(folder).as_posix()
+    for rel, f in sorted(pack_roots.pack_files(folder, manifest).items()):
         if ovh_filelock.is_reparse_or_symlink(f):
             bad.append(f"{rel}: symbolic links and junctions are not allowed in a pack")
         else:
@@ -138,7 +138,7 @@ def check(folder):
     bad = _manifest_problems(folder, m)
     if bad:
         raise PackError("invalid", "\n".join(bad))
-    files, bad = _files(folder)
+    files, bad = _files(folder, m)
     if not bad:
         bad = pack_check.content_problems(folder, m, files)
     if bad:
@@ -146,11 +146,15 @@ def check(folder):
     return m, len(files)
 
 
-def _copy_files(folder, stage):
-    files, bad = _files(folder)
+def _copy_files(folder, stage, manifest):
+    files, bad = _files(folder, manifest)
     if bad:
         raise PackError("invalid", "\n".join(bad))
     stage.mkdir()
+    for kind in manifest["kinds"]:
+        root = pack_roots.kind_root(folder, manifest, kind)
+        if pack_roots.plain_dir(root):
+            (stage / root.relative_to(folder)).mkdir(parents=True, exist_ok=True)
     for path in files:
         target = stage / path.relative_to(folder)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -201,10 +205,10 @@ def _add(folder, link, force):
         dest.parent.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".pack-", dir=dest.parent) as work:
             stage, previous = Path(work) / "new", Path(work) / "previous"
-            _copy_files(folder, stage)
+            _copy_files(folder, stage, m)
             snapshot, _ = check(stage)
-            if (snapshot["id"], snapshot["pack_version"]) != (ident, ver):
-                raise PackError("invalid", "pack ID or version changed while copying")
+            if snapshot != m:
+                raise PackError("invalid", "pack.json changed while copying")
             if dest.exists():
                 os.replace(dest, previous)
             try:

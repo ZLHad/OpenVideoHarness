@@ -125,7 +125,7 @@ def outputs(vh, p, z, e, has_film, t, browser):
     pack = Path(t) / "field-notes"
     manifest = schemalite.load(HERE / "schemas" / "fixtures" / "pack.good-v1.json")
     write(pack / "pack.json", json.dumps(manifest))
-    write(pack / "taste" / "example.md", "# Example\n\nA note about composition.\n")
+    write(pack / "styles" / "example.md", "# Example\n\nA note about composition.\n")
     linked = vh("pack", "add", str(pack), "--link")
     if linked.returncode:
         return {}, [f"pack fixture: {linked.stderr.strip()}"]

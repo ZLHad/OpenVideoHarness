@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import pack_roots  # noqa: E402
 import packs  # noqa: E402
 import packs_lock  # noqa: E402
+import procutil  # noqa: E402
 import schemalite  # noqa: E402
 
 BASE_STYLE = "swiss-grid-type"
@@ -40,8 +41,8 @@ def manifest(folder, pack_id=PACK, kinds=("taste",), license_id="CC0-1.0", **fie
     return folder
 
 
-def style(folder, name=STYLE):
-    path = folder / "styles" / name
+def style(folder, name=STYLE, *, directory="styles"):
+    path = folder / directory / name
     tokens = schemalite.load(ROOT / "styles" / BASE_STYLE / "tokens.json")
     tokens.pop("swatch", None)
     tokens.update(slug=name, name={"zh": "便携风格", "en": "Portable pack style"})
@@ -51,8 +52,8 @@ def style(folder, name=STYLE):
     return path
 
 
-def component(folder):
-    path = folder / "components" / COMPONENT
+def component(folder, *, directory="components"):
+    path = folder / directory / COMPONENT
     slots = {"version": 1, "name": COMPONENT, "summary": "Scales a square along the diagonal.", "painters": ["canvas"],
              "slots": [{"name": "scale", "type": "number", "default": 1, "text": "Square scale."}]}
     write(path / "slots.json", json.dumps(slots))
@@ -87,6 +88,15 @@ def bad_check(path, message):
     assert message in doc["error"]["message"], doc
 
 
+def directory_link(path, target):
+    if os.name == "nt":
+        result = subprocess.run([procutil.win_system_exe("cmd.exe"), "/c", "mklink", "/J", str(path), str(target)],
+                                capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, result.stderr
+    else:
+        path.symlink_to(target)
+
+
 def check_layers(tmp):
     store = pack_roots.packs_root()
     project = tmp / "a project"
@@ -96,9 +106,9 @@ def check_layers(tmp):
     for folder in (local, linked, installed):
         style(folder, BASE_STYLE)
     binary = b"test\r\n\x1a\x00\xff"
-    (installed / "sample.bin").write_bytes(binary)
+    (installed / "styles" / "sample.bin").write_bytes(binary)
     first = pack_record("add", installed)
-    assert (Path(first["dir"]) / "sample.bin").read_bytes() == binary
+    assert (Path(first["dir"]) / "styles" / "sample.bin").read_bytes() == binary
     assert pack_record("add", installed, rc=1)["error"]["code"] == "exists"
     assert pack_record("add", installed, "--force") == first
     for ver in ("2.10.0-rc.2", "2.10.0-rc.10", "2.10.0"):
@@ -207,8 +217,11 @@ def check_rules(tmp):
     folder = manifest(tmp / "checks", kinds=["taste"], license_id="PRIVATE")
     write(folder / "taste" / "note.md", "# Private taste\n")
     assert pack_record("check", folder)["verdict"] == "pass"
-    manifest(folder, kinds=["styles", "taste"], license_id="PRIVATE")
-    bad_check(folder, "taste-only")
+    manifest(folder, kinds=["taste", "types"], license_id="PRIVATE")
+    assert pack_record("check", folder)["verdict"] == "pass"
+    for kind in ("styles", "components", "sounds", "recipes", "providers"):
+        manifest(folder, kinds=["taste", kind], license_id="PRIVATE")
+        bad_check(folder, "PRIVATE packs may only declare taste, types and domains")
     manifest(folder, kinds=["taste"], license_id="CC-BY-NC-4.0")
     bad_check(folder, "NC and ND")
     manifest(folder, kinds=["taste"], license_id="CC-BY-ND-4.0")
@@ -228,8 +241,8 @@ def check_rules(tmp):
     write(folder / "providers" / "future.py", "# Accepted as an inert file in this interface.\n")
     assert pack_record("check", folder)["verdict"] == "pass"
 
-    manifest(folder, kinds=["components"])
-    code = component(folder)
+    manifest(folder, kinds=["components"], layout={"components": "code/widgets"})
+    code = component(folder, directory="code/widgets")
     good = code.read_text(encoding="utf-8")
     write(code, good + "const key = process.env." + "GEMINI_API_KEY;\n")
     bad_check(folder, "direct read of an API key")
@@ -237,7 +250,7 @@ def check_rules(tmp):
     bad_check(folder, "Math.random")
     assert pack_record("add", folder, "--link", rc=1)["error"]["code"] == "invalid"
     write(code, good)
-    big = folder / "big.bin"
+    big = code.parent / "big.bin"
     with big.open("wb") as f:
         f.truncate(8_000_001)
     bad_check(folder, "over 8 MB")
@@ -255,13 +268,107 @@ def check_rules(tmp):
     assert schemalite.load(store / "links.json")["links"][PACK] == "C:/Users/OVH User/linked pack"
 
 
+def check_declared_contents(tmp):
+    folder = manifest(tmp / "working folder", license_id="MIT", credits="legal/CREDITS.md")
+    write(folder / "legal" / "CREDITS.md", "# Credits\n")
+    write(folder / "taste" / "notes.md", "# Working notes\n")
+    contents = {path: (folder / path).read_bytes() for path in ("pack.json", "legal/CREDITS.md", "taste/notes.md")}
+    baseline = packs_lock.digest(folder)
+
+    write(folder / "legal" / "draft.md", "# Extra file next to the credits\n")
+    write(folder / "CREDITS.md", "# Unused credits file\n")
+    write(folder / "projects" / "film.js", "const key = process.env." + "GEMINI_API_KEY;\n")
+    with (folder / "projects" / "big.mp4").open("wb") as f:
+        f.truncate(pack_roots.MAX_BYTES + 1)
+    outside = write(tmp / "outside pack" / "secret.md", "# Outside the pack\n").parent
+    directory_link(folder / "projects" / "shared", outside)
+    write(folder / "styles" / "ignored.md", "# Undeclared style\n")
+
+    assert pack_record("check", folder)["files"] == len(contents)
+    assert packs_lock.digest(folder) == baseline
+    pack_record("add", folder, "--link")
+    assert pack_roots.documentation(f"{PACK}:taste/notes.md") == folder / "taste" / "notes.md"
+    assert pack_roots.documentation(f"{PACK}:styles/ignored.md") is None
+    installed = Path(pack_record("add", folder)["dir"])
+    assert {p.relative_to(installed).as_posix() for p in installed.rglob("*")} == {*contents, "legal", "taste"}
+    assert {path: (installed / path).read_bytes() for path in contents} == contents
+    assert packs_lock.digest(installed) == baseline
+
+    directory_link(folder / "taste" / "shared", outside)
+    bad_check(folder, "symbolic links and junctions")
+    try:
+        packs_lock.digest(folder)
+    except (OSError, ValueError):
+        pass
+    else:
+        raise AssertionError("pack digest accepted a link inside a declared folder")
+    pack_record("remove", PACK)
+    pack_record("remove", PACK)
+
+
+def check_layout(tmp):
+    kinds = ["taste", "types", "domains"]
+    layout = {"taste": "styles", "types": "guide/videos", "domains": "guide/domains"}
+    folder = manifest(tmp / "custom layout", kinds=kinds, license_id="PRIVATE", layout=layout)
+    write(folder / "styles" / "notes.md", "# Layout taste\n\n## Spacing\n\nLeave room around the title.\n")
+    write(folder / "taste" / "ignored.md", "# Default folder is ignored\n")
+    kind = folder / "guide" / "videos" / "demo-explainer"
+    shutil.copyfile(ROOT / "tools/schemas/fixtures/types.good-pack.json", write(kind / "type.json", ""))
+    write(kind / "TYPE.md", "# Demo explainer\n")
+    empty = folder / "guide" / "domains"
+    empty.mkdir()
+
+    assert pack_record("check", folder)["files"] == 4
+    pack_record("add", folder, "--link")
+    listed = next(row for row in pack_record("list")["packs"] if row["id"] == PACK)
+    assert listed["counts"] == {"taste": 1, "types": 1, "domains": 0} and not listed["problems"], listed
+    ref = f"{PACK}:taste/notes.md"
+    assert any(hit["file"] == ref for hit in record("know", "Layout taste", "--kind", "doc")["hits"])
+    assert record("know", "--show", ref + "#Spacing")["text"] == "## Spacing\n\nLeave room around the title.\n"
+    for target in (f"{PACK}:styles/notes.md", f"{PACK}:taste/ignored.md"):
+        run("know", "--show", target, rc=1)
+    type_ref = f"{PACK}:types/demo-explainer/TYPE.md"
+    entry = next(row for row in record("types") if row["reference"] == type_ref)
+    assert entry["path"] == (kind / "TYPE.md").as_posix()
+    assert record("know", "--show", type_ref)["sections"][0]["section"] == "Demo explainer"
+    installed = Path(pack_record("add", folder)["dir"])
+    assert (installed / empty.relative_to(folder)).is_dir() and not (installed / "taste").exists()
+    assert packs_lock.digest(installed) == packs_lock.digest(folder)
+    pack_record("remove", PACK)
+    assert record("know", "--show", ref)["sections"][0]["section"] == "Layout taste"
+    pack_record("remove", PACK)
+
+    (folder / "types").mkdir()
+    for invalid, message in (
+            ({"taste": "styles/../taste"}, "layout.taste"),
+            ({"taste": "/styles"}, "layout.taste"),
+            ({"taste": "C:/styles"}, "layout.taste"),
+            ({"taste": r"guide\styles"}, "layout.taste"),
+            ({"taste": "guide//styles"}, "layout.taste"),
+            ({"taste": "styles/"}, "layout.taste"),
+            ({"taste": ""}, "layout.taste"),
+            ({"taste": "."}, "layout.taste"),
+            ({"taste": "types"}, "use the same folder"),
+            ({"taste": "styles", "types": "./styles"}, "use the same folder"),
+            ({"taste": "missing"}, "expected an existing folder"),
+            ({"unknown": 42}, "unknown kind")):
+        manifest(folder, kinds=kinds, layout=invalid)
+        bad_check(folder, message)
+    directory_link(folder / "redirect", kind.parent.parent)
+    manifest(folder, kinds=["taste"], layout={"taste": "redirect/videos"})
+    bad_check(folder, "without symbolic links or junctions")
+    manifest(folder, kinds=["taste"], layout={"taste": "styles", "types": "missing"})
+    assert pack_record("check", folder)["files"] == 2
+
+
 def check_entry_points(tmp):
-    folder = manifest(tmp / "end to end", kinds=["styles", "components", "recipes", "taste"])
+    recipe_dir = "library/cards"
+    folder = manifest(tmp / "end to end", kinds=["styles", "components", "recipes", "taste"], layout={"recipes": recipe_dir})
     style(folder)
     js = component(folder)
     template = (ROOT / "recipes" / "_TEMPLATE.md").read_text(encoding="utf-8")
     card = re.sub(r"```js\n.*?```", "Draw the mark from the frame time.", template, flags=re.S).replace("my-recipe", RECIPE)
-    write(folder / "recipes" / "ui" / f"{RECIPE}.md", card)
+    write(folder / recipe_dir / "ui" / f"{RECIPE}.md", card)
     write(folder / "taste" / "notes.md", "# Portable Taste\n\n## Spacing\n\nLeave space above the mark.\n\n## Rhythm\n\nHold before the cut.\n")
     pack_record("add", folder, "--link")
     sd = record("style", "list")["styles"]
@@ -270,6 +377,7 @@ def check_entry_points(tmp):
     assert any(s["slug"] == STYLE and s["pack"] == PACK and s["tier"] == "community" for s in sd)
     assert any(c["name"] == COMPONENT and c["pack"] == PACK for c in cd)
     assert {u["kind"] for u in kd if u["pack"] == PACK} == {"style", "component", "recipe", "doc"}
+    assert any(u["file"] == f"{PACK}:recipes/ui/{RECIPE}.md" for u in kd)
     assert any(h["pack"] == PACK for h in record("know", "Portable Taste", "--kind", "doc")["hits"])
     assert any(r["id"] == RECIPE and r["pack"] == PACK for r in record("recipes", "list"))
     assert run("recipes", "show", f"{PACK}:{RECIPE}").stdout == card
@@ -304,17 +412,18 @@ def check_entry_points(tmp):
 
 
 def check_project_lock(tmp):
-    folder = manifest(tmp / "locked pack", kinds=["styles", "components", "types"])
-    preset = style(folder)
-    other = style(folder, "another-style")
-    component(folder)
-    kind = folder / "types" / "demo-explainer"
+    layout = {"styles": "design/presets", "components": "design/widgets", "types": "guide/films"}
+    folder = manifest(tmp / "locked pack", kinds=list(layout), layout=layout)
+    preset = style(folder, directory=layout["styles"])
+    other = style(folder, "another-style", directory=layout["styles"])
+    component(folder, directory=layout["components"])
+    kind = folder / layout["types"] / "demo-explainer"
     shutil.copyfile(ROOT / "tools/schemas/fixtures/types.good-pack.json", write(kind / "type.json", ""))
     write(kind / "TYPE.md", "# Demo explainer\n")
-    binary = folder / "bytes.bin"
+    binary = preset.parent / "bytes.bin"
     binary.write_bytes(b"one\r\n\x00\xff")
     digest = packs_lock.digest(folder)
-    assert packs_lock.digest(folder / "styles" / "..") == digest
+    assert packs_lock.digest(folder / "design" / "..") == digest
     assert packs_lock.digest(shutil.copytree(folder, tmp / "another location")) == digest
     binary.write_bytes(b"One\r\n\x00\xff")
     assert packs_lock.digest(folder) != digest
@@ -366,14 +475,17 @@ def check_project_lock(tmp):
 
 
 def check_installed_pin(tmp):
-    folder = manifest(tmp / "install for lock", kinds=["styles"])
-    style(folder)
+    layout = {"styles": "design/presets"}
+    folder = manifest(tmp / "install for lock", kinds=["styles"], layout=layout)
+    style(folder, directory=layout["styles"])
     first = pack_record("add", folder)["dir"]
     project = Path(record("new", "math", "pin", "--style", STYLE, "--dir", tmp / "pinned projects")["project"])
-    manifest(folder, kinds=["styles"], pack_version="2.0.0")
+    manifest(folder, kinds=["styles"], pack_version="2.0.0", layout=layout)
     second = pack_record("add", folder)["dir"]
-    assert pack_roots.resolve("styles", STYLE).parents[1].as_posix() == second
-    assert pack_roots.resolve("styles", STYLE, project).parents[1].as_posix() == first
+    assert pack_roots.resolve("styles", STYLE) == Path(second) / layout["styles"] / STYLE
+    assert pack_roots.resolve("styles", STYLE, project) == Path(first) / layout["styles"] / STYLE
+    local = manifest(project / ".ovh/packs/examples/portable", kinds=["styles"])
+    style(local, "other-style")
     run("style", "apply", STYLE, project)
     assert pack_record("verify", project)["verdict"] == "pass"
 
@@ -396,12 +508,14 @@ def main():
                                      "OVH_ENGINE_CACHE": str(tmp / "engines"), "OVH_KEYSTORE": "none", "PYTHONUTF8": "1"}):
             check_layers(tmp)
             check_rules(tmp)
+            check_declared_contents(tmp)
+            check_layout(tmp)
             check_entry_points(tmp)
             with patch.dict(os.environ, {"OVH_PACKS_DIR": str(tmp / "diagnostics")}):
                 check_problem_reporting(tmp)
             check_project_lock(tmp)
             check_installed_pin(tmp)
-    print("four layers, SemVer, collisions, pack validation, project lock writers, byte digests, verification and installed pins")
+    print("four layers, SemVer, collisions, declared contents, layout, licence rules, project locks, byte digests and installed pins")
 
 
 if __name__ == "__main__":

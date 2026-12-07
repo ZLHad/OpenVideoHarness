@@ -102,7 +102,7 @@ def _core():
             raise ValueError(f"video-types/types.json: duplicate number or name for {name!r}")
         numbers.add(num)
         names.update((name, *kind["aliases"], path.stem))
-        item = pack_roots.Item(pack_roots.BUILTIN, "verified", "builtin", root, name, path)
+        item = pack_roots.Item(pack_roots.BUILTIN, "verified", "builtin", root, name, path, "types", pack_roots.CORE)
         items[item] = _record(kind, item)
     return items
 
@@ -134,12 +134,12 @@ def pack_types(root, problems=None):
 
 
 def _items(project=None):
-    for pack, tier, layer, root in pack_roots.iter_roots("types", project):
+    for pack, tier, layer, root, folder in pack_roots.iter_sources("types", project):
         if pack == pack_roots.BUILTIN:
             yield from _core().items()
         else:
             for kind, doc in pack_types(root):
-                item = pack_roots.Item(pack, tier, layer, root, kind["id"], doc)
+                item = pack_roots.Item(pack, tier, layer, root, kind["id"], doc, "types", folder)
                 yield item, _record(kind, item)
 
 

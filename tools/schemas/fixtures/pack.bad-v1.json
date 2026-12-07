@@ -5,6 +5,7 @@
  "pack_version": "1.01.0",
  "tier": "unknown",
  "kinds": ["arbitrary"],
+ "layout": {"taste": "../styles"},
  "license": "MIT OR Apache-2.0",
  "requires": {"format": 1, "interface": 2},
  "network_at_render": "false"

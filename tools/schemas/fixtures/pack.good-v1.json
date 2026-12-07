@@ -5,6 +5,7 @@
  "pack_version": "1.0.0-rc.1+example",
  "tier": "draft",
  "kinds": ["taste"],
+ "layout": {"taste": "styles"},
  "license": "PRIVATE",
  "requires": {"format": 1, "interface": 2},
  "network_at_render": false
