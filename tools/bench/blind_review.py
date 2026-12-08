@@ -9,8 +9,8 @@ from pathlib import Path
 from statistics import mean
 
 from bench import measurement
-from bench.bench_io import (BenchError, arm_info, as_dict, deltas, json_text, number, optional_json,
-                           output_dir, read_versioned, require_empty, task_index)
+from bench.bench_io import (BenchError, arm_info, as_dict, deltas, number, output_dir, read_versioned, require_empty,
+                           task_index, write_json, write_text)
 
 RUBRIC = {
     "concept": "立意是否落到画面上，形式能否讲清这个题材独有的内容",
@@ -25,6 +25,9 @@ RUBRIC = {
 WINNERS = ("more_novel", "better_craft", "would_ship")
 PURPOSE_WINNER = "better_purpose_fit"
 PACKET_FILES = ("manifest.json", "packet")
+# What bin/vh sheet writes into out/check: <video>-sheet-<HHMMSS>.png and, with --gray, <video>-sheet-gray-<HHMMSS>.png.
+SHEET = re.compile(r"(?P<stem>.+)-sheet(?:-gray)?-\d{6}\.(?:png|jpe?g)", re.I)
+PLAIN_WORD = re.compile(r"[^\W\d_]+")   # letters only: a word that ordinary text uses too
 
 
 def common_tasks(tasks_a, tasks_b):
@@ -42,7 +45,14 @@ def purpose_tasks(tasks):
     return {t["id"] for t in tasks if isinstance(t.get("contrast_pair"), str) and groups[t["contrast_pair"]] > 1}
 
 
-def score_template(tasks, mapping):
+def fingerprint(manifest):
+    """Ties a reviewer's scores to one pack. The digest covers the arms' labels, commits and folders along with the seed
+    and mapping; the packet holds none of those, so the fingerprint in its template does not give the mapping away."""
+    core = {key: manifest.get(key) for key in ("version", "seed", "arm_a", "arm_b", "tasks", "mapping")}
+    return hashlib.sha256(json.dumps(core, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+def score_template(tasks, mapping, manifest_id):
     purpose = purpose_tasks(tasks)
     items, pairs = {}, {}
     for task_id, pair in mapping.items():
@@ -53,7 +63,7 @@ def score_template(tasks, mapping):
                 items[item_id]["purpose_fit"] = None
         if task_id in purpose:
             pairs[task_id][PURPOSE_WINNER] = None
-    return {"version": 1, "items": items, "pairs": pairs}
+    return {"version": 1, "manifest": manifest_id, "items": items, "pairs": pairs}
 
 
 def reviewer_prompt(tasks):
@@ -74,7 +84,9 @@ def reviewer_prompt(tasks):
                   "为以下任务的每个编号加评 `purpose_fit`（1–10 分），看成片是否明确服务于需求里的目的和讲述者角色，具体到这个场景。",
                   "每行只在本任务内选 `better_purpose_fit`，取该行的一个编号或 `tie`。", ""]
         lines += [f"- `{t['id']}-1` 与 `{t['id']}-2`" for t in tasks if t["id"] in purpose]
-    lines += ["", "将 `scores.template.json` 另存为 `scores.json`，保留编号。部分评审时删去未评的整条记录，未评的可选字段可删去。"]
+    lines += ["", "## 交回评分", "",
+              "在本目录把 `scores.template.json` 另存为 `scores.json` 再填写，保留编号和 `manifest` 一行，它把评分对应到这一次的盲评包。",
+              "只评一部分任务时，把未评任务的两个编号和它的对比行一起删去。`purpose_fit` 两个编号都填，或者都删去。"]
     return "\n".join(lines) + "\n"
 
 
@@ -85,16 +97,35 @@ def path_tokens(path):
 GENERIC_BRANCHES = {"main", "master", "head"}
 
 
+def folder_names(directory, given):
+    return [name for name in dict.fromkeys((directory.name, given.name)) if name not in ("", ".", "..")]
+
+
+def require_distinctive(arms):
+    """Labels and folder names are cut out of briefs as whole tokens. One that is a plain word or very short would cut
+    ordinary text too ("baseline" from "the baseline grid"), so the pack refuses it."""
+    for directory, given, run in arms:
+        named = [("label", run["label"], f'change "label" in {(directory / "run.json").as_posix()}')]
+        named += [("folder name", name, "rename the run folder") for name in folder_names(directory, given)]
+        for what, value, fix in named:
+            value = value.strip()
+            if len(value) < 4 or PLAIN_WORD.fullmatch(value):
+                raise BenchError(f"run {what} {value!r} is shorter than 4 characters or a plain word, which briefs can use as an "
+                                 f"ordinary word: give it a hyphen, digit or second word ({fix})", 2)
+
+
 def forbidden_tokens(arms):
     tokens = ["meta.json", "run.json"]
     for directory, given, run in arms:
         git = as_dict(run.get("git"))
         branch = git.get("branch")
-        if isinstance(branch, str) and (len(branch.strip()) < 4 or branch.strip().casefold() in GENERIC_BRANCHES):
+        # A generic, short or plain-word branch name identifies nothing; as a token it would only cut ordinary words.
+        if isinstance(branch, str) and (len(branch.strip()) < 4 or branch.strip().casefold() in GENERIC_BRANCHES
+                                        or PLAIN_WORD.fullmatch(branch.strip())):
             branch = None
         head = git.get("head")
         short_head = head[:7] if isinstance(head, str) and len(head) >= 7 else None
-        tokens.extend((run["label"], directory.name, given.name, head, short_head, branch))
+        tokens.extend((run["label"], *folder_names(directory, given), head, short_head, branch))
         tokens.extend(path_tokens(directory) | path_tokens(given))
     tokens = {token for token in tokens if isinstance(token, str) and token.strip()}
     for token in list(tokens):
@@ -105,6 +136,20 @@ def forbidden_tokens(arms):
 def contains_token(text, folded):
     text = text.casefold()
     return any(token in text for token in folded)
+
+
+def redact(text, tokens, folded):
+    """Cut each identifier where it stands as a whole token, never out of a longer word, then drop any line that still
+    holds one. Returns the text, the identifiers cut and the lines dropped."""
+    def whole(token):
+        return ((r"(?<!\w)" if re.match(r"\w", token) else "") + re.escape(token)
+                + (r"(?!\w)" if re.search(r"\w\Z", token) else ""))
+    pattern = re.compile("|".join(whole(token) for token in sorted(tokens, key=lambda value: (-len(value), value))), re.I)
+    clean, removed = pattern.subn("", text)
+    # Unicode case folding can expand a character into several letters, and a token can sit inside a longer word.
+    lines = clean.splitlines(keepends=True)
+    kept = [line for line in lines if not contains_token(line, folded)]
+    return "".join(kept), removed, len(lines) - len(kept)
 
 
 def safe_numbers(values, folded):
@@ -126,46 +171,44 @@ def verify_packet(packet, folded):
             raise BenchError(f"blind packet contains an arm identifier in {relative}. Use distinctive run labels and paths.")
 
 
-def saved_measurements(directory):
-    summary = as_dict(optional_json(directory / "summary.json"))
-    if number(summary.get("version")) == 1:
-        try:
-            return task_index(summary.get("tasks"), "summary.json")
-        except BenchError:
-            pass   # A missing or unusable cache does not prevent packaging current artifacts.
-    return {}
+def contact_sheets(folder, film):
+    """bin/vh sheet's pictures in out/check, the film's own when it has some. The other pictures there (concept boards
+    with the project's name, rhythm charts, cast pages, scale crops …) are left out."""
+    sheets = sorted(p for p in folder.glob("*") if SHEET.fullmatch(p.name) and p.is_file())
+    own = [p for p in sheets if film is not None and SHEET.fullmatch(p.name)["stem"] == film.stem]
+    return own or sheets
 
 
-def write_item(item, task, project, cached, tokens, folded):
+def write_item(item, task, project, tokens, folded):
+    """One reviewer item: the prompt, and from the project its redacted brief, check numbers and contact sheets.
+    Returns the identifiers cut from the brief and the lines dropped."""
     item.mkdir(parents=True)
-    (item / "PROMPT.txt").write_text(task["prompt"] + "\n", encoding="utf-8")
+    write_text(item / "PROMPT.txt", task["prompt"] + "\n")
     if project is None:
-        return
-    brief = measurement.brief_text(project)
+        return 0, 0
+    brief = measurement.read_text(project / "BRIEF.md")
+    found = measurement.film_records(project)
+    sheets = contact_sheets(project / "out" / "check", found["film"])
+    removed = dropped = 0
     if brief is not None:
-        patterns = sorted(tokens | path_tokens(project), key=lambda value: (-len(value), value))
-        clean = re.sub("|".join(map(re.escape, patterns)), "", brief, flags=re.I)
-        # Unicode case folding can expand a character into several letters.
-        if contains_token(clean, folded):
-            clean = "".join(line for line in clean.splitlines(keepends=True) if not contains_token(line, folded))
-        (item / "BRIEF.md").write_text(clean, encoding="utf-8")
-    _, check, av = measurement.film_records(project, cached)
+        clean, removed, dropped = redact(brief, tokens | path_tokens(project), folded)
+        write_text(item / "BRIEF.md", clean)
+    check, av = found["check"], found["av_review"]
     if check is not None:
         safe = measurement.check_metrics(check)
         safe["finding_kinds"] = safe_numbers(check.get("finding_kinds"), folded)
-        (item / "check.summary.json").write_text(json_text(safe), encoding="utf-8")
+        write_json(item / "check.summary.json", safe)
     if av is not None:
         findings = as_dict(av.get("findings"))
         safe = {"scores": safe_numbers(av.get("scores"), folded), "findings": {"total": number(findings.get("total"))}}
         for key in ("by_category", "by_severity"):
             safe["findings"][key] = safe_numbers(findings.get(key), folded)
-        (item / "av-review.summary.json").write_text(json_text(safe), encoding="utf-8")
-    check_dir = project / "out" / "check"
-    sheets = sorted(p for p in check_dir.glob("*") if p.suffix.lower() in (".jpg", ".png") and p.is_file())
+        write_json(item / "av-review.summary.json", safe)
     if sheets:
         (item / "sheets").mkdir()
     for index, sheet in enumerate(sheets, 1):
         shutil.copyfile(sheet, item / "sheets" / f"sheet-{index:02d}{sheet.suffix.lower()}")
+    return removed, dropped
 
 
 def publish(staging_root, directory, force):
@@ -191,37 +234,64 @@ def publish(staging_root, directory, force):
             raise
 
 
+def refuse_filled_scores(out):
+    """A rebuilt pack replaces packet/ and manifest.json: scores a reviewer saved there would lose the mapping they need."""
+    packet = out / "packet"
+    filled = sorted(p for p in packet.glob("scores*.json") if p.name != "scores.template.json") if packet.is_dir() else []
+    if filled:
+        raise BenchError(f"{filled[0].as_posix()} holds a reviewer's scores for the current pack. Unblind them first (bench.py "
+                         f"compare … --manifest {(out / 'manifest.json').as_posix()} --scores …), or move them out of the packet "
+                         f"together with a copy of manifest.json, then rebuild.", 2)
+
+
 def make_pack(out, seed, force, inputs):
     (dir_a, given_a, run_a, tasks_a), (dir_b, given_b, run_b, tasks_b) = inputs
     tasks = common_tasks(tasks_a, tasks_b)
     if not tasks:
         raise BenchError("the two runs have no common tasks", 2)
+    for task in tasks:
+        if tasks_a[task["id"]]["prompt"] != tasks_b[task["id"]]["prompt"]:
+            raise BenchError(f"task {task['id']} has a different prompt in the two runs (tasks.json changed between their "
+                             f"commits): both items of a pair must answer the same prompt", 2)
     if any(out == directory or directory.is_relative_to(out / "packet") for directory in (dir_a, dir_b)):
         raise BenchError("the blind output would overwrite an input run", 2)
     require_empty(out, force)
+    refuse_filled_scores(out)
+    arms = ((dir_a, given_a, run_a), (dir_b, given_b, run_b))
+    require_distinctive(arms)
     mapping = {}
     for task in tasks:
         task_id = task["id"]
         order = ("A", "B") if hashlib.sha256(f"{seed}:{task_id}".encode("utf-8")).digest()[0] % 2 == 0 else ("B", "A")
         mapping[task_id] = {f"{task_id}-1": order[0], f"{task_id}-2": order[1]}
     manifest = {"version": 1, "seed": seed, "arm_a": arm_info(dir_a, run_a), "arm_b": arm_info(dir_b, run_b),
-                "tasks": tasks, "mapping": mapping}
-    tokens = forbidden_tokens(((dir_a, given_a, run_a), (dir_b, given_b, run_b)))
+                "tasks": tasks, "mapping": mapping, "redactions": {}, "unreadable": {}}
+    tokens = forbidden_tokens(arms)
     folded = {token.casefold() for token in tokens}
-    arms = {"A": (dir_a, tasks_a, saved_measurements(dir_a)), "B": (dir_b, tasks_b, saved_measurements(dir_b))}
+    sources = {"A": (dir_a, tasks_a), "B": (dir_b, tasks_b)}
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=".bench-pack-") as temporary:
         root = Path(temporary)
         packet = root / "packet"
         packet.mkdir()
-        (packet / "PROMPT.md").write_text(reviewer_prompt(tasks), encoding="utf-8")
-        (packet / "scores.template.json").write_text(json_text(score_template(tasks, mapping)), encoding="utf-8")
         for task_id, pair in mapping.items():
             for item_id, arm in pair.items():
-                directory, task_index_for_arm, cached = arms[arm]
-                _, project = measurement.task_project(directory, task_id)
-                write_item(packet / "items" / item_id, task_index_for_arm[task_id], project, cached.get(task_id), tokens, folded)
-        (root / "manifest.json").write_text(json_text(manifest), encoding="utf-8")
+                directory, arm_tasks = sources[arm]
+                _, project, _ = measurement.task_project(directory, task_id)
+                item = packet / "items" / item_id
+                try:
+                    removed, dropped = write_item(item, arm_tasks[task_id], project, tokens, folded)
+                except (measurement.Unreadable, OSError) as exc:
+                    # As measure does, one unreadable project leaves the rest: this item keeps only its prompt.
+                    shutil.rmtree(item, ignore_errors=True)
+                    write_item(item, arm_tasks[task_id], None, tokens, folded)
+                    manifest["unreadable"][item_id] = str(exc)
+                    continue
+                if removed or dropped:
+                    manifest["redactions"][item_id] = {"removed": removed, "lines_dropped": dropped}
+        write_text(packet / "PROMPT.md", reviewer_prompt(tasks))
+        write_json(packet / "scores.template.json", score_template(tasks, mapping, fingerprint(manifest)))
+        write_json(root / "manifest.json", manifest)
         verify_packet(packet, folded)
         publish(root, out, force)
     return manifest
@@ -268,6 +338,11 @@ def unblind(manifest_path, scores_path, arm_a, arm_b, common):
     manifest = read_versioned(manifest_path)
     mapping, eligible = validated_mapping(manifest, arm_a, arm_b, common)
     scores = read_versioned(scores_path)
+    if scores.get("manifest") != fingerprint(manifest):
+        if "manifest" not in scores:
+            raise BenchError(f"{scores_path.as_posix()} has no manifest fingerprint: fill a copy of this pack's scores.template.json")
+        raise BenchError(f"{scores_path.as_posix()} was filled for another blind pack than {manifest_path.as_posix()} (rebuilt "
+                         f"since, or a different one): its items would be credited to the wrong runs")
     items, pairs = scores.get("items"), scores.get("pairs")
     if not isinstance(items, dict) or not isinstance(pairs, dict):
         raise BenchError("scores must have items and pairs objects")
@@ -278,6 +353,17 @@ def unblind(manifest_path, scores_path, arm_a, arm_b, common):
             raise BenchError(f"scores item {item_id!r} must be an object for an ID in the manifest")
         task_id, arm = item_map[item_id]
         arm_scores[arm].append(rubric_values(item_id, row, task_id in eligible))
+    for task_id, pair in mapping.items():
+        scored = [item for item in pair if item in items]
+        if len(scored) == 1:
+            other = next(item for item in pair if item not in items)
+            raise BenchError(f"scores cover {scored[0]} but not {other}: score both items of task {task_id} or remove both")
+        if (task_id in pairs) != bool(scored):
+            raise BenchError(f"scores pair {task_id} must be given exactly when {task_id}-1 and {task_id}-2 are both scored")
+        if scored and len({"purpose_fit" in items[item] for item in pair}) > 1:
+            raise BenchError(f"scores give purpose_fit for one item of task {task_id} only: give it for both or neither")
+    if not pairs:
+        raise BenchError("scores cover no task: score at least one pair")
     wins = {key: dict.fromkeys(("A", "B", "tie"), 0) for key in WINNERS}
     similarity = []
     for task_id, row in pairs.items():

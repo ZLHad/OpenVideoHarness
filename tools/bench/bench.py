@@ -18,6 +18,8 @@ from bench.bench_io import (BenchError, arm_info, as_dict, json_text, output_dir
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SUITES = ("core", "extended", "all")
+STATUSES = ("missing", "unreadable", "unchecked", "pass", "fail")
+STALE_NOTES = {"stale": "the film changed since its check", "other_film": "check of another film (this film has none)"}
 
 
 def catalog():
@@ -118,17 +120,21 @@ def cmd_init(args):
 def cmd_measure(args):
     directory = args.run_dir.expanduser().resolve()
     run, tasks = read_run(directory)
-    rows = [measurement.measure_task(directory, task["id"]) for task in selected_tasks(tasks, args.tasks)]
+    selected = selected_tasks(tasks, args.tasks)
+    path = directory / "summary.json"
+    path.unlink(missing_ok=True)   # a measurement that stops part way leaves no summary of an earlier state
+    rows = [measurement.measure_task(directory, task["id"]) for task in selected]
     aggregate = measurement.aggregate(rows)
     summary = {"version": 1, "label": run["label"], "suite": run.get("suite"), "tasks": rows, "aggregates": aggregate}
-    path = directory / "summary.json"
     write_json(path, summary)
     if args.json:
         print(json_text(summary), end="")
     else:
         for row in rows:
             value = row["slide_deck_risk"]["value"]
-            print(f"{row['id']:<4} {row['status']:<10} slide deck risk {comparison.cell(value)}")
+            notes = [STALE_NOTES.get(row["check_freshness"]), row["reason"]]
+            print(f"{row['id']:<4} {row['status']:<10} slide deck risk {comparison.cell(value)}"
+                  + "".join(f" · {note}" for note in notes if note))
         print(f"Floor pass {aggregate['floor_pass_count']}/{aggregate['checked_tasks']} checked · {path.as_posix()}")
 
 
@@ -140,10 +146,15 @@ def cmd_blind_pack(args):
         inputs.append((directory, given.expanduser().absolute(), run, tasks))
     output = args.out.expanduser().resolve()
     manifest = blind_review.make_pack(output, args.seed, args.force, inputs)
+    for item_id, reason in manifest["unreadable"].items():
+        print(f"bench: warning: item {item_id} has only its prompt: {reason}", file=sys.stderr)
     if args.json:
         print(json_text(manifest), end="")
     else:
-        print(f"Prepared {len(manifest['tasks'])} blind pair(s) in {(output / 'packet').as_posix()}")
+        redactions = manifest["redactions"].values()
+        removed, dropped = sum(r["removed"] for r in redactions), sum(r["lines_dropped"] for r in redactions)
+        print(f"Prepared {len(manifest['tasks'])} blind pair(s) in {(output / 'packet').as_posix()} · "
+              f"{removed} identifier(s) cut from {len(redactions)} brief(s)" + (f", {dropped} line(s) dropped" if dropped else ""))
 
 
 def recorded_tasks(directory, tasks):
@@ -151,7 +162,7 @@ def recorded_tasks(directory, tasks):
     summary = read_versioned(path, missing_hint="Run bench.py measure for this directory first.")
     rows = task_index(summary.get("tasks"), path.as_posix())
     for task_id, row in rows.items():
-        if task_id not in tasks or row.get("status") not in ("missing", "unchecked", "pass", "fail"):
+        if task_id not in tasks or row.get("status") not in STATUSES:
             raise BenchError(f"{path.as_posix()}: {task_id} is not a valid measured task")
     return rows
 
@@ -167,15 +178,16 @@ def cmd_compare(args):
     blind = None
     if args.manifest is not None:
         common = blind_review.common_tasks(tasks_a, tasks_b)
-        blind = blind_review.unblind(args.manifest, args.scores, arm_a, arm_b, common)
+        blind = blind_review.unblind(args.manifest.expanduser(), args.scores.expanduser(), arm_a, arm_b, common)
     objective = comparison.objective(rows_a, rows_b, as_dict(run_a.get("docs")), as_dict(run_b.get("docs")))
     result = {"version": 1, "arm_a": arm_a, "arm_b": arm_b, **objective, "blind": blind}
-    if args.out is not None:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        write_text(args.out, comparison.markdown(result))
+    out = args.out.expanduser() if args.out is not None else None
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        write_text(out, comparison.markdown(result))
     if args.json:
         print(json_text(result), end="")
-    elif args.out is None:
+    elif out is None:
         print(comparison.markdown(result), end="")
 
 

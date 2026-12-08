@@ -3,6 +3,7 @@ import json
 import math
 import re
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -67,7 +68,7 @@ def unique_fields(pairs):
 
 def read_versioned(path, *, missing_hint=None):
     try:
-        contents = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+        contents = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_fields)
     except FileNotFoundError:
         hint = f". {missing_hint}" if missing_hint else ""
         raise BenchError(f"{path.as_posix()} is missing{hint}", 2 if missing_hint else 1) from None
@@ -81,7 +82,7 @@ def read_versioned(path, *, missing_hint=None):
 
 def optional_json(path):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
 
@@ -127,7 +128,12 @@ def output_dir(directory, force):
     try:
         marker.mkdir()
     except FileExistsError:
-        raise BenchError(f"{directory.as_posix()}: another benchmark write is in progress", 2) from None
+        try:
+            age = f", made {int(max(0, time.time() - marker.stat().st_mtime) // 60)} min ago"
+        except OSError:
+            age = ""
+        raise BenchError(f"{marker.as_posix()} exists{age}: another bench.py command is writing to {directory.as_posix()}, "
+                         f"or one was stopped part way. If none is running, delete {marker.as_posix()} and retry.", 2) from None
     try:
         require_empty(directory, force, ignore=marker)
         yield
