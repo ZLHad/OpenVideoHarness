@@ -16,7 +16,7 @@ gate_stop_checks() {
   else bad "gate --init ($rc/$rc2/$rc3): $a | $b | $c"; fi
   # a knowledge short's concept cards carry 2 titles and a cover layout (video-types/02, playbook/10 §1): the skeleton asks for
   # them, and the page shows them on the card
-  OVH_PROJECTS="$t" vh new short gk --no-install >/dev/null 2>&1; k=$(ls -d "$t"/*-gk); vh gate "$k" 1 --init >/dev/null 2>&1
+  OVH_PROJECTS="$t" vh new short gk --effort standard --no-install >/dev/null 2>&1; k=$(ls -d "$t"/*-gk); vh gate "$k" 1 --init >/dev/null 2>&1
   a=$(python3 "$ROOT/tools/ci/py/review_checks/concept_card_titles.py" "$k" </dev/null)
   vh gate "$k" 1 --page >/dev/null 2>&1; rc=$?
   if [ -z "$a" ] && [ $rc = 0 ] && grep -q '标题A一 / 标题A二' "$k/out/review/gate-1.html" && grep -q 'C1 大字报：封面B' "$k/out/review/gate-1.html"
@@ -144,5 +144,8 @@ review_checks() {
   if a=$(python3 "$ROOT/tools/ci/py/review_checks/review_views.py" "$VH_BASH" "$ROOT" "$t/views" </dev/null 2>&1)
   then ok "review --body, --stage, --words: $a (a page not this round says what is gone quietly; --live, --lang, --link-base quoted; a page not there or not filled, a film not in the project: exit 2)"
   else bad "review --body, --stage, --words: $(printf '%s' "$a" | tail -c 900)"; fi
+  if a=$(python3 "$ROOT/tools/ci/py/review_checks/critic_block.py" "$VH_BASH" "$ROOT" "$t/critic" </dev/null 2>&1)
+  then ok "strategy review: skeleton by effort, bilingual wide and text-only pages and chat, empty blocks omitted, invalid shapes refused, and effort notes"
+  else bad "strategy review: $a"; fi
   rm -rf "$t"
 }

@@ -20,7 +20,8 @@ every field:
   assets[{path, caption, for, t0, t1, poster}], least_sure[{id, note} | "note"], animatic,
   segments[{id, title, t0, t1, note, shots[{id, t0, t1, frame, see, vo, note}]}], appendix[{title, text, path}]
   optional: version (1, as bin/vh gate --init writes it; not read), gate, title, lang (zh | en; default: the BRIEF's "Review
-  language" line, else zh), decided[], delegated[], not_reviewed, include (a JSON file, or a list of them, whose keys fill in
+  language" line, else zh), decided[], delegated[], not_reviewed, critic{by, pick, summary, cautions[], questions[]},
+  include (a JSON file, or a list of them, whose keys fill in
   what this file does not set: bin/vh storyboard writes out/check/storyboard/review.json for gate ②). The page can also show listening points, audio attachments and the draft video.
   A text that still holds a {填：…} or {fill in: …} from bin/vh gate --init, here or in a file it includes, is not ready: nothing
   is written (exit 2), and the file is no page yet for bin/vh status or this round.
@@ -57,6 +58,7 @@ T = {
                rest="没写意见的就算通过；要改哪一镜，写“{shot} 改：……”。", rest_plain="没写意见的就算通过，只写要改的。",
                unanswered="不选就按推荐；", submit="发出去", live_note="不选就按推荐；没写意见就算通过。",
                changed="改了：{x}", least="AI 没把握的", listen="请你听这几处", decided="已经定了", delegated="AI 替你定了",
+               critic="策略复核", critic_pick="倾向", critic_cautions="提醒", critic_questions="待确认",
                not_reviewed="<b>AI 没看、没听的</b> {x}", material="材料", appendix="附录", board="分镜", film="成片", pictures="画面",
                pro="好处", con="代价", titles="标题", cover="封面", seg="{i} / {n}", shots="{n} 镜", avg="平均一镜 {s} 秒", unsure="没把握", n_unsure="{n} 镜没把握",
                plan="打算改", pass_all="没写意见的镜头就算通过；要改的，写“{shot} 改：……”。", no_frame="没有关键帧",
@@ -77,6 +79,7 @@ T = {
                unanswered="If you don't pick, the recommended one goes. ", submit="Send",
                live_note="If you don't pick, the recommended one goes; no note means it passes.",
                changed="changed: {x}", least="Where the AI is unsure", listen="Please listen to these", decided="Already decided",
+               critic="Strategy review", critic_pick="Favors", critic_cautions="Cautions", critic_questions="Open questions",
                delegated="Decided for you", not_reviewed="<b>What the AI didn't see or hear</b> {x}", material="Material", appendix="Appendix",
                board="Storyboard", film="The film", pictures="Pictures", pro="Pro", con="Cost", titles="Titles", cover="Cover", seg="{i} / {n}", shots="{n} shots",
                avg="{s} s a shot", unsure="unsure", n_unsure="{n} unsure", plan="will change",
@@ -376,6 +379,16 @@ class Page:
                       "(playbook/01-pipeline.md, 审阅页)")
         for k in ("decided", "delegated"):
             d[k] = [scalar(v, f"{k}[{i}]") for i, v in enumerate(as_list(d.get(k), k))]
+        raw_critic = d.get("critic")
+        if raw_critic is None:
+            d["critic"] = None
+        else:
+            c = as_dict(raw_critic, "critic")
+            critic = {k: scalar(c.get(k), f"critic.{k}").strip() for k in ("by", "pick", "summary")}
+            for k in ("cautions", "questions"):
+                items = as_list(c.get(k), f"critic.{k}")
+                critic[k] = [s for s in (scalar(v, f"critic.{k}[{i}]").strip() for i, v in enumerate(items)) if s]
+            d["critic"] = critic if any(critic.values()) else None
         if d.get("decisions") is None:
             self.err("`decisions` is missing: use [] when there is nothing to decide")
         decs = [dict(as_dict(x, f"decisions[{i}]")) for i, x in enumerate(as_list(d.get("decisions"), "decisions"))]
@@ -805,6 +818,22 @@ class Page:
                 f'data-n="{i}" data-rec="{esc(dec["recommend"])}" tabindex="-1">'
                 f'<p class="g-q"><span class="g-n">{i}</span><span>{self.text(dec["question"])}</span></p>{cost}{body}{why}</div>')
 
+    def critic_box(self):
+        c, t = self.d["critic"], self.t
+        if not c:
+            return ""
+        meta_by = f'<span class="meta">{self.text(c["by"])}</span>' if c["by"] else ""
+        parts = [f'<h2 class="g-h">{t["critic"]}{meta_by}</h2>']
+        if c["pick"]:
+            parts.append(f'<p class="g-critic-pick"><span class="k">{t["critic_pick"]}</span>{self.text(c["pick"])}</p>')
+        if c["summary"]:
+            parts.append(f'<p class="g-critic-sum">{self.text(c["summary"])}</p>')
+        for k in ("cautions", "questions"):
+            if c[k]:
+                items = "".join(f'<li>{self.text(x)}</li>' for x in c[k])
+                parts.append(f'<p class="g-critic-k">{t[f"critic_{k}"]}</p><ul class="g-critic-list">{items}</ul>')
+        return f'<section class="g-critic">{"".join(parts)}</section>'
+
     def act(self):
         t, decs = self.t, self.d["decisions"]
         if self.live:
@@ -1005,6 +1034,10 @@ class Page:
             imgs = []
         for i in wide:
             main.append(self.decision(i + 1, d["decisions"][i], wide=True))
+        critic = self.critic_box()
+        if main and critic:
+            main.append(critic)
+            critic = ""
         if sounds:
             main.append(f'<section>{"".join(self.figure(a) for a in sounds)}</section>')
         marks = self.marks()
@@ -1022,7 +1055,8 @@ class Page:
         if board:
             main = main + [board] if film else [board] + main
         side_decs = "".join(self.decision(i + 1, x) for i, x in enumerate(d["decisions"]) if i not in wide)
-        side = f'<div class="g-decs">{side_decs}</div>{self.act()}' if side_decs else self.act()
+        side = f'<div class="g-decs">{side_decs}</div>' if side_decs else ""
+        side += critic + self.act()
         if main:
             grid = f'<div class="g-body has-side"><div class="g-main">{"".join(main)}</div><aside class="g-side">{side}</aside></div>'
         else:
@@ -1074,6 +1108,15 @@ class Page:
             for it in self.d["least_sure"]:
                 both = t["colon"].join(x for x in (it["id"], plain(it["note"])) if x)
                 lines.append(f"   {both}")
+        c = self.d["critic"]
+        if c and (c["pick"] or c["summary"]):
+            if c["pick"]:
+                note = f'{t["critic_pick"]} {plain(c["pick"])}'
+                if c["summary"]:
+                    note += t["why"].format(w=plain(c["summary"]))
+            else:
+                note = plain(c["summary"])
+            lines.append(f'{t["critic"]}{t["colon"]}{note}')
         lines.append(f'{t["page"]}{t["colon"]}{page_path}')
         return "\n".join(lines)
 

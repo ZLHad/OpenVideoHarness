@@ -2,6 +2,9 @@ import json, sys
 from pathlib import Path
 g = Path(sys.argv[1]); f = g / "out/review/gate-1.json"
 d = json.loads(f.read_text(encoding="utf-8"))
+if "critic" not in d:
+    sys.exit("the standard skeleton has no strategy review block")
+del d["critic"]
 opts = d["decisions"][0]["options"]
 if not all(len(o.get("titles", [])) == 2 and "C1–C5" in o.get("cover", "") for o in opts):
     sys.exit("the skeleton's cards have no titles or cover: " + json.dumps(opts, ensure_ascii=False)[:300])

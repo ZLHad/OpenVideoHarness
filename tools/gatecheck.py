@@ -57,7 +57,8 @@ SCOPE = re.compile(r"^\s*(?:[-*]\s+)?(?:范围|Scope)\s*[：:](.*)$", re.I)
 NOT_YET = re.compile(r"^\s*(待|等|未|pending|tbd|undecided|not\b|to be decided|[?？])", re.I)
 YES = re.compile(r"^\s*(?:(?:own|review|delegate|agent)\S*\s*[：:，,]?\s*)?(?:已定|定了|选定|改了|通过|decided|chosen|settled|approved)", re.I)
 PENDING_LINE = re.compile(r"待定|待确认|待人|等人|等用户|未定|未拍板|(?<![按照纳])推荐|propos|pending|tbd|not decided|[?？]\s*$", re.I)
-LABEL = re.compile(rf"^\s*(?:{LIST}\s+)?(?:\*\*)?(?:页面|Page|我的理解|理解|agent|下一步|Next|改了|Changed)", re.I)   # lines that are not the person's words
+LABEL = re.compile(rf"^\s*(?:{LIST}\s+)?(?:\*\*)?(?:页面|Page|我的理解|理解|agent|下一步|Next|改了|Changed|"
+                   r"(?:策略复核|Strategy review)(?:\s*[（(][^）)]*[）)])?(?:\*\*)?\s*[：:])", re.I)   # other fields in a review record
 
 
 def strip_comments(text):
