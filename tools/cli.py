@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Commands whose own parser prints fuller -h / --help output (matches bin/vh).
 OWN_HELP_CMDS = frozenset({
     "captions", "readcheck", "review", "storyboard", "rhythm", "edit", "cover-preview", "voices",
-    "mix", "recipes", "sfx", "qa", "assets", "cast", "know", "artifacts", "looks", "breakdown",
+    "mix", "recipes", "sfx", "qa", "assets", "cast", "know", "artifacts", "looks", "strategy", "breakdown",
     "concept", "components", "hf", "footage", "image", "model3d", "hdri", "bgm", "sound", "scout",
     "ref", "web", "projects", "cancel", "peaks", "history", "av-review",
 })
@@ -65,7 +65,7 @@ SUBCMD_SKIP = frozenset({
     "versions:compare", "versions:use", "footage:get", "footage:sync", "footage:frames",
     "image:gen", "image:cutout", "bgm:pick", "sound:add", "sfx:lib", "sfx:place", "sfx:audition",
     "sfx:pick", "scout:topic", "scout:channel", "scout:post", "scout:hot", "scout:add", "ref:add",
-    "web:fetch", "web:shot", "concept:board", "looks:add", "cast:add", "cast:frames", "hf:add",
+    "web:fetch", "web:shot", "concept:board", "looks:add", "strategy:add", "cast:add", "cast:frames", "hf:add",
     "components:add", "style:apply", "style:check", "style:compare", "style:gallery",
     "style:register", "style:readme", "style:list",
 })
@@ -73,7 +73,7 @@ SUBCMD_SKIP = frozenset({
 PROJECT_NAME_CMDS = frozenset({
     "review", "gate", "storyboard", "rhythm", "clean", "style", "versions", "proxy", "thumbs",
     "peaks", "assets", "footage", "image", "sfx", "bgm", "ref", "scout", "web", "concept",
-    "looks", "check", "av-review", "cancel", "history",
+    "looks", "strategy", "check", "av-review", "cancel", "history",
 })
 
 AGENT_NAMES = frozenset({
@@ -253,7 +253,7 @@ def _should_log(cmd, args):
         return a1 in ("fetch", "shot")
     if cmd == "hf":
         return a1 == "add"
-    if cmd == "looks":
+    if cmd in ("looks", "strategy"):
         return a1 == "add"
     return True
 
@@ -2358,6 +2358,7 @@ DISPATCH = {
     "mux": lambda a, act: _run_py("tools/audio/mux.py", a),
     "deliver": lambda a, act: _simple_py("tools/deliver.py")(a, act, "deliver"),
     "looks": lambda a, act: _simple_py("tools/looks.py")(a, act, "looks"),
+    "strategy": lambda a, act: _simple_py("tools/strategy.py")(a, act, "strategy"),
     "clean": lambda a, act: _simple_py("tools/clean.py")(a, act, "clean"),
     "gif": cmd_gif,
     "cover-preview": _cmd_cover_preview,

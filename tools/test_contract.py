@@ -24,7 +24,7 @@ SCHEMAS = HERE / "schemas" / "output"
 ALL = ("status", "activity", "versions", "check", "av-review", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
        "history-save", "history-diff", "history-restore", "gate", "new", "proxy", "thumbs", "words", "settings", "version", "studio",
        "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage", "settings-keys",
-       "pack-list", "pack-check", "pack-remove", "pack-verify")
+       "pack-list", "pack-check", "pack-remove", "pack-verify", "strategy-add", "strategy-near", "strategy-list")
 PAGE_TOOLS = ("textcheck", "determinism")   # these draw in a headless Chrome: run when the page tools find one (on CI, always)
 
 
@@ -132,11 +132,17 @@ def outputs(vh, p, z, e, has_film, t, browser):
     lock = {"version": 1, "engines": {}, "packs": [{"id": manifest["id"], "pack_version": manifest["pack_version"],
             "tier": manifest["tier"], "layer": "linked", "sha256": packs_lock.digest(pack), "used_for": ["taste:example.md"]}]}
     write(Path(z) / packs_lock.LOCK, json.dumps(lock))
+    strategy_project, strategy_ledger = f"{t}/signal-timing", f"{t}/strategy"
+    write(f"{strategy_project}/BRIEF.md", "# BRIEF: Signal timing\n\n## Content\n- Purpose: Trace the signal\n- Audience: Lab students\n")
     runs = [("status", ["status", p]), ("status", ["status", z]), ("activity", ["activity", p]), ("activity", ["activity", z]), ("versions", ["versions", p]),
             ("commands", ["commands"]), ("commands", ["commands", "--stage", "8"]), ("av-review", ["av-review", "--prices"]),
             ("pack-list", ["pack", "list", "--kind", "taste"]), ("pack-check", ["pack", "check", str(pack)]),
             ("pack-verify", ["pack", "verify", z]), ("pack-verify", ["pack", "verify", p]),
             ("pack-remove", ["pack", "remove", manifest["id"]]), ("pack-verify", ["pack", "verify", z]), ("status", ["status", z]),
+            ("strategy-add", ["strategy", "add", strategy_project, "--chosen-card", "B", "--rejected", "A:Slow start",
+                              "--critic-pick", "B", "--post-views", "0", "--ledger", strategy_ledger]),
+            ("strategy-near", ["strategy", "near", "--purpose", "Trace the signal", "--ledger", strategy_ledger]),
+            ("strategy-list", ["strategy", "list", "--ledger", strategy_ledger]),
             ("edit-list", ["edit", "list", e]), ("edit-build", ["edit", "build", e]), ("assets-list", ["assets", "list", p]), ("artifacts-list", ["artifacts", "list", p]),
             ("artifacts-list", ["artifacts", "list", z]), ("projects", ["projects"]), ("cancel", ["cancel", p]), ("timeline", ["timeline", p, "--resolved"]), ("timeline", ["timeline", z, "--resolved"]), ("timeline", ["timeline", e, "--resolved"]), ("history", ["history", "list", p]),
             ("history-save", ["history", "save", p]), ("history-diff", ["history", "diff", p]), ("history-restore", ["history", "restore", p, "NOTES.md", "--at", "s1"]), ("gate", ["gate", z, "1", "--page"]), ("new", ["new", "math", "ci-contract-too"]),
@@ -211,6 +217,8 @@ def failures(t, p, browser):
         ("new", 2, "usage", False), ("new short", 2, "usage", False), ("new nope x", 2, "usage", True), ("new short x --bogus", 2, "usage", True), ("new short x --effort nope", 2, "usage", True),
         ("new short x --from nope", 2, "no_project", True), ("new math ci-contract", 1, "exists", True),
         ("pack verify", 2, "usage", True), (f"pack verify {plain}", 2, "no_project", True),
+        ("strategy", 2, "usage", False), ("strategy bogus", 2, "usage", True), ("strategy add nope", 2, "no_project", True),
+        ("strategy near --top 0", 2, "usage", True), ("strategy near", 2, "usage", True), (f"strategy add {broken}", 1, "invalid", True),
         ("nope", 2, "usage", True), ("statu", 2, "usage", True),
         ("cancel", 2, "usage", False), ("cancel nope", 2, "no_project", True), (f"cancel {p} 7-7", 2, "not_found", True),
         ("timeline nope --resolved", 2, "no_project", False), (f"timeline {plain} --resolved", 2, "no_project", False), (f"timeline {p} xx! --resolved", 2, "usage", False),
@@ -317,7 +325,8 @@ def main(argv):
             if "\033" in msg or msg not in r.stderr.replace(NO_COLOUR, ""):
                 bad.append(f"{args} --json: the message is not the line a person reads: {msg[:120]!r} / {r.stderr[-160:]!r}")
             q = vh(*a)
-            if q.returncode != want or not q.stderr.strip() or (same and msg not in q.stderr.replace(NO_COLOUR, "")) or (('"error"' in q.stdout) != (a[:2] == ["desk", "data"])):
+            wrong_stdout = bool(q.stdout) if a[0] == "strategy" else (('"error"' in q.stdout) != (a[:2] == ["desk", "data"]))
+            if q.returncode != want or not q.stderr.strip() or (same and msg not in q.stderr.replace(NO_COLOUR, "")) or wrong_stdout:
                 bad.append(f"{args}: exit {q.returncode} (want {want}), stdout {q.stdout[:120]!r}, stderr {q.stderr[-160:]!r}")
         # a skeleton: --init says where, once, and then it exists; its placeholders refuse the page
         n += 3

@@ -336,14 +336,15 @@ def write_ledger(path, d):
             os.unlink(tmp)
 
 
-def read_jsonl(path, said=None):
+def read_jsonl(path, said=None, *, validate=None):
     """A library's records: the last line of each id, in the order the ids first came. A line that is not a JSON object is
-    skipped (said)."""
+    skipped (said). If given, validate(record) returns problems that also exclude a line before it supersedes an ID."""
+    path = Path(path)
     out = {}
     try:
-        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
     except OSError as e:
-        raise LedgerError(f"{path} cannot be read ({e})")
+        raise LedgerError(f"{path.as_posix()} cannot be read ({e})")
     for n, line in enumerate(lines, 1):
         if not line.strip():
             continue
@@ -352,20 +353,30 @@ def read_jsonl(path, said=None):
         except ValueError:
             r = None
         if not isinstance(r, dict) or not isinstance(r.get("id"), str):
-            if said is not None:
-                said.append(f"{path}:{n}: not a record, skipped")
+            issue = "not a record"
+        elif validate is not None and (problems := validate(r)):
+            issue = problems[0]
+        else:
+            out[r["id"]] = r
             continue
-        out[r["id"]] = r
+        if said is not None:
+            said.append(f"{path.as_posix()}:{n}: {issue}, skipped")
     return list(out.values())
 
 
 def append_jsonl(path, rec):
-    """One record appended to a library's ledger.jsonl: one write, O_APPEND (several writers never interleave lines)."""
+    """One record appended to a library's ledger.jsonl: binary O_APPEND write-all (several writers never interleave lines)."""
     data = (json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags, 0o644)
     try:
-        os.write(fd, data)
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError(f"{Path(path).as_posix()}: short write appending JSONL record")
+            view = view[written:]
     finally:
         os.close(fd)
 

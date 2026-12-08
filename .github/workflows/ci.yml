@@ -172,7 +172,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python -m py_compile tools/cli.py tools/plugin_version.py tools/doctor.py tools/readpath.py tools/proxy.py tools/audio/tts.py tools/ovh_filelock.py tools/procutil.py tools/platform_env.py tools/keys.py tools/settings.py tools/history.py tools/versions.py tools/clean.py tools/activity.py tools/standing.py tools/cancel.py tools/fonts.py tools/hf.py tools/assets/budget.py tools/assets/ledger.py tools/assets/image.py tools/audio/mixstate.py tools/scout/refs.py tools/web/web.py
           python -m py_compile tools/bench/bench.py tools/bench/bench_io.py tools/bench/measurement.py tools/bench/blind_review.py tools/bench/comparison.py
-          python -m py_compile tools/av_review.py
+          python -m py_compile tools/av_review.py tools/strategy.py
           node --check tools/textcheck/browser.mjs
           node --check tools/web/chrome.mjs
           node --check tools/film/host.mjs
@@ -187,6 +187,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python tools/ci/py/static_checks/portable_primitives.py
           python tools/ci/py/static_checks/bench_portable.py
+          python tools/ci/py/static_checks/strategy_portable.py
       - name: Run native Win64 WebSocket CDP and headless Chrome/Edge checks
         if: steps.scope.outputs.run_e2e == 'true'
         shell: pwsh

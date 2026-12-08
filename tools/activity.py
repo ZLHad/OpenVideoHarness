@@ -91,6 +91,7 @@ _KEY_STARTS = r"sk-|sk_|AIza|AQ\.|ghp_|gho_|ghu_|ghs_|github_pat_|glpat-|xox[abp
 _KEY_START = re.compile(_KEY_STARTS)
 _KEY_INSIDE = re.compile(r"(^|[^A-Za-z0-9])((?:" + _KEY_STARTS + r")[A-Za-z0-9_.+/=-]{8,})")
 _WORD = re.compile(r"""(["'(\[{<]*)(.*?)(["')\]}>,;:.!?]*)""", re.S)
+_SPACE = re.compile(r"(\s+)")
 
 
 def keyish(v):
@@ -133,7 +134,7 @@ def _value(v, pname):
     if m and _SECRET.search(m.group(1)):
         w = m.group(1) + ": …"
     if w == v and not os.path.exists(w):
-        if re.search(r"\s", w):   # free text (a --note)
+        if _SPACE.search(w):   # free text (a --note)
             return scrub(w)
         if pname == w or pname.endswith("-" + w):
             return w
@@ -171,7 +172,7 @@ def scrub(text):
     log = os.environ.get("OVH_ACTIVITY_LOG") or ""
     pname = os.path.basename(os.path.dirname(os.path.dirname(log)))
     out, hide = [], False
-    for i, w in enumerate(re.split(r"([ \t\r\n]+)", str(text))):
+    for i, w in enumerate(_SPACE.split(str(text))):
         if i % 2 or not w:   # the white space as it was: a message's lines stay lines
             out.append(w)
             continue

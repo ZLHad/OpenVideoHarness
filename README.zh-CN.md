@@ -283,7 +283,7 @@ curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install
 
 ## 工具一览
 
-工具跟着做片子的顺序走：想、找料、做、查和交付。下表每个名字都是一条 `bin/vh` 命令；`bin/vh commands` 按流程阶段列出全部 76 条命令，每条命令加 `-h` 看用法。
+工具跟着做片子的顺序走：想、找料、做、查和交付。下表每个名字都是一条 `bin/vh` 命令；`bin/vh commands` 按流程阶段列出全部 77 条命令，每条命令加 `-h` 看用法。
 
 | | 命令 | 做什么 |
 |---|---|---|
@@ -310,6 +310,8 @@ curl -fsSL https://raw.githubusercontent.com/ZLHad/OpenVideoHarness/main/install
 | | `av-review` | 用 Gemini 评审视频的画面和声音，记录五项评分及带时间戳的发现 |
 | | `render` | 分块并行渲 MP4，中断了能续渲，每次渲染都留一个版本 |
 | | `patch` · `versions` | 只重画成片里的几秒；对比各版渲染，或者退回某一版 |
+| | `looks` | 在本地记录影片的画面和声音做法，方便跨片比较 |
+| | `strategy` | 在本地记录创作决策、查找相近项目并统计策略复核一致率 |
 | | `deliver` · `clean` | 出上传用的版本；清掉做完的项目里的中间文件 |
 | | `artifacts` | 项目里每种文件是什么、谁写的；这支片子有什么、缺什么、什么过期了 |
 | | `projects` · `cancel` · `history` | 所有项目和各自到哪了；停下一条正在跑的命令，并在记录里写清楚；你和 agent 写的文本的退路 |

@@ -19,7 +19,8 @@ def source_problems(folder, files, roots):
         rel = f.relative_to(folder)
         kinds = {kind for kind in pack_roots.WIRED if kind in roots and f.is_relative_to(roots[kind])}
         suffix = f.suffix.lower()
-        if not kinds or (suffix not in SCRIPT and not ("recipes" in kinds and suffix == ".md")):
+        markdown = suffix == ".md" and kinds.intersection(("recipes", "taste", "domains"))
+        if not kinds or (suffix not in SCRIPT and not markdown):
             continue
         try:
             text = pack_roots.read_file(f, root=folder).decode("utf-8")

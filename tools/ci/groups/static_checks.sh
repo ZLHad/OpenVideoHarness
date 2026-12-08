@@ -100,6 +100,7 @@ AWK
   if out=$(python3 "$ROOT/tools/ci/py/static_checks/cli_portable.py" 2>&1 </dev/null); then ok "cli portable: $out"; else echo "$out"; bad "cli portable"; fi
   if out=$(python3 "$ROOT/tools/ci/py/static_checks/packs_portable.py" 2>&1 </dev/null); then ok "packs portable: $out"; else echo "$out"; bad "packs portable"; fi
   if out=$(python3 "$ROOT/tools/ci/py/static_checks/bench_portable.py" 2>&1 </dev/null); then ok "bench portable: $out"; else echo "$out"; bad "bench portable"; fi
+  if out=$(python3 "$ROOT/tools/ci/py/static_checks/strategy_portable.py" 2>&1 </dev/null); then ok "strategy portable: $out"; else echo "$out"; bad "strategy portable"; fi
   if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
     if out=$(python3 "$ROOT/tools/ci/py/static_checks/av_review_portable.py" 2>&1 </dev/null); then ok "av-review portable: $out"; else echo "$out"; bad "av-review portable"; fi
   else skip "av-review portable" "needs ffmpeg and ffprobe"; fi

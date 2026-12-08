@@ -14,7 +14,7 @@ CORE = HERE.parent
 BUILTIN = "@core/builtin"
 KINDS = ("styles", "components", "recipes", "types", "domains", "sounds", "providers", "taste")
 BUILTIN_KINDS = ("styles", "components", "recipes", "types", "taste")
-WIRED = (*BUILTIN_KINDS, "sounds")
+WIRED = (*BUILTIN_KINDS, "sounds", "domains")
 OPEN_LICENSES = {"CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "MIT", "Apache-2.0", "BSD-2-Clause",
                  "BSD-3-Clause", "OFL-1.1", "ISC"}
 ID = re.compile(r"@[a-z0-9-]+/[a-z0-9-]+")
@@ -480,13 +480,13 @@ def item_paths(kind, root, *, builtin=False):
             for d in _dirs(root):
                 if not d.name.startswith(("_", ".")):
                     yield d.name, d / "TYPE.md"
-    elif kind in ("recipes", "taste"):
+    elif kind in ("recipes", "taste", "domains"):
         if plain_dir(root):
             for f in sorted(files_under(root)):
                 if f.suffix != ".md" or not _plain_file(f):
                     continue
                 rel = f.relative_to(root)
-                if kind == "taste":
+                if kind in ("taste", "domains"):
                     yield rel.as_posix(), f
                 elif not not_a_recipe(rel):
                     yield f.stem, f
