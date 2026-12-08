@@ -2582,21 +2582,24 @@
       ],
       "writes": [
         "<project>/out/check/<name>.av-review.json (or --out FILE)",
+        "<project>/out/check/<name>.av-review.raw.json (a paid reply that is no valid review, kept with what it cost)",
         "<project>/assets/spend.jsonl (live calls held at the estimate and settled at their cost)"
       ],
       "usage": [
         {
-          "synopsis": "av-review <video|project> [--model gemini-2.5-flash|gemini-2.5-pro] [--focus TEXT] [--out FILE] [--max-mb 15] [--dry-run] [--offline DIR] [--json]",
+          "synopsis": "av-review <video|project> [--model gemini-3.8-flash|gemini-3.1-pro-preview] [--focus TEXT] [--out FILE] [--max-mb 14] [--dry-run] [--offline DIR] [--json]",
           "text": [
             "Review sound and picture alignment, the narration mix, the opening hook, visual progression and the ending.",
             "The record has scores, summary, counts, findings and watch_points. For a standalone video it is saved beside the source.",
+            "A live call holds the most it can cost (the whole output cap) and settles at the usage Gemini reports, priced by the call's UTC date.",
+            "--max-mb is the raw size whose base64 fits Gemini's 20 MB inline request; a larger film is made smaller first.",
             "--dry-run shows the estimate and budget verdict. --offline uses a recorded response at zero spend and checks the project budget.",
             "Live reviews send the video and an excerpt of BRIEF.md to Gemini. --json prints the record or estimate to stdout."
           ]
         },
         {
           "synopsis": "av-review --prices [--json]",
-          "text": ["Models, USD per million tokens and video and audio token rates used in estimates."]
+          "text": ["Models, USD per million tokens by date (and pro's long-context tier), the pricing page and the token rates used in estimates."]
         }
       ]
     },
