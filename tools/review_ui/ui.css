@@ -149,7 +149,7 @@ code,kbd,samp,pre,.kbd,.cmd,.hint{text-transform:none;letter-spacing:normal}   /
 
 /* strategy review note beside or under the concept cards */
 .g-critic{border:1px solid var(--rule-2);border-left:3px solid var(--agent);background:var(--panel-2);border-radius:var(--r-card);padding:12px 14px;display:grid;gap:6px}
-.g-critic .g-h{margin:0;color:var(--agent)}
+.g-critic .g-h{margin:0;color:var(--agent);flex-wrap:wrap;gap:4px 10px}
 .g-critic .g-h .meta{color:var(--ink-3);font-weight:400;text-transform:none;letter-spacing:normal}
 .g-critic-pick{margin:0;font:500 var(--fs-small)/1.45 var(--sans);color:var(--ink-hi)}
 .g-critic-pick .k{color:var(--ink-3);font-weight:400;margin-right:6px}
@@ -301,7 +301,7 @@ details.fold{border-bottom:1px solid var(--rule)}   /* a fold of the page; a lon
   .g-body.has-side{display:flex;flex-direction:column;align-items:stretch}
   .g-body.has-side>.g-main{display:contents}
   .g-main>*{order:3;min-width:0}
-  .g-main>:first-child,.g-main>.g-stage,.g-main>.g-dec.wide{order:1}
+  .g-main>:first-child,.g-main>.g-stage,.g-main>.g-dec.wide,.g-main>.g-critic{order:1}
   .g-side{position:static;order:2}
 }
 @media (max-width:640px){

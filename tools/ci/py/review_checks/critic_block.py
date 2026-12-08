@@ -110,16 +110,29 @@ def check_rendering(project, lang, data):
         ({"by": c["by"]}, "", True),
         ({"pick": c["pick"]}, pick, True),
         ({"summary": c["summary"]}, summary, True),
+        ({"pick": "A\nor B", "summary": "line1\nline2"}, f'{labels["critic_pick"]} A or B{why}line1 line2', True),
+        ({"by": 2, "pick": 1, "summary": 42}, f'{labels["critic_pick"]} 1{why}42', True),
     ):
         chat = publish(dict(base, critic=value))
         assert chat == (baseline.replace(page_line, f"{prefix}{note}\n{page_line}", 1) if note else baseline), chat
         assert (BLOCK in page.read_text(encoding="utf-8")) == visible, value
 
+    # included critic passes once filled, and an unfilled critic placeholder blocks gate/review
+    inc = folder / "critic-inc.json"
+    inc.write_text(json.dumps({"critic": c}, ensure_ascii=False), encoding="utf-8")
+    chat = publish(dict(base, include="out/review/critic-inc.json"))
+    assert chat == baseline.replace(page_line, f"{prefix}{pick}{why}{summary}\n{page_line}", 1), chat
+    assert BLOCK in page.read_text(encoding="utf-8")
+    inc.write_text(json.dumps({"critic": {"summary": "{fill in: verdict}"}}, ensure_ascii=False), encoding="utf-8")
+    vh("gate", project, "1", "--page", code=2)
+    inc.unlink()
+
 
 def check_invalid(project, good, bad):
     folder = project / "out/review"
     for value, field in ((bad, "critic.cautions"), (dict(good, critic="bad"), "critic"),
-                         (dict(good, critic={"questions": "nope"}), "critic.questions")):
+                         (dict(good, critic={"questions": "nope"}), "critic.questions"),
+                         (dict(good, critic={"pick": True}), "critic.pick")):
         assert problems(SCHEMA, value), value
         (folder / "gate-1.json").write_text(json.dumps(value), encoding="utf-8")
         result = vh("review", project, "1", code=2)
@@ -134,6 +147,7 @@ def main():
     for lang in WORDS:
         project = project_for(f"standard-{lang}", "standard", lang)
         check_skeleton(project, "standard", lang)
+        check_skeleton(project_for(f"studio-{lang}", "studio", lang), "studio", lang)
         check_skeleton(project_for(f"quick-{lang}", "quick", lang), "quick", lang)
         check_rendering(project, lang, good)
     check_invalid(project_for("invalid", "standard", "en"), good, bad)
@@ -142,13 +156,26 @@ def main():
         assert {key: words[lang].get(key) for key in labels} == labels, lang
     for effort in ("quick", "standard", "studio"):
         assert "策略复核与读稿" in vh("effort", effort).stdout, effort
+    css = (root / "tools/review_ui/ui.css").read_text(encoding="utf-8")
+    assert ".g-main>.g-critic{order:1}" in css, "narrow-viewport order does not keep .g-critic above .g-side"
+    sec9 = vh("know", "--show", "playbook/09-narrative.md#9.").stdout
+    sec91 = vh("know", "--show", "playbook/09-narrative.md#9.1").stdout
+    assert "长片分章交给 subagent" in sec9 and "长片分章交给 subagent" not in sec91, "9.1 swallowed section 9's closing paragraph"
     for notes in (
         '## 关卡 ① 立意和大纲\n- 定了：待定　改了：无\n- 策略复核：倾向 B（「先从海边讲」）\n',
         '## 关卡 ① 立意和大纲\n- 定了：　改了：\n- 策略复核（独立新会话）：倾向 B（「先从海边讲」）\n',
-        '## Gate 1\n- Decided:\n- Strategy review (fresh session): favors B ("Start on the shore")\n',
+        '## 关卡 ① 立意和大纲\n- 定了：　改了：\n- **策略复核**（独立新会话）：倾向 B（「先从海边讲」）\n',
+        '## 关卡 ① 立意和大纲\n- 定了：　改了：\n- 策略复核 · 倾向 B（「先从海边讲」）\n',
+        '## 关卡 ① 立意和大纲\n- 定了：　改了：\n- 策略 Critic：倾向 B（「先从海边讲」）\n',
+        '## 关卡 ① 立意和大纲\n- 定了：　改了：\n- 策略复核：\n  - 倾向 B（「先从海边讲」）\n',
+        '## 关卡 ① 立意和大纲\n- 定了：　改了：\n- 策略复核：倾向 B\n  理由：「先从海边讲」更贴合目的\n',
+        '## Gate 1\n- Decided:\n- **Strategy review** (fresh session): favors B ("Start on the shore")\n',
+        '## Gate 1\n- Decided:\n- Strategy critic: favors B ("Start on the shore")\n',
     ):
         assert gate1(notes) == (False, False), f"the strategy review counted as the person's decision or words: {notes!r}"
         assert gate1_words(notes) is None, f"the strategy review counted as gate1_words: {notes!r}"
+    assert gate1('## 关卡 ① 立意和大纲\n- 原话："策略复核：说得对，选 B"\n- 定了：立意卡 B\n') == (True, True)
+    assert gate1('## 关卡 ① 立意和大纲\n- 策略复核：倾向 B\n  理由：「先从海边讲」\n- "就选 B"\n') == (False, True)
 
 
 if __name__ == "__main__":

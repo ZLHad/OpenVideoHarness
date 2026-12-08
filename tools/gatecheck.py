@@ -58,7 +58,7 @@ NOT_YET = re.compile(r"^\s*(待|等|未|pending|tbd|undecided|not\b|to be decide
 YES = re.compile(r"^\s*(?:(?:own|review|delegate|agent)\S*\s*[：:，,]?\s*)?(?:已定|定了|选定|改了|通过|decided|chosen|settled|approved)", re.I)
 PENDING_LINE = re.compile(r"待定|待确认|待人|等人|等用户|未定|未拍板|(?<![按照纳])推荐|propos|pending|tbd|not decided|[?？]\s*$", re.I)
 LABEL = re.compile(rf"^\s*(?:{LIST}\s+)?(?:\*\*)?(?:页面|Page|我的理解|理解|agent|下一步|Next|改了|Changed|"
-                   r"(?:策略复核|Strategy review)(?:\s*[（(][^）)]*[）)])?(?:\*\*)?\s*[：:])", re.I)   # other fields in a review record
+                   r"(?:策略复核|策略\s*Critic|Strategy\s+(?:review|critic))(?:\*\*)?(?:\s*[（(][^）)]*[）)])?(?:\*\*)?\s*[：:·])", re.I)   # other fields in a review record
 
 
 def strip_comments(text):
@@ -118,11 +118,17 @@ def effort_of(project):
 def record(lines):
     """(decided, the person's words there) in one REVIEW.md section's [(line, inside a code block)]."""
     decided = said = False
+    label_indent = None
     for i, (line, code) in enumerate(lines):
         if code:
             continue
+        expanded = line.expandtabs(4)
+        indent = len(expanded) - len(expanded.lstrip(" "))
+        if line.strip() and label_indent is not None and indent <= label_indent:
+            label_indent = None
         m = SAID.match(line)
         if m:
+            label_indent = None
             if says(m.group(1).strip("\"“”「」『』")):
                 said = True
             else:   # the words under it: a code block (the desk writes one) or a > quote
@@ -132,7 +138,11 @@ def record(lines):
                     if ncode or nxt.lstrip().startswith(">"):
                         said = said or says(nxt.lstrip(" >"))
                     break
-        elif not DECIDED.match(line) and not LABEL.match(line) and any(says(q) for q in QUOTE.findall(line)):
+        elif DECIDED.match(line):
+            label_indent = None
+        elif LABEL.match(line):
+            label_indent = indent
+        elif label_indent is None and any(says(q) for q in QUOTE.findall(line)):
             said = True   # the person's words quoted in the section ("- 10-08（看完第一版）：“…”"), not in a decision line
         if BOXES.match(line):
             decided = True; continue

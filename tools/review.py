@@ -1110,13 +1110,16 @@ class Page:
                 lines.append(f"   {both}")
         c = self.d["critic"]
         if c and (c["pick"] or c["summary"]):
-            if c["pick"]:
-                note = f'{t["critic_pick"]} {plain(c["pick"])}'
-                if c["summary"]:
-                    note += t["why"].format(w=plain(c["summary"]))
+            one = lambda s: re.sub(r"\s+", " ", plain(s)).strip()
+            pick, summary = one(c["pick"]), one(c["summary"])
+            if pick:
+                note = f'{t["critic_pick"]} {pick}'
+                if summary:
+                    note += t["why"].format(w=summary)
             else:
-                note = plain(c["summary"])
-            lines.append(f'{t["critic"]}{t["colon"]}{note}')
+                note = summary
+            if note:
+                lines.append(f'{t["critic"]}{t["colon"]}{note}')
         lines.append(f'{t["page"]}{t["colon"]}{page_path}')
         return "\n".join(lines)
 
