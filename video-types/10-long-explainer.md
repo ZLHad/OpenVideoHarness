@@ -18,7 +18,7 @@
 长片最贵的是改：定稿之后每改一句都要重配、重渲。所以前面几步都是为了让人早看到、早改。档位和关卡照 CLAUDE.md。
 
 1. **素材和主线（关卡 ①）**：先把数字、原话、物件和出处记进 `NOTES.md`，再定一条让人跟到最后的主线：一个问题、一件事的经过、一个人。大纲和别的片子一样，段数跟片子走、一段一句，段名按内容起（`playbook/09-narrative.md` 第 3 节）；章到分镜时再拆，章名要让没看过片的人也看得懂。
-2. **先排节奏表，再写稿（随关卡 ② 给人看；人点名 `script=own` 时在 E1 停）**：表头是约在几分钟、观众在这里得到什么新东西、在哪一章，写在 `SCRIPT.md` 开头。哪一段很久没有新东西，表上一眼看得出（`playbook/09-narrative.md` 第 5.3 节的"再钩一次"）。句子的写法见 `playbook/09-narrative.md` 第 10 节；字数按 `playbook/04-audio.md` 的语速表倒推，再用配音实测。结尾早点给人看。
+2. **先排结构表，再写稿（`standard` 和 `studio` 在 E1 停）**：`SCRIPT.md` 开头写结构表（`playbook/09-narrative.md` 第 3.1 节）：各段约从几分几秒开始、份量和理由、观众在这里新得到什么、带着什么问题往下走、爆点和铺垫在哪。哪一段很久没有新东西、哪一段的问题断了，表上一眼看得出。句子的写法见 `playbook/09-narrative.md` 第 10 节；字数按 `playbook/04-audio.md` 的语速表倒推，再用试读实测。长片定稿后改一句就要重配、重对时间轴，所以默认 `script=own`：旁白稿在 E1 和人定稿，再正式配音（`playbook/01-pipeline.md` 的导演模式）；人说不用单独看，就改成 `review`，随关卡 ② 给人看。`quick` 照旧 `delegate`。结尾早点给人看。
 3. **配音先于画面**：`bin/vh tts`（要按词挂镜头加 `--align local` 或 `--align gemini`），`bin/vh timeline` 查时间轴，`bin/vh pace` 调句间停顿。长稿要查从头到尾是不是一个声音（`tools/audio/README.md` 的"整段合成"）。
 4. **全片灰卡骨架（关卡 ②）**：先把镜头表写成 `shots.json`（一镜一行，格式见 `bin/vh storyboard -h`；新项目没有它，`bin/vh edit init` 会退出 2），再 `bin/vh edit init` 把它并成 `edit.json`，`bin/vh render` 出片：每镜一张灰卡，写着镜头号、段名、`reads` 和这一镜的秒数，这就是 animatic，之后一镜一镜换上真画面（`engines/EDIT.md`）。每一帧都在的东西（章节进度条、字幕、字体）和前 5 s 在这一关带上实拍的样子，到最后才改就是整片重渲（`playbook/01-pipeline.md`，关卡 ②）。分头做之前再写一张动画词表：每种动画归哪一章（`playbook/01-pipeline.md` 的"长片"）。
 5. **样片（E4）**：片子里有几种做法时，铺开之前各做一小段，一段验一种能力。人的意见默认落到全片，不重做样片（`playbook/01-pipeline.md` 的"长片"）。
@@ -31,7 +31,7 @@
 下面都是起点，换题材可以改。
 
 - **开头只能靠画面**：旁白定稿以后，开头的字就改不动了，所以前 5 s 放进样片，和 `playbook/10-hooks-and-packaging.md` 的钩子一起看。
-- **后半段容易变平**：没有新事件时，一章接一章得出差不多的结论。节奏表上看后半段有没有新东西（`playbook/09-narrative.md` 第 5 节的换挡）。
+- **后半段容易变平**：没有新事件时，一章接一章得出差不多的结论。用结构表看后半段有没有新东西（`playbook/09-narrative.md` 第 5 节的换挡）。
 - **几种素材不能混**：真实资料标出处；概念动画可以简化，不能改含义；生成的画面不冒充资料，观众可能当成史料的就标出来。
 - **全片的约定写下来**：颜色各代表什么、字幕和章节条怎么放，写进 `STYLE.md`，分头做的时候才对得上。
 
@@ -54,7 +54,7 @@
 
 ```text
 + TYPE: long landscape explainer. {length} min, 1920x1080 30fps, narration {TTS | the person's recording} in {zh-CN | en}, canvas-film. Source material: {…}.
-A through-line the viewer can follow to the end; 3–7 segments at gate ①, split at the storyboard into chapters named by their content. Before the script, a pacing table (around when, what is new for the viewer there, which chapter).
+A through-line the viewer can follow to the end; segments at gate ①, split at the storyboard into chapters named by their content. Before the script, a structure table at the top of SCRIPT.md (when, share and why, what is new for the viewer, the question carried forward, each payoff and its setup); the script is settled with the person at E1 before the final recording.
 Voice first: shots, captions and chapters hang on the narration's words. A full-length grey animatic before any polish, with the chapter bar, captions, fonts and the first 5 s as they will be. A short sample of each kind of scene before the chapters fan out.
 What each colour means goes in STYLE.md; real sources, concept animation and generated pictures must not be mistaken for each other. A list of animations by chapter, so chapters made apart do not repeat one.
 Every number, name and quote from NOTES.md, with its source.
@@ -62,7 +62,7 @@ Every number, name and quote from NOTES.md, with its source.
 
 ## 自查重点
 
-- 节奏表：有没有很久没有新东西的地方？
+- 对照结构表查详略、新东西、悬念链和爆点。核心段给足篇幅了吗？后半段的问题与回报还在往前走吗？
 - 前 5 s 的连帧看过了吗（`bin/vh frames <项目> --strip 0:5 --fps 6`）？
 - 跨章联系表里，同一种动画有没有跑两遍？
 - 屏幕上的每个数字，`NOTES.md` 里都有出处吗？
