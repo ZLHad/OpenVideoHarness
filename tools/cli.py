@@ -40,7 +40,7 @@ OWN_HELP_CMDS = frozenset({
     "captions", "readcheck", "review", "storyboard", "rhythm", "edit", "cover-preview", "voices",
     "mix", "recipes", "sfx", "qa", "assets", "cast", "know", "artifacts", "looks", "breakdown",
     "concept", "components", "hf", "footage", "image", "model3d", "hdri", "bgm", "sound", "scout",
-    "ref", "web", "projects", "cancel", "peaks", "history",
+    "ref", "web", "projects", "cancel", "peaks", "history", "av-review",
 })
 
 # Commands that append their own script -h after cmd_usage.
@@ -73,7 +73,7 @@ SUBCMD_SKIP = frozenset({
 PROJECT_NAME_CMDS = frozenset({
     "review", "gate", "storyboard", "rhythm", "clean", "style", "versions", "proxy", "thumbs",
     "peaks", "assets", "footage", "image", "sfx", "bgm", "ref", "scout", "web", "concept",
-    "looks", "check", "cancel", "history",
+    "looks", "check", "av-review", "cancel", "history",
 })
 
 AGENT_NAMES = frozenset({
@@ -239,6 +239,8 @@ def _should_log(cmd, args):
         return "--resolved" not in args
     if cmd == "review":
         return not any(x in ("--body", "--stage", "--words") or x.startswith("--stage=") for x in args)
+    if cmd == "av-review":
+        return not any(x in args for x in ("--prices", "--dry-run", "-h", "--help"))
     if cmd == "history":
         return a1 in ("save", "restore")
     if cmd == "assets":
@@ -2350,6 +2352,7 @@ DISPATCH = {
     "patch": lambda a, act: cmd_film_tool("patch", a, act),
     "versions": lambda a, act: _simple_py("tools/versions.py")(a, act, "versions"),
     "check": cmd_check,
+    "av-review": lambda a, act: _run_py("tools/av_review.py", a),
     "mix": _cmd_mix,
     "qa": _cmd_qa,
     "mux": lambda a, act: _run_py("tools/audio/mux.py", a),

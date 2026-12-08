@@ -1,0 +1,9 @@
+{
+ "v": 1,
+ "responses": [{
+  "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+  "status": 200,
+  "headers": {"content-type": "application/json"},
+  "body": "gemini.json"
+ }]
+}

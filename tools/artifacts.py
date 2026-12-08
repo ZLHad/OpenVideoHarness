@@ -329,6 +329,26 @@ def check_state(r, rel):
     return said(FRESH, f"{c['verdict']}, on {c['video']} as it is")
 
 
+def av_review_state(r, rel):
+    """The video's size and mtime_ns when it was sent for review."""
+    from checkrec import film_changed
+    rec, err = read_json(r.project / rel)
+    if not isinstance(rec, dict) or not isinstance(rec.get("video"), str) or not rec["video"]:
+        return said(NOT_CHECKED, err or "it names no video")
+    video = r.project / rec["video"]
+    try:
+        changed = film_changed(rec, video.stat())
+    except FileNotFoundError:
+        return said(STALE_, f"{rec['video']} is gone")
+    except (OSError, ValueError):
+        return said(NOT_CHECKED, f"cannot read {rec['video']}")
+    if changed is None:
+        return said(NOT_CHECKED, "it keeps no size and mtime_ns")
+    if changed:
+        return said(STALE_, f"{rec['video']} changed since the review (bin/vh av-review it again)")
+    return said(FRESH, f"reviewed {rec['video']} as it is")
+
+
 def cues_state(r, rel):
     """The sha256 values bin/vh cues --save kept against the files now."""
     f = r.project / rel
@@ -509,6 +529,7 @@ def ledger_state(r, _rel):
 
 
 STALE = {"captions": captions_state, "captions-srt": captions_state, "mix": mix_state, "mix-record": mix_state, "check-record": check_state, "cues": cues_state,
+         "av-review-record": av_review_state,
          "render": film_state, "film-final": film_state, "mux-record": mux_state, "deliver-copy": deliver_state, "deliver-record": deliver_state,
          "proxy": proxy_state, "thumbs": thumbs_state, "peaks": peaks_state, "versions-record": versions_state, "edit-resolved": resolved_state,
          "cast-record": cast_state, "ledger": ledger_state}

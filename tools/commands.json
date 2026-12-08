@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 6,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs.",
+  "interface": 7,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record.",
   "stages": [
     {
       "id": "env",
@@ -2566,6 +2566,40 @@
             "evidence and whether confirmed.json covers it (tools/checkrec.py), and its remedies; the exit status is the same.",
             "After the lines, the ways out of what it found: a recipe filter, a command or a doc for each kind (tools/remedies.json)"
           ]
+        }
+      ]
+    },
+    {
+      "name": "av-review",
+      "summary": "Review a rendered film's picture and sound with Gemini. Saves five scores, timestamped findings and moments to watch or listen to again.",
+      "when": "after rendering a draft or final film, when reviewing its sound and picture together",
+      "stages": ["7", "8"],
+      "reads": [
+        "<video> or the project's newest MP4 in the first populated group: out/final/, out/final*.mp4, out/draft*.mp4, out/*.mp4",
+        "<project>/BRIEF.md (context and Budget), LOCAL.md (default budget)",
+        "<project>/assets/spend.jsonl (spent and held against the budget)",
+        "GEMINI_API_KEY via tools/keys.py; --offline DIR reads DIR/responses.json instead"
+      ],
+      "writes": [
+        "<project>/out/check/<name>.av-review.json (or --out FILE)",
+        "<project>/out/check/<name>.av-review.raw.json (a paid reply that is no valid review, kept with what it cost)",
+        "<project>/assets/spend.jsonl (live calls held at the estimate and settled at their cost)"
+      ],
+      "usage": [
+        {
+          "synopsis": "av-review <video|project> [--model gemini-3.8-flash|gemini-3.1-pro-preview] [--focus TEXT] [--out FILE] [--max-mb 14] [--dry-run] [--offline DIR] [--json]",
+          "text": [
+            "Review sound and picture alignment, the narration mix, the opening hook, visual progression and the ending.",
+            "The record has scores, summary, counts, findings and watch_points. For a standalone video it is saved beside the source.",
+            "A live call holds the most it can cost (the whole output cap) and settles at the usage Gemini reports, priced by the call's UTC date.",
+            "--max-mb is the raw size whose base64 fits Gemini's 20 MB inline request; a larger film is made smaller first.",
+            "--dry-run shows the estimate and budget verdict. --offline uses a recorded response at zero spend and checks the project budget.",
+            "Live reviews send the video and an excerpt of BRIEF.md to Gemini. --json prints the record or estimate to stdout."
+          ]
+        },
+        {
+          "synopsis": "av-review --prices [--json]",
+          "text": ["Models, USD per million tokens by date (and pro's long-context tier), the pricing page and the token rates used in estimates."]
         }
       ]
     },

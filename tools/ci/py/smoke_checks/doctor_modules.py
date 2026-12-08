@@ -34,7 +34,7 @@ txt = doc(); outs += [txt.stdout, txt.stderr]
 if txt.returncode or "\033[31m✗\033[0m node  18.19.0" not in txt.stdout:
     bad.append(f"doctor's text: exit {txt.returncode}, no ✗ for the old node")
 bodies = {"gemini.json": {"models": [{"name": "models/" + n} for n in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.5-transcribe",
-                                                                       "gemini-nano-banana-2.1", "gemini-3-pro-image", "lyria-3.5")]},
+                                                                       "gemini-nano-banana-2.1", "gemini-3-pro-image", "lyria-3.5", "gemini-3.8-flash")]},
           "minimax.json": {"base_resp": {"status_code": 1004, "status_msg": "login fail"}},
           "dashscope.json": {"error": {"message": "Incorrect API key provided: " + keys["DASHSCOPE_API_KEY"][:9] + "**********"
                                        + keys["DASHSCOPE_API_KEY"][-6:], "code": "invalid_api_key"}}}
@@ -47,7 +47,7 @@ json.dump({"v": 1, "responses": [
     open(os.path.join(rec, "responses.json"), "w"))
 p = doc("--json", "--probe", "--offline", rec); outs += [p.stdout, p.stderr]
 pr = {x["name"]: x["probe"] for x in json.loads(p.stdout)["modules"] if x["probe"]}
-if pr.get("gemini", {}).get("state") != "ok" or "6 models" not in pr["gemini"]["note"] \
+if pr.get("gemini", {}).get("state") != "ok" or "7 models" not in pr["gemini"]["note"] \
         or pr.get("minimax", {}).get("state") != "failed" or "1004" not in pr["minimax"]["note"] or "MINIMAX_BASE_URL" not in pr["minimax"]["note"] \
         or pr.get("dashscope", {}).get("state") != "failed" or "HTTP 401 with DASHSCOPE_API_KEY (invalid_api_key)" != pr["dashscope"]["note"] \
         or pr.get("elevenlabs", {}).get("state") != "skipped":

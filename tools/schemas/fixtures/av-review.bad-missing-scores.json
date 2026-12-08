@@ -1,0 +1,21 @@
+{
+ "version": 1,
+ "tool": "bin/vh av-review",
+ "mode": "review",
+ "video": "out/final.mp4",
+ "project": "/example/film",
+ "record": "out/check/final.av-review.json",
+ "t": 1796742000.0,
+ "at": "2026-12-08T23:00:00+0800",
+ "size": 123456,
+ "mtime_ns": 1796742000000000000,
+ "model": "gemini-3.8-flash",
+ "duration": 2.0,
+ "has_audio": true,
+ "replayed": true,
+ "cost": {"amount": 0, "currency": "USD", "source": "offline"},
+ "counts": {"fail": 0, "warn": 0, "info": 0},
+ "summary": "The ending resolves the opening.",
+ "findings": [],
+ "watch_points": []
+}
