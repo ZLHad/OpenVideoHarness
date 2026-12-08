@@ -49,6 +49,7 @@ LOCAL.example.md            plumbing_checks smoke_checks review_checks cancel_ch
 skills/**                   smoke_checks cancel_checks assets_checks scout_checks web_checks model3d_checks
 
 # tools a few groups reach
+tools/bench/**              static_checks
 tools/model3d/**            model3d_checks
 tools/words.py              cancel_checks words_checks
 tools/components.py         components_checks hdri_checks

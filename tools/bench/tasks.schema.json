@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenVideoHarness internal benchmark task catalog",
+  "type": "object",
+  "required": ["version", "tasks"],
+  "properties": {
+    "version": {"type": "integer", "enum": [1]},
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "suite", "title", "prompt", "purpose_hint", "contrast_pair", "expected_aspect", "effort", "has_narration", "tags"],
+        "properties": {
+          "id": {"enum": ["H", "P", "S", "R1", "R2", "T", "E"]},
+          "suite": {"enum": ["core", "extended"]},
+          "title": {"type": "string", "pattern": "\\S"},
+          "prompt": {"type": "string", "pattern": "\\S"},
+          "purpose_hint": {"type": "string", "pattern": "\\S"},
+          "contrast_pair": {"type": ["string", "null"], "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+          "expected_aspect": {"enum": ["portrait", "landscape"]},
+          "effort": {"enum": ["quick", "standard"]},
+          "has_narration": {"type": "boolean"},
+          "tags": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"}}
+        }
+      }
+    }
+  }
+}
