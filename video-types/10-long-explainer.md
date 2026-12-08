@@ -18,7 +18,7 @@
 长片最贵的是改：定稿之后每改一句都要重配、重渲。所以前面几步都是为了让人早看到、早改。档位和关卡照 CLAUDE.md。
 
 1. **素材和主线（关卡 ①）**：先把数字、原话、物件和出处记进 `NOTES.md`，再定一条让人跟到最后的主线：一个问题、一件事的经过、一个人。大纲和别的片子一样，段数跟片子走、一段一句，段名按内容起（`playbook/09-narrative.md` 第 3 节）；章到分镜时再拆，章名要让没看过片的人也看得懂。
-2. **先排结构表，再写稿**。在 `SCRIPT.md` 开头写各段约从几分几秒开始、份量与理由、观众新得到什么、带着什么问题往下走，以及爆点和铺垫（`playbook/09-narrative.md` 第 3 节）。写句子见同一篇第 10 节，字数按 `playbook/04-audio.md` 的语速表倒推，用试读实测。按 `playbook/01-pipeline.md` 的导演模式，`standard` 和 `studio` 的长旁白片在重配、改轴代价高时默认 `script=own`，在 E1 定稿再正式配音。`script=review` 时随关卡 ② 或 ③ 过目。审稿时把结尾一并给人看。`quick` 默认 `delegate`，对话里的要求或 `Director:` 优先。
+2. **先排结构表，再写稿（`standard` 和 `studio` 在 E1 停）**：`SCRIPT.md` 开头写结构表（`playbook/09-narrative.md` 第 3.1 节）：各段约从几分几秒开始、份量和理由、观众在这里新得到什么、带着什么问题往下走、爆点和铺垫在哪。哪一段很久没有新东西、哪一段的问题断了，表上一眼看得出。句子的写法见 `playbook/09-narrative.md` 第 10 节；字数按 `playbook/04-audio.md` 的语速表倒推，再用试读实测。长片定稿后改一句就要重配、重对时间轴，所以默认 `script=own`：旁白稿在 E1 和人定稿，再正式配音（`playbook/01-pipeline.md` 的导演模式）；人说不用单独看，就改成 `review`，随关卡 ② 给人看。`quick` 照旧 `delegate`。结尾早点给人看。
 3. **配音先于画面**：`bin/vh tts`（要按词挂镜头加 `--align local` 或 `--align gemini`），`bin/vh timeline` 查时间轴，`bin/vh pace` 调句间停顿。长稿要查从头到尾是不是一个声音（`tools/audio/README.md` 的"整段合成"）。
 4. **全片灰卡骨架（关卡 ②）**：先把镜头表写成 `shots.json`（一镜一行，格式见 `bin/vh storyboard -h`；新项目没有它，`bin/vh edit init` 会退出 2），再 `bin/vh edit init` 把它并成 `edit.json`，`bin/vh render` 出片：每镜一张灰卡，写着镜头号、段名、`reads` 和这一镜的秒数，这就是 animatic，之后一镜一镜换上真画面（`engines/EDIT.md`）。每一帧都在的东西（章节进度条、字幕、字体）和前 5 s 在这一关带上实拍的样子，到最后才改就是整片重渲（`playbook/01-pipeline.md`，关卡 ②）。分头做之前再写一张动画词表：每种动画归哪一章（`playbook/01-pipeline.md` 的"长片"）。
 5. **样片（E4）**：片子里有几种做法时，铺开之前各做一小段，一段验一种能力。人的意见默认落到全片，不重做样片（`playbook/01-pipeline.md` 的"长片"）。
@@ -54,8 +54,7 @@
 
 ```text
 + TYPE: long landscape explainer. {length} min, 1920x1080 30fps, narration {TTS | the person's recording} in {zh-CN | en}, canvas-film. Source material: {…}.
-A through-line the viewer can follow to the end. Outline it one line per segment, then split it into chapters named by their content. At the top of SCRIPT.md, plan each segment's timing, share and rationale, what is new, what question carries forward, and its payoff and setup.
-In standard and studio, default to script=own and settle the script at E1 before final recording when re-voicing and timeline alignment would be costly. With script=review, include the script on the next review page. Quick defaults to delegate. Follow user or Director overrides.
+A through-line the viewer can follow to the end; segments at gate ①, split at the storyboard into chapters named by their content. Before the script, a structure table at the top of SCRIPT.md (when, share and why, what is new for the viewer, the question carried forward, each payoff and its setup); the script is settled with the person at E1 before the final recording.
 Voice first: shots, captions and chapters hang on the narration's words. A full-length grey animatic before any polish, with the chapter bar, captions, fonts and the first 5 s as they will be. A short sample of each kind of scene before the chapters fan out.
 What each colour means goes in STYLE.md; real sources, concept animation and generated pictures must not be mistaken for each other. A list of animations by chapter, so chapters made apart do not repeat one.
 Every number, name and quote from NOTES.md, with its source.
