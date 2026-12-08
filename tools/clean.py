@@ -5,7 +5,7 @@ usage (via bin/vh clean): python tools/clean.py <project> [--yes] [--delete] [--
 
 Without --yes it only lists (a dry run; --dry-run says so, and wins over --yes). What goes, by kind:
   rebuilt   out/frames, out/check (check frames, contact sheets, storyboard tiles, textcheck crops: the check tools make
-            them again; videos and review records, *.check.json and *.av-review.json, stay), out/proxy (bin/vh proxy and
+            them again; videos and review records, *.check.json and *.av-review*.json, stay), out/proxy (bin/vh proxy and
             thumbs), out/cache (an edit list's chunk cache, bin/vh render), render chunks (.<film>.parts) and patch work
             folders (.<film>.patch),
             node_modules (npm ci brings it back), __pycache__, .venv and venv folders
@@ -419,7 +419,7 @@ def main():
     chk = next((q for q in out.iterdir() if q.name.casefold() == "check" and q.is_dir() and not q.is_symlink()), None) if out.is_dir() else None
     keep_vid = [(d / f).relative_to(root) for d, _, _, fs in walk(chk) for f in fs if Path(f).suffix.lower() in VIDEO] if chk else []
     keep_rec = sorted((d / f).relative_to(root) for d, _, _, fs in walk(chk) for f in fs if f.endswith(".check.json")) if chk else []   # what the film was checked for
-    keep_av = sorted((d / f).relative_to(root) for d, _, _, fs in walk(chk) for f in fs if f.endswith(".av-review.json")) if chk else []
+    keep_av = sorted((d / f).relative_to(root) for d, _, _, fs in walk(chk) for f in fs if f.endswith((".av-review.json", ".av-review.raw.json"))) if chk else []
     own = subprojects(root)
     ledgered = on_ledger(root)
     items = candidates(root, film, keeps + film + [r for r, _, _ in sent] + keep_vid + keep_rec + keep_av + own + ledgered)

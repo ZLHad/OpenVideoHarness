@@ -1973,6 +1973,23 @@
    "doc": "tools/av_review.py"
   },
   {
+   "id": "av-review-raw",
+   "path": "out/check/*.av-review.raw.json",
+   "kind": "file",
+   "format": "json",
+   "stages": ["7", "8"],
+   "purpose": "付费评审没能通过校验时，Gemini 的原始回复和这次花了多少钱，留着查原因",
+   "made_by": "tool",
+   "writers": ["av-review"],
+   "readers": [],
+   "required": null,
+   "version_key": "version",
+   "schema": null,
+   "stale": null,
+   "clean": "stays",
+   "doc": "tools/av_review.py"
+  },
+  {
    "id": "storyboard-sheets",
    "path": "out/check/storyboard/",
    "kind": "folder",

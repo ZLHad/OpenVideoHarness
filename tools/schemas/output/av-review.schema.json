@@ -22,11 +22,7 @@
     "duration": {"type": "number"},
     "has_audio": {"type": "boolean"},
     "replayed": {"type": "boolean"},
-    "cost": {
-     "type": "object",
-     "required": ["amount", "currency", "source"],
-     "properties": {"amount": {"type": "number"}, "currency": {"enum": ["USD"]}, "source": {"enum": ["usage", "estimate", "offline"]}}
-    },
+    "cost": {"$ref": "#/$defs/cost"},
     "counts": {
      "type": "object",
      "required": ["fail", "warn", "info"],
@@ -54,14 +50,16 @@
     "max_mb": {"type": "number"},
     "estimate": {
      "type": "object",
-     "required": ["amount", "currency", "video_tokens", "audio_tokens", "prompt_tokens", "output_tokens"],
+     "description": "The most the call can cost: video and audio at their token rates, the prompt, and a reply that uses the whole output cap.",
+     "required": ["amount", "currency", "video_tokens", "audio_tokens", "prompt_tokens", "output_tokens", "priced"],
      "properties": {
       "amount": {"type": "number"},
       "currency": {"enum": ["USD"]},
       "video_tokens": {"type": "integer"},
       "audio_tokens": {"type": "integer"},
       "prompt_tokens": {"type": "integer"},
-      "output_tokens": {"type": "integer"}
+      "output_tokens": {"type": "integer"},
+      "priced": {"$ref": "#/$defs/priced"}
      }
     },
     "budget": {
@@ -81,17 +79,20 @@
   },
   {
    "type": "object",
-   "required": ["version", "tool", "mode", "checked", "currency", "models"],
+   "required": ["version", "tool", "mode", "checked", "source", "currency", "max_output_tokens", "thinking_level", "models"],
    "properties": {
     "version": {"enum": [1]},
     "tool": {"enum": ["bin/vh av-review"]},
     "mode": {"enum": ["prices"]},
     "checked": {"type": "string"},
+    "source": {"type": "string", "description": "The pricing page the prices were checked against."},
     "currency": {"enum": ["USD"]},
+    "max_output_tokens": {"type": "integer"},
+    "thinking_level": {"type": "string"},
     "models": {
      "type": "object",
-     "required": ["gemini-2.5-flash", "gemini-2.5-pro"],
-     "properties": {"gemini-2.5-flash": {"$ref": "#/$defs/price"}, "gemini-2.5-pro": {"$ref": "#/$defs/price"}}
+     "required": ["gemini-3.8-flash", "gemini-3.1-pro-preview"],
+     "properties": {"gemini-3.8-flash": {"$ref": "#/$defs/price"}, "gemini-3.1-pro-preview": {"$ref": "#/$defs/price"}}
     }
    }
   }
@@ -118,18 +119,71 @@
     "category": {"enum": ["av_sync", "narration_mix", "opening_hook", "slide_deck_risk", "pacing", "ending", "other"]},
     "severity": {"enum": ["fail", "warn", "info"]},
     "message": {"type": "string"},
-    "suggestion": {"type": "string"}
+    "suggestion": {"type": "string"},
+    "clamped": {"type": "boolean", "description": "A time past the film's end was moved to its end."}
    }
   },
   "watch_point": {
    "type": "object",
    "required": ["t", "t1", "why"],
-   "properties": {"t": {"type": "number"}, "t1": {"type": ["number", "null"]}, "why": {"type": "string"}}
+   "properties": {"t": {"type": "number"}, "t1": {"type": ["number", "null"]}, "why": {"type": "string"},
+                  "clamped": {"type": "boolean", "description": "A time past the film's end was moved to its end."}}
+  },
+  "cost": {
+   "type": "object",
+   "description": "A live call holds its estimate, then settles at the usage Gemini reports (usage), or at the estimate when the answer does not say it (estimate). An offline replay costs nothing.",
+   "required": ["amount", "currency", "source"],
+   "properties": {
+    "amount": {"type": "number"},
+    "currency": {"enum": ["USD"]},
+    "source": {"enum": ["usage", "estimate", "offline"]},
+    "estimate": {"type": "number", "description": "The amount held before the call."},
+    "priced": {"$ref": "#/$defs/priced"},
+    "tokens": {
+     "type": "object",
+     "required": ["input", "output", "thoughts"],
+     "properties": {"input": {"type": "integer"}, "output": {"type": "integer"}, "thoughts": {"type": "integer"}}
+    },
+    "over_estimate": {"type": "boolean", "description": "The usage cost more than the hold. The spend log has what it cost."}
+   }
+  },
+  "priced": {
+   "type": "object",
+   "description": "The rates that priced a call: its UTC date, the start of the price period it fell in, the tier (long_context: a prompt over the model's long-context threshold), and USD per 1M input and output tokens.",
+   "required": ["date", "period", "tier", "input", "output"],
+   "properties": {
+    "date": {"type": "string"},
+    "period": {"type": "string"},
+    "tier": {"enum": ["standard", "long_context"]},
+    "input": {"type": "number"},
+    "output": {"type": "number"}
+   }
   },
   "price": {
    "type": "object",
-   "required": ["input", "output", "video_tps", "audio_tps"],
-   "properties": {"input": {"type": "number"}, "output": {"type": "number"}, "video_tps": {"type": "integer"}, "audio_tps": {"type": "integer"}}
+   "description": "A model's token rates for estimates and its price periods, each from its start date (UTC) until the next.",
+   "required": ["video_tps", "audio_tps", "periods"],
+   "properties": {
+    "video_tps": {"type": "integer"},
+    "audio_tps": {"type": "integer"},
+    "periods": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["from", "input", "output"],
+      "properties": {
+       "from": {"type": "string"},
+       "input": {"type": "number"},
+       "output": {"type": "number"},
+       "long_context": {
+        "type": "object",
+        "required": ["above", "input", "output"],
+        "properties": {"above": {"type": "integer"}, "input": {"type": "number"}, "output": {"type": "number"}}
+       }
+      }
+     }
+    }
+   }
   }
  }
 }

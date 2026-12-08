@@ -22,6 +22,20 @@ EXTENDED = ["T", "E"]
 DIMENSIONS = ("concept", "audience_fit", "pacing", "craft", "readability", "motion", "sound", "ending")
 CHECK_SCHEMA = schemalite.load(ROOT / "tools/schemas/output/check.schema.json")
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=")
+CHECKED_NS = 1760000000000000000   # the film's mtime_ns that check_file's records keep (with "size": 256)
+# textcheck.json as tools/textcheck/textcheck.mjs writes it: fail = the failed read + one distinct error; warn = not drawn,
+# unmeasured, bad window, the failed read missing part of its window, the unstable read, a flagged extra line, a caption
+# over a bright picture, one interface span
+TEXTCHECK = {"composition": "index.html", "size": [1080, 1920], "duration": 42, "registry": "texts.json",
+             "options": {"captionClose": 0.3, "samples": 3},
+             "reads": [{"text": "A", "status": "ok", "missingAt": [], "unstable": False},
+                       {"text": "B", "status": "fail", "missingAt": [1.5], "unstable": False},
+                       {"text": "C", "status": "not drawn"}, {"text": "D", "status": "unmeasured", "unstable": True},
+                       {"text": "E", "status": "dom"}, {"text": "F", "status": "bad window"}],
+             "extra": [{"text": "x", "flagged": True}, {"text": "y", "flagged": False}],
+             "captions": [{"text": "c1", "worst": {"close": 0.5}}, {"text": "c2", "worst": {"close": 0.1}}],
+             "ui": {"spans": [{"name": "bar"}], "checked": 3},
+             "errors": [{"t": 1, "msg": "boom\nstack one"}, {"t": 2, "msg": "boom\nstack two"}]}
 
 
 def cli(*args, rc=0, cwd=ROOT):
@@ -110,9 +124,17 @@ def check_file(project, name, *, passes, still=None, opening=None, kinds=(), pri
     return save(project / "out/check" / name, report)
 
 
+def film(path, ns, size=256):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\0" * size)
+    os.utime(path, ns=(ns, ns))
+    return path
+
+
 def make_projects(a, b, secrets):
     ha, hb = (directory / "tasks/H/project" for directory in (a, b))
     private = "\n".join(secrets)
+    label = secrets[6]
     brief = ("# BRIEF\n\n- Effort: quick <!-- note -->\n- **Watch on:** phone\nPace：brisk\n"
              "- Output: 1080x1920, 30 fps, exactly 42s\n\n## Strategy\n讲给通勤时刷视频的人。\n"
              "- Concept (one line): 用冷热两杯水讲气流。\n\n" + private + "\n")
@@ -130,8 +152,20 @@ def make_projects(a, b, secrets):
         save(folder / "final.av-review.json", {"version": 1, "scores": {"concept": concept, "motion": motion, "omitted": True},
              "findings": [{"category": "opening", "severity": "warn", "path": private}, {"category": "opening", "severity": "info"},
                           {"category": project.as_posix(), "severity": private}], "source": private})
-        (folder / f"{project.parents[2].name}-frames.png").write_bytes(PNG)
-    save(ha / "out/check/textcheck/report.json", {"counts": {"fail": 0, "warn": 3}, "findings": [{"severity": "fail"}]})
+        # Pictures that are not contact sheets may carry names (a concept board draws the slug): never packed.
+        for name in (f"{project.parents[2].name}-frames.png", "concept-board.png", "rhythm.png", "cast-final-101010.png",
+                     "scale-fail-1.png"):
+            (folder / name).write_bytes(PNG + label.encode("utf-8"))
+        film(project / "out/final.mp4", CHECKED_NS)
+    # H in A: the final film, checked and unchanged, with a newer draft beside it; the draft's review and sheet are newer.
+    film(ha / "out/draft.mp4", CHECKED_NS + 500 * 10**9)
+    draft_review = save(ha / "out/check/draft.av-review.json", {"version": 1, "scores": {"concept": 1, "motion": 1}})
+    os.utime(draft_review, ns=(CHECKED_NS + 900 * 10**9,) * 2)
+    for name, tag in (("final-sheet-120000.png", b"own"), ("final-sheet-gray-120001.png", b"gray"), ("draft-sheet-130000.png", b"draft")):
+        (ha / "out/check" / name).write_bytes(PNG + b"\0" + tag)
+    # H in B: its final film has no record or sheet of its own, so the draft's are taken and said to be another film's.
+    (hb / "out/check/draft-sheet-100000.png").write_bytes(PNG + b"\0b-draft")
+    save(ha / "out/check/textcheck/textcheck.json", TEXTCHECK)
     save(hb / "out/check/textcheck/textcheck.json", {"reads": [{"status": "fail"}, {"status": "ok"}, None, "bad"]})
     save(ha / "out/check/readcheck.json", {"summary": {"counts": {"fails": ["a"], "warnings": 2}}})
     save(hb / "out/check/readcheck-frame.json", [{"severity": "warn"}, {"severity": "warn"}, {"state": "fail"}, []])
@@ -171,7 +205,13 @@ def check_measurement(a, b, projects):
     assert rows_a["P"]["brief"]["has_strategy_block"] and not rows_a["P"]["brief"]["has_concept"]
     assert not rows_a["S"]["brief"]["has_strategy_block"] and not rows_a["S"]["brief"]["has_concept"]
     assert rows_b["R1"]["brief"]["has_strategy_block"] and rows_b["R1"]["brief"]["has_concept"]
-    assert h["sources"]["check"]["path"].endswith("/final.check.json")
+    assert h["sources"]["check"]["path"].endswith("/final.check.json") and h["sources"]["check"]["of_film"] is True
+    assert h["film"] == (ha / "out/final.mp4").resolve().as_posix() and h["check_freshness"] == "current"
+    assert h["sources"]["av_review"]["path"].endswith("/final.av-review.json")
+    assert fail["sources"]["check"]["path"].endswith("/draft.check.json") and fail["check_freshness"] == "other_film"
+    assert rows_a["P"]["check_freshness"] == "unknown" and rows_a["P"]["film"] is None
+    assert rows_a["R2"]["reason"].startswith("meta.json project './not-produced' is not a folder")
+    assert rows_a["R1"]["reason"].startswith("no project") and h["reason"] is None
     assert h["check"]["probe"] == {"duration": 42.0} and h["check"]["skipped"] == ["captions"]
     assert fail["check"]["exit"] == 1 and fail["check"]["counts"] == {"fail": 1, "warn": 2, "info": 0}
     assert fail["check"]["finding_kinds"] == {"check.opening": 1, "check.freeze": 2}
@@ -183,12 +223,14 @@ def check_measurement(a, b, projects):
     assert av["scores"] == {"concept": 6.5, "motion": 7}
     assert av["findings"]["total"] == 3 and av["findings"]["by_category"]["opening"] == 2
     assert av["findings"]["by_severity"]["warn"] == 1
-    assert h["textcheck"] == {"fail": 0, "warn": 3} and h["readcheck"] == {"fail": 1, "warn": 2}
+    assert h["textcheck"] == {"fail": 2, "warn": 8} and h["readcheck"] == {"fail": 1, "warn": 2}
+    assert rows_a["P"]["textcheck"] is None
     assert fail["textcheck"] == {"fail": 1, "warn": 0} and fail["readcheck"] == {"fail": 1, "warn": 2}
     assert h["model"] == "test-model" and h["runner"] == "manual"
     ag, bg = first["aggregates"], second["aggregates"]
     assert (ag["total_tasks"], ag["present_tasks"], ag["checked_tasks"], ag["floor_pass_count"], ag["floor_pass_rate"]) == (5, 3, 2, 2, 1.0)
     assert (bg["present_tasks"], bg["checked_tasks"], bg["floor_pass_count"], bg["floor_pass_rate"]) == (4, 2, 1, 0.5)
+    assert (ag["stale_checks"], bg["stale_checks"], ag["unreadable_tasks"]) == (0, 1, 0)
     assert bg["mean_opening_events"] == 0 and bg["mean_slide_deck_risk"] == 0.75
     assert ag["total_wall_s"] == 80 and ag["mean_wall_s"] == 40 and ag["total_tokens_out"] == 40
     assert ag["total_cost_usd"] == 0.125 and ag["mean_cost_usd"] == 0.0625
@@ -214,6 +256,7 @@ def verify_packet(packet, manifest, tasks, secrets):
             assert all(secret.casefold() not in text for secret in secrets), path
     template = schemalite.load(packet / "scores.template.json")
     assert template["version"] == 1 and list(template["pairs"]) == CORE
+    assert re.fullmatch(r"[0-9a-f]{64}", template["manifest"]) and template["manifest"] not in json.dumps(manifest)
     assert template["items"].keys() == {item for pair in manifest["mapping"].values() for item in pair}
     guide = (packet / "PROMPT.md").read_text(encoding="utf-8")
     assert "purpose_fit" in guide and "better_purpose_fit" in guide and "purpose_divergence" not in guide
@@ -225,7 +268,12 @@ def verify_packet(packet, manifest, tasks, secrets):
             assert all(rubric[dim] is None for dim in DIMENSIONS) and rubric["notes"] == ""
             assert ("purpose_fit" in rubric) == (task["id"] in ("R1", "R2"))
             if task["id"] == "H":
-                assert (item / "sheets/sheet-01.png").read_bytes() == PNG
+                sheets = sorted(path.name for path in (item / "sheets").iterdir())
+                if manifest["mapping"]["H"][item_id] == "A":   # the final film's sheets, colour then gray
+                    assert sheets == ["sheet-01.png", "sheet-02.png"]
+                    assert [(item / "sheets" / name).read_bytes() for name in sheets] == [PNG + b"\0own", PNG + b"\0gray"]
+                else:   # no sheet of its own film: the contact sheets there are
+                    assert sheets == ["sheet-01.png"] and (item / "sheets/sheet-01.png").read_bytes() == PNG + b"\0b-draft"
                 assert "用冷热两杯水讲气流" in (item / "BRIEF.md").read_text(encoding="utf-8")
                 if manifest["mapping"]["H"][item_id] == "A":
                     assert "Main domain example." in (item / "BRIEF.md").read_text(encoding="utf-8")
@@ -301,11 +349,129 @@ def compare_runs(a, b, pack, template):
     assert "S-3" in cli(*arguments, rc=1).stderr
     save(scores_path, {**scores, "version": 2})
     assert "version 1" in cli(*arguments, rc=1).stderr
+
+    # Scores belong to the pack they were filled for.
+    save(scores_path, {key: value for key, value in scores.items() if key != "manifest"})
+    assert "no manifest fingerprint" in cli(*arguments, rc=1).stderr
+    save(scores_path, {**scores, "manifest": "0" * 64})
+    assert "another blind pack" in cli(*arguments, rc=1).stderr
+    # A task is scored whole or not at all: both items, and its pair row exactly then.
+    def subset(items, pairs, **changes):
+        chosen = {"version": 1, "manifest": scores["manifest"], "items": {k: deepcopy(scores["items"][k]) for k in items},
+                  "pairs": {k: scores["pairs"][k] for k in pairs}}
+        for item, field in changes.items():
+            del chosen["items"][item.replace("_", "-")][field]
+        return save(scores_path, chosen)
+    subset(("H-1", "P-2"), ("H", "P"))
+    assert "scores cover H-1 but not H-2" in cli(*arguments, rc=1).stderr
+    subset(("H-1", "H-2"), ())
+    assert "pair H must be given exactly when" in cli(*arguments, rc=1).stderr
+    subset(("H-1", "H-2"), ("H", "S"))
+    assert "pair S must be given exactly when" in cli(*arguments, rc=1).stderr
+    subset(("R1-1", "R1-2"), ("R1",), R1_1="purpose_fit")
+    assert "purpose_fit for one item of task R1" in cli(*arguments, rc=1).stderr
+    subset((), ())
+    assert "cover no task" in cli(*arguments, rc=1).stderr
+    subset(("H-1", "H-2"), ("H",))
+    partial = record(*arguments)["blind"]
+    assert all(partial["scores"][dim] == {"a": 6, "b": 8, "delta": 2} for dim in DIMENSIONS)
+    assert partial["wins"]["more_novel"] == {"A": 1, "B": 0, "tie": 0} and "purpose_fit" not in partial["scores"]
     save(scores_path, scores)
     invalid = schemalite.load(manifest)
     invalid["mapping"]["H"] = {"H-1": "A", "H-2": "A"}
     save(manifest, invalid)
     assert "mapping for H" in cli(*arguments, rc=1).stderr
+
+
+def check_rebuilt_pack(a, b, pack, root):
+    """A rebuilt pack keeps a reviewer's filled scores, and scores filled for another mapping are refused."""
+    filled = pack / "packet/scores.json"
+    before = filled.read_bytes()
+    refused = cli("blind-pack", a, b, "--out", pack, "--seed", 43, "--force", rc=2)
+    assert "holds a reviewer's scores" in refused.stderr and filled.read_bytes() == before
+    moved = root / "old-scores.json"
+    filled.replace(moved)
+    record("blind-pack", a, b, "--out", pack, "--seed", 43, "--force")
+    arguments = ("compare", a, b, "--manifest", pack / "manifest.json", "--scores", moved)
+    assert "another blind pack" in cli(*arguments, rc=1).stderr
+    said = cli("blind-pack", a, b, "--out", pack, "--seed", 42, "--force").stdout   # the pack the scores were filled for
+    manifest = schemalite.load(pack / "manifest.json")
+    assert record(*arguments)["blind"]["mean_idea_similarity"] == 7
+    redactions = manifest["redactions"]
+    removed = sum(row["removed"] for row in redactions.values())
+    assert sorted(redactions) == ["H-1", "H-2"] and removed > 0
+    assert f"{removed} identifier(s) cut from 2 brief(s), 1 line(s) dropped" in said
+    item_b = next(item for item, arm in manifest["mapping"]["H"].items() if arm == "B")
+    assert redactions[item_b]["lines_dropped"] == 1
+    brief_b = (pack / "packet/items" / item_b / "BRIEF.md").read_text(encoding="utf-8")
+    assert "Show the baseline grid." in brief_b and "Made by  here." in brief_b and "Labels" not in brief_b
+
+
+def check_stale_film(a, project):
+    final = project / "out/final.mp4"
+    os.utime(final, ns=(CHECKED_NS + 10**9,) * 2)
+    summary = record("measure", a, "--tasks", "H")
+    assert summary["tasks"][0]["check_freshness"] == "stale" and summary["aggregates"]["stale_checks"] == 1
+    assert "the film changed since its check" in cli("measure", a, "--tasks", "H").stdout
+    os.utime(final, ns=(CHECKED_NS,) * 2)
+
+
+def check_unreadable(a, b, root):
+    """One BRIEF that is not UTF-8 leaves the other tasks measured and packed; a byte order mark is not text."""
+    brief = a / "tasks/S/BRIEF.md"
+    original = brief.read_bytes()
+    brief.write_bytes(b"\xb2\xe2\xca\xd4 BRIEF\n")   # GBK
+    summary = record("measure", a)
+    rows = {row["id"]: row for row in summary["tasks"]}
+    assert rows["S"]["status"] == "unreadable" and "BRIEF.md is not UTF-8 text" in rows["S"]["reason"]
+    assert rows["H"]["status"] == "pass" and summary["aggregates"]["unreadable_tasks"] == 1
+    assert schemalite.load(a / "summary.json") == summary
+    pack = root / "review-unreadable"
+    result = cli("blind-pack", a, b, "--out", pack, "--seed", 42, "--json")
+    manifest = json.loads(result.stdout)
+    item = next(item for item, arm in manifest["mapping"]["S"].items() if arm == "A")
+    assert list(manifest["unreadable"]) == [item] and "not UTF-8" in manifest["unreadable"][item]
+    assert f"item {item} has only its prompt" in result.stderr
+    assert [path.name for path in (pack / "packet/items" / item).iterdir()] == ["PROMPT.txt"]
+    brief.write_bytes("﻿- Effort: quick\n- Audience: 初学者\n".encode("utf-8"))
+    row = record("measure", a, "--tasks", "S")["tasks"][0]
+    assert row["status"] == "unchecked" and row["brief"]["effort"] == "quick" and row["brief"]["has_strategy_block"]
+    brief.write_bytes(original)
+
+
+def check_briefs_and_paths(root, extended_dir):
+    """Template placeholders count as missing; meta.json's project and --out take ~; a left marker names itself."""
+    run = root / "briefs-run"
+    record("init", run, "--tasks", "H,P,S")
+    write(run / "tasks/H/project/BRIEF.md", "# BRIEF\n## Spec\n- Effort: standard  <!-- quick | standard -->\n"
+          "- Output: 1080x1920, {fps} fps, exactly {N}s\n- Watch on: {watch}\n- Pace: TBD\n## Content\n"
+          "- Concept (one line): {how this film tells it}\n- Purpose: {…}\n- Audience: 待定\n- Hook:\n"
+          "## Strategy\n{who it is for}\n- Hook:\n\n## 立意\nTBD\n")
+    metadata(run, "P", project="")
+    home = root / "home"
+    write(home / "elsewhere/BRIEF.md", "- Watch on: desktop\n")
+    metadata(run, "S", project="~/elsewhere")
+    saved = {key: os.environ.get(key) for key in ("HOME", "USERPROFILE")}
+    os.environ.update(HOME=str(home), USERPROFILE=str(home))
+    try:
+        rows = {row["id"]: row for row in record("measure", run)["tasks"]}
+        cli("compare", run, run, "--out", "~/report.md")
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+    assert rows["H"]["brief"] == {"effort": "standard", "watch_on": None, "pace": None, "output": None,
+                                  "has_strategy_block": False, "has_concept": False}
+    assert rows["P"]["status"] == "missing" and rows["P"]["reason"].startswith("meta.json project is empty")
+    assert rows["S"]["project"] == (home / "elsewhere").resolve().as_posix() and rows["S"]["brief"]["watch_on"] == "desktop"
+    assert (home / "report.md").read_text(encoding="utf-8").startswith("# 基准运行对比")
+    marker = extended_dir / ".bench-writing"
+    marker.mkdir()
+    left = cli("init", extended_dir, "--suite", "extended", "--force", rc=2).stderr
+    assert f"delete {marker.as_posix()}" in left and "min ago" in left
+    marker.rmdir()
 
 
 def main():
@@ -347,6 +513,10 @@ def main():
         # Common words like "domain" / "main" in BRIEF.md must survive when baseline runs on branch "main".
         ha_brief = projects[0] / "BRIEF.md"
         ha_brief.write_text(ha_brief.read_text(encoding="utf-8") + "Main domain example.\n", encoding="utf-8")
+        # Identifiers are cut only as whole tokens; a line holding one inside a longer word is dropped, and counted.
+        hb_brief = projects[1] / "BRIEF.md"
+        hb_brief.write_text(hb_brief.read_text(encoding="utf-8") + "Show the baseline grid.\nMade by "
+                            f"{run_b['label']} here.\n{run_b['label']}s stay out of review.\n", encoding="utf-8")
 
         first, second, third = (root / name for name in ("review-one", "review-two", "review-three"))
         before = record("blind-pack", a, b, "--out", first, "--seed", 42)
@@ -371,20 +541,36 @@ def main():
         kept = write(third / "keep.txt", "keep\n")
         record("blind-pack", a, b, "--out", third, "--seed", 43, "--force")
         assert kept.is_file() and not stale.exists()
-        save(a / "run.json", {**run_a, "label": "version"})
+        # A label that is a plain word could only be cut out of ordinary text: refused before anything is written.
+        for label in ("version", "Baseline", "基线", "ab-"):
+            save(a / "run.json", {**run_a, "label": label})
+            refused = cli("blind-pack", a, b, "--out", third, "--seed", 42, "--force", rc=2)
+            assert "plain word" in refused.stderr and schemalite.load(third / "manifest.json") == shuffled
+        save(a / "run.json", {**run_a, "label": "audience_fit"})   # distinctive, but a fixed field of the packet
         collision = cli("blind-pack", a, b, "--out", third, "--seed", 42, "--force", rc=1)
         assert "contains an arm identifier" in collision.stderr and schemalite.load(third / "manifest.json") == shuffled
         save(a / "run.json", run_a)
-        unsafe_sheet = projects[0] / "out/check/extra.png"
+        unsafe_sheet = projects[0] / "out/check/final-sheet-235959.png"   # a contact sheet carrying a label in its data
         unsafe_sheet.write_bytes(PNG + run_a["label"].encode("utf-8"))
         collision = cli("blind-pack", a, b, "--out", third, "--seed", 42, "--force", rc=1)
         assert "contains an arm identifier" in collision.stderr and schemalite.load(third / "manifest.json") == shuffled
         unsafe_sheet.unlink()
+        # Both items of a pair answer one prompt: a prompt that changed between the arms' catalogues is refused.
+        changed = deepcopy(run_b)
+        changed["tasks"][1]["prompt"] += "（改）"
+        save(b / "run.json", changed)
+        refused = cli("blind-pack", a, b, "--out", third, "--seed", 42, "--force", rc=2)
+        assert "task P has a different prompt" in refused.stderr and schemalite.load(third / "manifest.json") == shuffled
+        save(b / "run.json", run_b)
 
         compare_runs(a, b, second, template)
+        check_rebuilt_pack(a, b, second, root)
         subset = record("measure", a, "--tasks", "H")
         assert subset["aggregates"]["total_tasks"] == 1 and [t["id"] for t in subset["tasks"]] == ["H"]
         assert record("compare", a, b)["aggregates"]["floor_pass_rate"]["delta"] == -1.0
+        check_stale_film(a, projects[0])
+        check_unreadable(a, b, root)
+        check_briefs_and_paths(root, extended_dir)
     print("benchmark catalog, offline measurements, blind packet isolation and unblinding passed")
 
 

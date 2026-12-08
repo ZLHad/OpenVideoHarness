@@ -20,11 +20,7 @@
   "duration": {"type": "number"},
   "has_audio": {"type": "boolean"},
   "replayed": {"type": "boolean"},
-  "cost": {
-   "type": "object",
-   "required": ["amount", "currency", "source"],
-   "properties": {"amount": {"type": "number"}, "currency": {"enum": ["USD"]}, "source": {"enum": ["usage", "estimate", "offline"]}}
-  },
+  "cost": {"$ref": "#/$defs/cost"},
   "counts": {
    "type": "object",
    "required": ["fail", "warn", "info"],
@@ -57,13 +53,45 @@
     "category": {"enum": ["av_sync", "narration_mix", "opening_hook", "slide_deck_risk", "pacing", "ending", "other"]},
     "severity": {"enum": ["fail", "warn", "info"]},
     "message": {"type": "string"},
-    "suggestion": {"type": "string"}
+    "suggestion": {"type": "string"},
+    "clamped": {"type": "boolean", "description": "A time past the film's end was moved to its end."}
    }
   },
   "watch_point": {
    "type": "object",
    "required": ["t", "t1", "why"],
-   "properties": {"t": {"type": "number"}, "t1": {"type": ["number", "null"]}, "why": {"type": "string"}}
+   "properties": {"t": {"type": "number"}, "t1": {"type": ["number", "null"]}, "why": {"type": "string"},
+                  "clamped": {"type": "boolean", "description": "A time past the film's end was moved to its end."}}
+  },
+  "cost": {
+   "type": "object",
+   "description": "A live call holds its estimate, then settles at the usage Gemini reports (usage), or at the estimate when the answer does not say it (estimate). An offline replay costs nothing.",
+   "required": ["amount", "currency", "source"],
+   "properties": {
+    "amount": {"type": "number"},
+    "currency": {"enum": ["USD"]},
+    "source": {"enum": ["usage", "estimate", "offline"]},
+    "estimate": {"type": "number", "description": "The amount held before the call."},
+    "priced": {"$ref": "#/$defs/priced"},
+    "tokens": {
+     "type": "object",
+     "required": ["input", "output", "thoughts"],
+     "properties": {"input": {"type": "integer"}, "output": {"type": "integer"}, "thoughts": {"type": "integer"}}
+    },
+    "over_estimate": {"type": "boolean", "description": "The usage cost more than the hold. The spend log has what it cost."}
+   }
+  },
+  "priced": {
+   "type": "object",
+   "description": "The rates that priced a call: its UTC date, the start of the price period it fell in, the tier (long_context: a prompt over the model's long-context threshold), and USD per 1M input and output tokens.",
+   "required": ["date", "period", "tier", "input", "output"],
+   "properties": {
+    "date": {"type": "string"},
+    "period": {"type": "string"},
+    "tier": {"enum": ["standard", "long_context"]},
+    "input": {"type": "number"},
+    "output": {"type": "number"}
+   }
   }
  }
 }
