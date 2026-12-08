@@ -61,6 +61,14 @@ def skeleton(gate, lang, plan=None, packaging=False):
                            "options": [card("A"), card("B")], "recommend": f("A 或 B", "A or B"),
                            "columns": ["这张卡讲什么", "风险或代价"] if zh else ["what the card is", "its risk or cost"],
                            "why": f("推荐它的一句理由", "why, in one line"), "cost": "现在改：低 · 分镜后改：很高" if zh else "now: low · after the storyboard: very high"}]
+        if not (plan and plan.get("quick")):
+            d["critic"] = {
+                "by": f("谁做的策略复核，例如独立新会话。跳过复核时删掉这一块", "who reviewed the strategy, e.g. a fresh session. Delete this block if skipped"),
+                "pick": f("倾向哪张立意卡，例如 A / B，或先补问题再选", "which concept card it favors, e.g. A / B, or clarify first"),
+                "summary": f("一句话说哪张卡最符合目的、为什么", "in one line, which card best serves the purpose and why"),
+                "cautions": [f("炫技、跑题或有风险的地方，没有就删掉这一项", "where a card shows off, strays from the purpose, or takes a risk. Delete if none")],
+                "questions": [f("还有哪 1–2 个问题的答案会改变整支片子，没有就删掉这一项", "one or two open questions that could change the whole film. Delete if none")],
+            }
         d["delegated"] = [f("替人定了的事，一项一条：规格（画幅、分辨率、帧率、时长、在哪看）、引擎、费用",
                             "what you decided for the person, one an item: the spec (frame, resolution, rate, length, where it is watched), the engine, the cost")]
         d["appendix"] = [{"title": "大纲" if zh else "Outline", "text": f("按推荐立意写的大纲，这支片子有几段写几段，竖线表：段落、时间、看完知道什么；段名说这一段讲了什么（「背面也鼓起来」），不用「开场」「钩子」「原理」这类结构名", "the outline for the recommended concept, as many segments as this film has, a pipe table: segment, time, what the viewer knows after it; name each part by what it says, not Opening or Hook")},

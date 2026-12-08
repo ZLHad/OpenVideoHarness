@@ -1,0 +1,19 @@
+{
+ "version": 1,
+ "summary": "Pick a starting point.",
+ "decisions": [
+  {
+   "id": "concept",
+   "question": "Where should we start?",
+   "options": [{"id": "A", "label": "Start on the shore"}, {"id": "B", "label": "Start with the moon"}],
+   "recommend": "A"
+  }
+ ],
+ "critic": {
+  "by": "Fresh session",
+  "pick": "**Clarify first**",
+  "summary": "Both cards need a `setting`.",
+  "cautions": ["A <5 s opener may rush the setup."],
+  "questions": ["Will people watch with sound?"]
+ }
+}

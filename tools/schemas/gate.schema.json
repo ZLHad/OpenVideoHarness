@@ -19,6 +19,21 @@
   "include": {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]},
   "decided": {"$ref": "#/$defs/texts"},
   "delegated": {"$ref": "#/$defs/texts"},
+  "critic": {
+   "anyOf": [
+    {"type": "null"},
+    {
+     "type": "object",
+     "properties": {
+      "by": {"$ref": "#/$defs/text"},
+      "pick": {"$ref": "#/$defs/text"},
+      "summary": {"$ref": "#/$defs/text"},
+      "cautions": {"$ref": "#/$defs/texts"},
+      "questions": {"$ref": "#/$defs/texts"}
+     }
+    }
+   ]
+  },
   "decisions": {"type": ["array", "null"], "items": {"$ref": "#/$defs/decision"}},
   "assets": {"type": ["array", "null"], "items": {"$ref": "#/$defs/asset"}},
   "least_sure": {"type": ["array", "null"], "items": {"anyOf": [{"type": "object", "properties": {"id": {"$ref": "#/$defs/text"}, "note": {"$ref": "#/$defs/text"}}}, {"$ref": "#/$defs/text"}]}},
