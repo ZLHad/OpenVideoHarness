@@ -1,0 +1,77 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/strategy.schema.json",
+ "title": "Creative strategy ledger record, v1",
+ "description": "One line in ledger.jsonl. Each strategy axis is free-form text.",
+ "type": "object",
+ "required": ["v", "id", "added_at", "axes"],
+ "properties": {
+  "v": {"enum": [1]},
+  "id": {"type": "string", "minLength": 1, "pattern": "\\S"},
+  "added_at": {"type": "string", "minLength": 1, "pattern": "\\S"},
+  "project": {"type": ["string", "null"]},
+  "title": {"type": ["string", "null"]},
+  "type": {"type": ["string", "null"]},
+  "request": {"type": ["string", "null"]},
+  "axes": {
+   "type": "object",
+   "properties": {
+    "purpose": {"type": "string"},
+    "speaker": {"type": "string"},
+    "audience": {"type": "string"},
+    "material": {"type": "string"},
+    "time_source": {"type": "string"},
+    "boundaries": {"type": "string"}
+   }
+  },
+  "takeaway": {"type": ["string", "null"]},
+  "core_question": {"type": ["string", "null"]},
+  "cards": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id"],
+    "properties": {
+     "id": {"type": "string"},
+     "label": {"type": "string"},
+     "summary": {"type": "string"}
+    }
+   }
+  },
+  "chosen": {
+   "type": "object",
+   "properties": {
+    "card": {"type": ["string", "null"]},
+    "concept": {"type": "string"},
+    "words": {"type": "string"}
+   }
+  },
+  "rejected": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["card"],
+    "properties": {
+     "card": {"type": "string"},
+     "reason": {"type": "string"}
+    }
+   }
+  },
+  "critic": {
+   "type": "object",
+   "properties": {
+    "pick": {"type": ["string", "null"]},
+    "summary": {"type": "string"},
+    "agreed": {"type": ["boolean", "null"]}
+   }
+  },
+  "gate3_changes": {"type": ["string", "null"]},
+  "post": {
+   "type": ["object", "null"],
+   "properties": {
+    "views": {"type": ["integer", "null"]},
+    "notes": {"type": "string"}
+   }
+  }
+ }
+}

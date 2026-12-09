@@ -500,6 +500,79 @@ def check_installed_pin(tmp):
     assert {d["code"] for d in changed["differences"]} == {"version_changed", "digest_changed"}, changed
 
 
+def check_domains(tmp):
+    ident, name = "@examples/domain-notes", "sub/file.md"
+    requires = {"format": 1, "interface": 8}
+    linked = manifest(tmp / "domain notes", ident, ["domains"], license_id="CC-BY-4.0", requires=requires)
+    write(linked / "CREDITS.md", "# Credits\n")
+    content = "# Frostwindow method\n\n## Evidence\n\nTrace the reading to its measurement.\n"
+    doc = write(linked / "domains" / name, content)
+    assert pack_record("check", linked)["verdict"] == "pass"
+    write(doc, content + "Use process.env." + "GEMINI_API_KEY here.\n")
+    bad_check(linked, f"domains/{name}:6: direct read of an API key")
+    doc.write_bytes(b"\xff")
+    bad_check(linked, f"domains/{name}: expected UTF-8 source")
+    write(doc, content)
+    assert pack_record("add", linked, "--link")["dir"] == linked.as_posix()
+    listing = pack_record("list", "--kind", "domains")["packs"]
+    row = next(row for row in listing if row["id"] == ident)
+    assert row["counts"] == {"domains": 1} and row["layer"] == "linked", row
+    ref = f"{ident}:domains/{name}"
+    hits = record("know", "Frostwindow method", "--kind", "doc")["hits"]
+    assert any(h["file"] == ref and h["pack"] == ident for h in hits), hits
+    section = record("know", "--show", ref + "#Evidence")
+    assert section["file"] == ref and "Trace the reading" in section["text"], section
+
+    project = tmp / "domain project"
+    write(project / "BRIEF.md", "# BRIEF\n")
+    use = f"domains:{name}"
+    item = pack_roots.find(pack_roots.item_index("domains", project), f"{ident}:{name}")
+    with packs_lock.record(project, uses={use: item}):
+        pass
+    original = pack_record("verify", project)
+    assert original["verdict"] == "pass" and original["packs"][0]["resolved"]["sha256"] == packs_lock.digest(linked), original
+    write(doc, content + "Use two measurements.\n")
+    changed = pack_record("verify", project, rc=1)["packs"][0]
+    assert [d["code"] for d in changed["differences"]] == ["digest_changed"], changed
+    write(doc, content)
+
+    layout = {"domains": "guides/notes"}
+    local = manifest(project / ".ovh/packs/examples/domain-notes", ident, ["domains"], license_id="PRIVATE",
+                     layout=layout, requires=requires)
+    write(local / layout["domains"] / "another.md", "# A local document\n")
+    assert pack_record("check", local)["verdict"] == "pass"
+    assert pack_record("verify", project)["verdict"] == "pass"  # the linked file still resolves
+    write(local / layout["domains"] / name, "# Frostwindow method\n\n## Evidence\n\nCompare twice at the test bench.\n")
+    listed = pack_record("list", "--kind", "domains", "--project", project)["packs"]
+    top = next(row for row in listed if row["id"] == ident and row["layer"] == "project")
+    assert top["counts"] == {"domains": 2} and top["overrides"] == [
+        {"kind": "domains", "name": name, "items": [{"name": f"{ident}:{name}", "layer": "linked"}]}], top
+    hits = record("know", "Frostwindow method", "--kind", "doc", cwd=project)["hits"]
+    assert any(h["file"] == ref and h.get("overrides") == [f"{ident}:{name}"] for h in hits), hits
+    section = record("know", "--show", ref + "#Evidence", cwd=project)
+    assert "Compare twice" in section["text"], section
+    shadowed = pack_record("verify", project, rc=1)["packs"][0]
+    assert shadowed["resolved"]["layer"] == "project", shadowed
+    assert {d["code"] for d in shadowed["differences"]} == {"shadowed", "digest_changed"}, shadowed
+
+    # Same-layer collision for two linked domain packs providing the same relative file.
+    other_ident = "@others/domain-extra"
+    colliding = manifest(tmp / "domain collision", other_ident, ["domains"], license_id="CC0-1.0", requires=requires)
+    write(colliding / "domains" / name, "# Competing domain note\n")
+    pack_record("add", colliding, "--link")
+    try:
+        pack_roots.resolve("domains", name)
+    except pack_roots.NameConflict as exc:
+        assert f"{ident}:{name}" in str(exc) and f"{other_ident}:{name}" in str(exc), exc
+    else:
+        raise AssertionError("same-layer domain collision resolved as a short name")
+    assert pack_roots.resolve("domains", f"{other_ident}:{name}") == (colliding / "domains" / name).resolve()
+    linked_rows = [row for row in pack_record("list", "--kind", "domains")["packs"] if row["layer"] == "linked"]
+    assert any(row["conflicts"] for row in linked_rows), linked_rows
+    pack_record("remove", other_ident)
+    pack_record("remove", ident)
+
+
 def main():
     assert shutil.which("node"), "the component check uses Node"
     with tempfile.TemporaryDirectory(prefix="ovh packs ") as d:
@@ -515,7 +588,8 @@ def main():
                 check_problem_reporting(tmp)
             check_project_lock(tmp)
             check_installed_pin(tmp)
-    print("layer precedence, SemVer, collisions, declared contents, layout, licence rules, project locks, byte digests and installed pins")
+            check_domains(tmp)
+    print("layer precedence, SemVer, collisions, layout, licence rules, project locks, byte digests, installed pins and domain docs")
 
 
 if __name__ == "__main__":

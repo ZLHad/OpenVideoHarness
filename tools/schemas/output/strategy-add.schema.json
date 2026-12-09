@@ -1,0 +1,86 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/strategy-add.schema.json",
+ "title": "Strategy ledger append result",
+ "description": "The record appended by bin/vh strategy add.",
+ "type": "object",
+ "required": ["version", "tool", "ledger", "record"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"enum": ["bin/vh strategy"]},
+  "ledger": {"type": "string", "description": "Absolute directory containing ledger.jsonl."},
+  "record": {
+   "type": "object",
+   "required": ["v", "id", "added_at", "axes"],
+   "properties": {
+    "v": {"enum": [1]},
+    "id": {"type": "string", "minLength": 1},
+    "added_at": {"type": "string", "minLength": 1},
+    "project": {"type": ["string", "null"]},
+    "title": {"type": ["string", "null"]},
+    "type": {"type": ["string", "null"]},
+    "request": {"type": ["string", "null"]},
+    "axes": {
+     "type": "object",
+     "properties": {
+      "purpose": {"type": "string"},
+      "speaker": {"type": "string"},
+      "audience": {"type": "string"},
+      "material": {"type": "string"},
+      "time_source": {"type": "string"},
+      "boundaries": {"type": "string"}
+     }
+    },
+    "takeaway": {"type": ["string", "null"]},
+    "core_question": {"type": ["string", "null"]},
+    "cards": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+       "id": {"type": "string"},
+       "label": {"type": "string"},
+       "summary": {"type": "string"}
+      }
+     }
+    },
+    "chosen": {
+     "type": "object",
+     "properties": {
+      "card": {"type": ["string", "null"]},
+      "concept": {"type": "string"},
+      "words": {"type": "string"}
+     }
+    },
+    "rejected": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["card"],
+      "properties": {
+       "card": {"type": "string"},
+       "reason": {"type": "string"}
+      }
+     }
+    },
+    "critic": {
+     "type": "object",
+     "properties": {
+      "pick": {"type": ["string", "null"]},
+      "summary": {"type": "string"},
+      "agreed": {"type": ["boolean", "null"]}
+     }
+    },
+    "gate3_changes": {"type": ["string", "null"]},
+    "post": {
+     "type": ["object", "null"],
+     "properties": {
+      "views": {"type": ["integer", "null"]},
+      "notes": {"type": "string"}
+     }
+    }
+   }
+  }
+ }
+}

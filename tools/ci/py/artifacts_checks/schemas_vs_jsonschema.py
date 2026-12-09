@@ -18,7 +18,7 @@ for f in sorted(SC.glob("*.schema.json")):
 # true as a number, a required on what is no object)
 VALUES = [None, True, False, 0, 1, 1.0, 1.5, "", "a", [], [1], [True], ["a"], {}, {"a": 1}, {"a": "x"}, {"b": [1.0]}, {"b": {"b": {}}}]
 SCHEMAS = [{"type": t} for t in ("null", "boolean", "integer", "number", "string", "array", "object")] + [
-    {"type": ["string", "null"]}, {"required": ["a"]}, {"properties": {"a": {"type": "string"}}}, {"items": {"type": "integer"}}, {"enum": [1]}, {"enum": [True]},
+    {"type": ["string", "null"]}, {"minLength": 1}, {"required": ["a"]}, {"properties": {"a": {"type": "string"}}}, {"items": {"type": "integer"}}, {"enum": [1]}, {"enum": [True]},
     {"enum": [None, "a", [1], {"a": 1}]}, {"anyOf": [{"type": "string"}, {"required": ["a"]}]}, {"anyOf": [{"type": "integer"}, {"enum": ["a"]}], "type": ["integer", "string"]},
     {"$ref": "#/$defs/s", "$defs": {"s": {"type": "array", "items": {"$ref": "#/$defs/t"}}, "t": {"type": "number"}}},
     {"type": "object", "properties": {"b": {"$ref": "#"}}}, {"$ref": "#/$defs/s", "required": ["a"], "$defs": {"s": {"type": "object"}}}, True, False]

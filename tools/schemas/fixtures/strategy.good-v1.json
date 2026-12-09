@@ -1,0 +1,29 @@
+{
+ "v": 1,
+ "id": "signal-demo",
+ "added_at": "2026-04-10T09:30:00+0000",
+ "project": null,
+ "title": "信号从哪里来",
+ "type": "01-math-science-explainer",
+ "request": "用一支短片讲清信号是怎么传过去的。",
+ "axes": {
+  "purpose": "让观众解释信号怎么走",
+  "speaker": "讲解者",
+  "audience": "课堂上等着做实验的学生",
+  "material": "一根天线和一张波形图",
+  "time_source": "实验操作的三个时刻",
+  "boundaries": "注明测量条件"
+ },
+ "takeaway": "一根天线也能解释信号传输。",
+ "core_question": "信号怎么跨过这段距离？",
+ "cards": [
+  {"id": "B", "label": "跟着信号走", "summary": "先在实验台上找到信号。"}
+ ],
+ "chosen": {"card": "B", "concept": "跟着信号走", "words": "用 B。"},
+ "rejected": [
+  {"card": "A", "reason": "铺垫太长"}
+ ],
+ "critic": {"pick": "B", "summary": "实验台能解答开场的问题。", "agreed": true},
+ "gate3_changes": "缩短开场。",
+ "post": {"views": null, "notes": "首映前记录。"}
+}

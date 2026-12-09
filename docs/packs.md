@@ -1,6 +1,6 @@
 # 内容包
 
-内容包是带 `pack.json` 的本地文件夹。默认情况下，风格放在 `styles/<name>/`，组件放在 `components/<name>/`，视频类型放在 `types/<id>/`，录音音效放在 `sounds/`，配方和品味文档分别是 `recipes/**/*.md` 和 `taste/**/*.md`。风格、组件和配方沿用 Core 的文件格式。内置内容来自虚拟包 `@core/builtin`，等级为 `verified`。
+内容包是带 `pack.json` 的本地文件夹。默认情况下，风格放在 `styles/<name>/`，组件放在 `components/<name>/`，视频类型放在 `types/<id>/`，录音音效放在 `sounds/`，配方、口味和领域文档分别放在 `recipes/**/*.md`、`taste/**/*.md` 和 `domains/**/*.md`。`ovh know` 索引口味与领域文档，`ovh know --show` 可直接读其中一节。风格、组件和配方沿用 Core 的文件格式。内置内容来自虚拟包 `@core/builtin`，等级为 `verified`。
 
 ## 清单
 
@@ -20,7 +20,7 @@
 }
 ```
 
-`id` 的命名空间和包名使用小写字母、数字及连字符，`pack_version` 使用 SemVer，`tier` 可填 `verified`、`community` 或 `draft`。用 `ovh version --json` 查看 Core 的项目格式与接口版本。`pack check` 和 `pack add` 要求项目格式相同，且 Core 的接口版本须达到包声明的最低值。`network_at_render` 记录包对渲染网络的依赖。关卡、预算、素材台账及渲染检查由 Core 执行。`domains` 和 `providers` 可声明，本阶段只检查这些内容的许可和文件大小。
+`id` 的命名空间和包名使用小写字母、数字及连字符，`pack_version` 使用 SemVer，`tier` 可填 `verified`、`community` 或 `draft`。用 `ovh version --json` 查看 Core 的项目格式与接口版本。`pack check` 和 `pack add` 要求项目格式相同，且 Core 的接口版本须达到包声明的最低值。`network_at_render` 记录包对渲染网络的依赖。关卡、预算、素材台账及渲染检查由 Core 执行。接口 8 开始解析 `domains` 文档，`providers` 可声明，运行时支持留给后续接口。
 
 包的内容由 `pack.json`、署名文件和 `LICENSES/`（如有），以及 `kinds` 中声明的各类目录组成。校验、安装副本、项目锁摘要和内容解析都以此为限。可以链接现有的工作目录，把项目文件和大体积素材留在声明的目录之外。
 
@@ -63,6 +63,12 @@
 | 包含 `recipes` 或 `providers` | 使用 SPDX 标识符。若同时声明了风格、组件或声音，遵循上一行的许可范围。 |
 
 需要署名或保留通知的许可须附 `CREDITS.md`，默认放在包根目录，也可用 `credits` 指定包内相对路径。使用内容时依照其许可保留署名，并按项目要求登记素材。
+
+## 领域与口味包
+
+`taste` 保存个人或团队的创作口味，例如常用的构图和节奏。`domains` 保存领域红线、可信度惯例、行话讲法和参考片。两种包都可以用 `layout` 映射各自的目录，也可在只声明许可表允许的类别时填写 `PRIVATE`。可公开分发的领域包使用 SPDX 许可。声明 `domains` 时，把 `requires.interface` 设为 `8`。
+
+用 `ovh pack add DIR --link` 登记编辑中的包，更新文档后即可搜索。`ovh pack list --kind domains` 显示领域包、文档数及覆盖关系。用 `ovh know <关键词> --kind doc` 搜索领域和口味文档，用 `ovh know --show "@ns/pack:domains/file.md#节名"` 直接读一节。`file.md` 也可写成 `sub/file.md`，引用中的 `domains` 始终是类别名。
 
 ## 项目锁
 

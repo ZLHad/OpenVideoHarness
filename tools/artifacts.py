@@ -1009,10 +1009,15 @@ def doc_problem(e):
     return []
 
 
+def schema_paths(t):
+    ext = t.get("external_schemas") or ()
+    return {e["schema"] for e in t["artifacts"] if e.get("schema")} | ({s for s in ext if isinstance(s, str)} if isinstance(ext, list) else set())
+
+
 def schema_problems(t):
     import schemalite
     bad = []
-    named = {e["schema"] for e in t["artifacts"] if e.get("schema")}
+    named = schema_paths(t)
     for s in sorted(named):
         if not (ROOT / s).is_file():
             bad.append(f"schema {s}: no such file")
@@ -1211,7 +1216,7 @@ def cmd_check(a):
         bad += clean_problems(t)
     except (OSError, ValueError) as e:
         bad.append(f"the check against tools/clean.py did not run: {e}")
-    line = f"tools/artifacts.json: {len(t['artifacts'])} kinds, {len({e['schema'] for e in t['artifacts'] if e.get('schema')})} schemas; writers and readers are real commands, every schema has an entry, " \
+    line = f"tools/artifacts.json: {len(t['artifacts'])} kinds, {len(schema_paths(t))} schemas; writers and readers are real commands, every schema has an entry, " \
            "clean agrees with tools/clean.py on a made-up tree, every <project>/… path in tools/commands.json's writes has an entry, every writer an entry lists has a writes line naming it"
     if a.json:
         print(json.dumps({"version": 1, "tool": "bin/vh artifacts check", "exit": 1 if bad else 0, "problems": bad}, ensure_ascii=False, indent=1))

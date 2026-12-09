@@ -283,7 +283,7 @@ Say what the film is about, who it's for and where it will be shown; a long brie
 
 ## What's in the box
 
-The tools follow the work: think, gather, make, check and deliver. Each name below is a `bin/vh` command; `bin/vh commands` lists all 76 commands by pipeline stage, and any command takes `-h`.
+The tools follow the work from the first idea to delivery. Each name below is a `bin/vh` command; `bin/vh commands` lists all 77 commands by pipeline stage, and any command takes `-h`.
 
 | | Command | What it does |
 |---|---|---|
@@ -310,6 +310,8 @@ The tools follow the work: think, gather, make, check and deliver. Each name bel
 | | `av-review` | Gemini reviews the rendered film's picture and sound, with five scores and timestamped findings |
 | | `render` | An MP4 drawn in parallel, resumable chunks, each render kept as a version |
 | | `patch` · `versions` | Redraw a few seconds of a finished film; compare renders or go back to one |
+| | `looks` | Record a film's visual and sound choices in a local ledger and compare them across films |
+| | `strategy` | Record creative decisions, find similar briefs and track critic agreement in a local ledger |
 | | `deliver` · `clean` | The copy to upload; a finished project cleared of its intermediates |
 | | `artifacts` | Every kind of file a project holds: what it is and who writes it; what this project has, lacks and has out of date |
 | | `projects` · `cancel` · `history` | Every project and where it stands; a running command stopped, with its end on record; a way back for the text you and the agent write |

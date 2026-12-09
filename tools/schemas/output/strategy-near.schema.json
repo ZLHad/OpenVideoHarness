@@ -1,0 +1,88 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/strategy-near.schema.json",
+ "title": "Strategy similarity results",
+ "description": "Weighted overlap on strategy text, ranked by score and recency.",
+ "type": "object",
+ "required": ["version", "tool", "ledger", "query", "against", "matches"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"enum": ["bin/vh strategy"]},
+  "ledger": {"type": "string", "description": "Absolute directory containing ledger.jsonl."},
+  "query": {
+   "type": "object",
+   "required": ["project", "type", "axes", "takeaway", "core_question"],
+   "properties": {
+    "project": {"type": ["string", "null"]},
+    "type": {"type": ["string", "null"]},
+    "axes": {"$ref": "#/$defs/axes"},
+    "takeaway": {"type": ["string", "null"]},
+    "core_question": {"type": ["string", "null"]}
+   }
+  },
+  "against": {
+   "type": "integer",
+   "description": "Eligible ledger records compared against the query (0 when the ledger is missing or has no other records)."
+  },
+  "matches": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id", "added_at", "title", "type", "score", "matched_axes", "axes", "chosen", "rejected", "critic", "gate3_changes"],
+    "properties": {
+     "id": {"type": "string", "minLength": 1},
+     "added_at": {"type": "string", "minLength": 1},
+     "title": {"type": ["string", "null"]},
+     "type": {"type": ["string", "null"]},
+     "score": {"type": "number"},
+     "matched_axes": {
+      "type": "array",
+      "items": {"type": "string"}
+     },
+     "axes": {"$ref": "#/$defs/axes"},
+     "chosen": {
+      "type": "object",
+      "properties": {
+       "card": {"type": ["string", "null"]},
+       "concept": {"type": "string"},
+       "words": {"type": "string"}
+      }
+     },
+     "rejected": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": ["card"],
+       "properties": {
+        "card": {"type": "string"},
+        "reason": {"type": "string"}
+       }
+      }
+     },
+     "critic": {
+      "type": "object",
+      "properties": {
+       "pick": {"type": ["string", "null"]},
+       "summary": {"type": "string"},
+       "agreed": {"type": ["boolean", "null"]}
+      }
+     },
+     "gate3_changes": {"type": ["string", "null"]}
+    }
+   }
+  }
+ },
+ "$defs": {
+  "axes": {
+   "type": "object",
+   "properties": {
+    "purpose": {"type": "string"},
+    "speaker": {"type": "string"},
+    "audience": {"type": "string"},
+    "material": {"type": "string"},
+    "time_source": {"type": "string"},
+    "boundaries": {"type": "string"}
+   }
+  }
+ }
+}

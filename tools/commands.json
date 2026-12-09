@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 7,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record.",
+  "interface": 8,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know.",
   "stages": [
     {
       "id": "env",
@@ -167,7 +167,7 @@
     {
       "name": "pack",
       "summary": "List, validate, install, link and remove local content packs, or verify a project's pack and engine lock.",
-      "when": "adding styles, motion components, recipe cards or taste documents from another folder",
+      "when": "adding styles, motion components, recipe cards, domain guides or taste documents from another folder",
       "stages": ["env"],
       "reads": ["<project>/.ovh/packs/", "<project>/.ovh/packs.lock", "local pack folders and their pack.json", "the pack store, including links.json (OVH_PACKS_DIR overrides its location)"],
       "writes": ["the pack store (add, remove): installed pack folders and links.json"],
@@ -432,7 +432,7 @@
       "stages": ["any"],
       "reads": [
         "recipes/ (frontmatter), components/ (frontmatter), styles/*/STYLE.md and tokens.json",
-        "the ## and ### sections of playbook/, video-types/, engines/*.md and cases/ (tools/readpath.py's outline)"
+        "the ## and ### sections of playbook/, video-types/, engines/*.md, cases/ and installed taste/domains packs (tools/readpath.py's outline)"
       ],
       "writes": [],
       "usage": [
@@ -2778,6 +2778,59 @@
         {
           "name": "list",
           "summary": "the films on record"
+        }
+      ]
+    },
+    {
+      "name": "strategy",
+      "summary": "An external creative strategy ledger for project briefs, concept choices, critic agreement and draft changes. Search previous strategies by weighted text overlap.",
+      "when": "at gate ① to find similar strategies, and after delivery to record the decisions and outcomes",
+      "stages": ["1", "9"],
+      "reads": [
+        "<project>/BRIEF.md",
+        "<project>/REVIEW.md",
+        "<project>/out/review/gate-1.json",
+        "<project>/NOTES.md",
+        "<ledger>/ledger.jsonl: --ledger DIR, else $OVH_STRATEGY, else ~/.ovh/strategy"
+      ],
+      "writes": [
+        "<ledger>/ledger.jsonl (add appends one strategy record and a later line of the same ID supersedes it)"
+      ],
+      "usage": [
+        {
+          "synopsis": "strategy add <project> [--id ID] [--request TEXT] [--chosen-card ID] [--rejected CARD:REASON ...] [--critic-pick TEXT] [--critic-agreed yes|no|unknown] [--gate3-changes TEXT] [--post-views N] [--post-notes TEXT] [--ledger DIR] [--json]",
+          "text": [
+            "read the project strategy and review decisions, apply any overrides, and append a record to the local ledger",
+            "with --json, emits version, tool, ledger and record"
+          ]
+        },
+        {
+          "synopsis": "strategy near [<project>] [--purpose TEXT] [--speaker TEXT] [--audience TEXT] [--material TEXT] [--time-source TEXT] [--boundaries TEXT] [--takeaway TEXT] [--question TEXT] [--top N] [--ledger DIR] [--json]",
+          "text": [
+            "list up to --top similar strategies (default 5), using the brief and any query fields given",
+            "with --json, emits version, tool, ledger, query, against and matches"
+          ]
+        },
+        {
+          "synopsis": "strategy list [--ledger DIR] [--json]",
+          "text": [
+            "list the latest record of each ID and the critic agreement rate",
+            "with --json, emits version, tool, ledger, count, agreement and records"
+          ]
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "add",
+          "summary": "record a project's strategy and decisions"
+        },
+        {
+          "name": "near",
+          "summary": "find past strategies with similar text"
+        },
+        {
+          "name": "list",
+          "summary": "list recorded strategies and critic agreement"
         }
       ]
     },

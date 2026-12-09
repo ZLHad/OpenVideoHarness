@@ -4,7 +4,8 @@ It answers "what do we have for this" without reading the documents first; the m
 
 usage: bin/vh know <words…> [--kind recipe,component,style,doc,case] [-n N] [--json]
        bin/vh know --index [--json]
-       bin/vh know --show "<file.md>#<section>" [--json]  (packs: "@namespace/pack:taste/file.md#<section>")
+       bin/vh know --show "<file.md>#<section>" [--json]  (packs: "@namespace/pack:taste/file.md#<section>" or
+                                                               "@namespace/pack:domains/file.md#<section>")
 
   the index   built each time from the files (no cache to go stale): every recipe, skeleton and shot-grammar card in
               recipes/ (its frontmatter: name, one_liner, family, role, intent, needs, types, engines, pitfalls; a
@@ -13,8 +14,9 @@ usage: bin/vh know <words…> [--kind recipe,component,style,doc,case] [-n N] [-
               texture), every component (components/<name>/slots.json: its name, summary and painters, its tags if
               it has some, and each slot's name and text; lib/ and LICENSES/ have none, so they are not components),
               and the ## and ### sections of playbook/*.md, video-types/*.md, engines/*.md
-              and cases/*.md, cut where tools/readpath.py cuts them (readpath.outline). A section, a recipe or a card
-              can carry tags of its own in a comment, for the words a seeker uses that its text lacks: <!-- know: 翻页,
+              and cases/*.md, plus taste and domains pack documents, cut where tools/readpath.py cuts them
+              (readpath.outline). A section, a recipe or a card can carry tags of its own in a comment, for the words
+              a seeker uses that its text lacks: <!-- know: 翻页,
               纸面 -->
   matching    the words as they are written: Latin words in lower case, Chinese as pairs of characters (章节进度条:
               章节 节进 进度 度条), scored BM25 over each unit's title and tags (×3), its one-line summary (×2) and its
@@ -214,11 +216,12 @@ def build():
             if f.name == "README.md" and kind == "case":
                 continue
             units.extend(doc_units(f, f.relative_to(ROOT).as_posix(), kind))
-    for item, below in pack_roots.visible(pack_roots.item_index("taste")):
-        try:
-            units.extend(doc_units(item.path, item.reference, "doc", item, below))
-        except (OSError, UnicodeDecodeError):
-            continue
+    for kind in ("taste", "domains"):
+        for item, below in pack_roots.visible(pack_roots.item_index(kind)):
+            try:
+                units.extend(doc_units(item.path, item.reference, "doc", item, below))
+            except (OSError, UnicodeDecodeError):
+                continue
     return units
 
 
