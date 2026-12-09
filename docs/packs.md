@@ -45,6 +45,7 @@
 | 命令 | 作用 |
 |---|---|
 | `ovh pack list [--kind KIND] [--project DIR]` | 查看各包的来源、内容数量、覆盖关系、同层冲突和问题。 |
+| `ovh pack init DIR --id @scope/name` | 生成草稿清单和各类别的起步文件。 |
 | `ovh pack check DIR` | 验证清单、许可、文件大小和内容。 |
 | `ovh pack add DIR [--link] [--force]` | 检查后安装一份本地拷贝，或用 `--link` 登记原文件夹。覆盖相同版本或已有链接时加 `--force`。 |
 | `ovh pack remove ID` | 有链接则撤销登记，并报告是否还有已安装的副本。无链接时卸载该 ID 的所有安装版本。随 Core 分发的包是只读的。 |
@@ -63,6 +64,24 @@
 | 包含 `recipes` 或 `providers` | 使用 SPDX 标识符。若同时声明了风格、组件或声音，遵循上一行的许可范围。 |
 
 需要署名或保留通知的许可须附 `CREDITS.md`，默认放在包根目录，也可用 `credits` 指定包内相对路径。使用内容时依照其许可保留署名，并按项目要求登记素材。
+
+## 用脚手架建包
+
+可以重复使用 `--kind`，每次可用逗号列出多个类别。上面的目录约定适用于 `taste`、`domains`、`types`、`styles`、`components`、`recipes` 和 `sounds`。省略 `--kind` 时生成一个口味包。包名默认从 ID 最后一段生成，也可用 `--name` 指定。
+
+```bash
+ovh pack init ./field-notes --id @example/field-notes --kind taste,domains
+ovh pack check ./field-notes
+ovh pack add ./field-notes --link
+```
+
+只包含口味、领域或视频类型时，默认许可为 `PRIVATE`。含有其他类别时，默认用 `CC0-1.0`。可用 `--license` 选择上表允许的许可。除 `CC0-1.0`、`Unlicense` 和 `PRIVATE` 外，脚手架会写入 `CREDITS.md`，供作者补上出处及许可要求的通知。
+
+非空目录在默认模式下会收到退出码 `1`（`exists`）。`--force` 刷新清单和所选类别的起步文件，保留其他内容。生成后的目录必须通过 `pack check`。带 `--json` 时，`dir` 是包目录的绝对路径，`files` 列出生成或覆盖的包内相对路径。
+
+脚手架按所选类别计算最低 Core 接口。口味及组件从接口 2 起可用，视频类型从 3 起，音效从 6 起，领域从 8 起。生成的风格带 `tags.tone`，生成的配方放在 `recipes/` 根目录，这两种起步文件需要接口 9。
+
+已有外部风格可以省略 `tags.tone`。填了语气的风格会出现在相应的筛选结果中，比如 `ovh style list --tone trust`。可用的词见 [风格词表](../styles/families.json)。
 
 ## 领域与口味包
 

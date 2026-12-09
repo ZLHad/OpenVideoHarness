@@ -176,9 +176,10 @@ def build():
     words = {(dim, k): [v.get("zh", ""), v.get("en", "")] for dim, t in (lib.get("tags") or {}).items() if isinstance(t, dict)
              for k, v in (t.get("values") or {}).items() if isinstance(v, dict)}
     def style_words(tok):
-        out = list(fam.get(tok.get("family"), []))
+        out = list(fam.get(tok.get("family"), [])) if isinstance(tok.get("family"), str) else []
         for dim, v in (tok.get("tags") or {}).items() if isinstance(tok.get("tags"), dict) else []:
-            out += words.get((dim, v), [])
+            if isinstance(v, str):
+                out += words.get((dim, v), [])
         return [w for w in out if w]
     for item, below in pack_roots.visible(pack_roots.item_index("styles")):
         d = item.path

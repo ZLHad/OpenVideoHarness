@@ -24,7 +24,7 @@ SCHEMAS = HERE / "schemas" / "output"
 ALL = ("status", "activity", "versions", "check", "av-review", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
        "history-save", "history-diff", "history-restore", "gate", "new", "proxy", "thumbs", "words", "settings", "version", "studio",
        "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage", "settings-keys",
-       "pack-list", "pack-check", "pack-remove", "pack-verify", "strategy-add", "strategy-near", "strategy-list")
+       "pack-list", "pack-init", "pack-check", "pack-remove", "pack-verify", "style-list", "strategy-add", "strategy-near", "strategy-list")
 PAGE_TOOLS = ("textcheck", "determinism")   # these draw in a headless Chrome: run when the page tools find one (on CI, always)
 
 
@@ -136,9 +136,11 @@ def outputs(vh, p, z, e, has_film, t, browser):
     write(f"{strategy_project}/BRIEF.md", "# BRIEF: Signal timing\n\n## Content\n- Purpose: Trace the signal\n- Audience: Lab students\n")
     runs = [("status", ["status", p]), ("status", ["status", z]), ("activity", ["activity", p]), ("activity", ["activity", z]), ("versions", ["versions", p]),
             ("commands", ["commands"]), ("commands", ["commands", "--stage", "8"]), ("av-review", ["av-review", "--prices"]),
+            ("pack-init", ["pack", "init", f"{t}/starter", "--id", "@example/starter", "--kind", "taste,domains", "--license", "MIT"]),
             ("pack-list", ["pack", "list", "--kind", "taste"]), ("pack-check", ["pack", "check", str(pack)]),
             ("pack-verify", ["pack", "verify", z]), ("pack-verify", ["pack", "verify", p]),
             ("pack-remove", ["pack", "remove", manifest["id"]]), ("pack-verify", ["pack", "verify", z]), ("status", ["status", z]),
+            ("style-list", ["style", "list"]), ("style-list", ["style", "list", "--tone", "trust"]),
             ("strategy-add", ["strategy", "add", strategy_project, "--chosen-card", "B", "--rejected", "A:Slow start",
                               "--critic-pick", "B", "--post-views", "0", "--ledger", strategy_ledger]),
             ("strategy-near", ["strategy", "near", "--purpose", "Trace the signal", "--ledger", strategy_ledger]),
@@ -216,6 +218,8 @@ def failures(t, p, browser):
         ("gate", 2, "usage", False), ("gate nope", 2, "no_project", True), (f"gate {p} 1", 2, "invalid", True), (f"gate {broken} 1", 2, "invalid", True), (f"gate {p} 1 --wait", 2, "usage", False), (f"gate {p} 1 --init --wait", 2, "usage", True),
         ("new", 2, "usage", False), ("new short", 2, "usage", False), ("new nope x", 2, "usage", True), ("new short x --bogus", 2, "usage", True), ("new short x --effort nope", 2, "usage", True),
         ("new short x --from nope", 2, "no_project", True), ("new math ci-contract", 1, "exists", True),
+        (f"pack init {plain}", 2, "usage", True), (f"pack init {t}/starter --id @example/starter", 1, "exists", True),
+        (f"pack init {plain} --id @core/starter", 2, "usage", True), ("style list --tone nope", 2, "usage", True),
         ("pack verify", 2, "usage", True), (f"pack verify {plain}", 2, "no_project", True),
         ("strategy", 2, "usage", False), ("strategy bogus", 2, "usage", True), ("strategy add nope", 2, "no_project", True),
         ("strategy near --top 0", 2, "usage", True), ("strategy near", 2, "usage", True), (f"strategy add {broken}", 1, "invalid", True),

@@ -1933,9 +1933,6 @@ def cmd_style(args, _act):
     sub = args[0] if args else "list"
     rest = args[1:] if args else []
     if sub == "list":
-        if rest[:1] in (["-h"], ["--help"]):
-            print("usage: bin/vh style list [--family F] [--type NN] [--pace calm|medium|fast] [--aspect landscape|portrait|both] [--cost seconds|minutes|blender] [--source masterwork|community|own-film] [--json]")
-            return 0
         return _run_py("tools/styles.py", ["list", *rest])
     if sub == "gallery":
         return _run_uv(["pillow"], "styles/_swatch/gallery.py", rest)

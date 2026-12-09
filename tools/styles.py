@@ -1,7 +1,7 @@
 """The style library (styles/): its families and tags, the list, the README's tables, the check, the swatch spec and
 the swatch videos kept out of git. Stdlib only; ffmpeg/ffprobe for the media checks.
 
-usage: python3 tools/styles.py list [--family F] [--type NN] [--pace P] [--aspect A] [--cost C] [--source S] [--json]
+usage: python3 tools/styles.py list [--family F] [--type NN] [--pace P] [--aspect A] [--cost C] [--source S] [--tone T] [--json]
        python3 tools/styles.py readme [--check]        write styles/README.md's generated tables (--check: only compare)
        python3 tools/styles.py check [slug…] [--meta] [--text] [--json]
        python3 tools/styles.py spec <style name or folder> [--aspect landscape|portrait] [--shell]
@@ -10,7 +10,7 @@ usage: python3 tools/styles.py list [--family F] [--type NN] [--pace P] [--aspec
 
 One truth: styles/families.json defines the families (id, names, one line, order) and the tag words; each style's own
 styles/<slug>/tokens.json says which family it is in ("family"), what it suits ("video_types": the numbers of
-video-types/NN-*.md), its tags ("tags": pace, aspect, cost, source), its swatch ("swatch": spec, duration …) and the
+video-types/NN-*.md), its tags ("tags": pace, aspect, cost, source, tone), its swatch ("swatch": spec, duration …) and the
 words of its README rows ("card"). Everything else is made from these two: styles/README.md's tables (readme), `bin/vh
 style list` (list), and what `bin/vh style check` holds a style to (check). Adding a style is a folder and a rerun.
 
@@ -36,6 +36,7 @@ import argparse, json, math, os, re, shutil, subprocess, sys, tempfile, unicoded
 from pathlib import Path
 
 import hf_browser
+import jsonerr
 from platform_env import resolve_exe
 
 ROOT = Path(os.environ.get("OVH_STYLES_ROOT") or Path(__file__).resolve().parent.parent)   # another root: tools/ci.sh's fixtures
@@ -279,8 +280,11 @@ def meta_problems(st, fams, tags, types):
         bad.append(f'tokens.json: tags needs {{{", ".join(f"{k!r}: …" for k in tags)}}}')
     else:
         for dim, voc in tags.items():
-            if tg.get(dim) not in voc["values"]:
-                bad.append(f'tokens.json: tags.{dim} {tg.get(dim)!r} — one of {", ".join(voc["values"])} ({voc["zh"]})')
+            if dim == "tone" and st.get("external") and dim not in tg:
+                continue
+            value = tg.get(dim)
+            if not isinstance(value, str) or value not in voc["values"]:
+                bad.append(f'tokens.json: tags.{dim} {value!r} — one of {", ".join(voc["values"])} ({voc["zh"]})')
         for extra in sorted(set(tg) - set(tags)):
             bad.append(f"tokens.json: tags.{extra} is no tag in styles/families.json ({', '.join(tags)})")
         if tg.get("cost") == "blender" and engine_of(st) != "blender":
@@ -595,7 +599,7 @@ def rows(filters=None, *, builtin_only=False):
     for d, pack, tier, overrides in sources:
         st = dict(load(d), external=pack != pack_roots.BUILTIN)
         t = st["tokens"] or {}
-        tg = t.get("tags") or {}
+        tg = t.get("tags") if isinstance(t.get("tags"), dict) else {}
         sw = t.get("swatch") or {}
         r = {"slug": st["slug"], "pack": pack, "tier": tier, "family": t.get("family"), "zh": (t.get("name") or {}).get("zh", ""),
              "en": (t.get("name") or {}).get("en", ""), "video_types": t.get("video_types") or [], "tags": tg,
@@ -620,9 +624,9 @@ def cmd_list(a):
     import pack_roots
 
     fams, tags = families()
-    flt = {"family": a.family, "type": a.type, **{k: getattr(a, k) for k in tags if getattr(a, k, None)}}
+    flt = {"family": a.family, "type": a.type, **{k: getattr(a, k, None) for k in tags}}
     for k, voc in tags.items():
-        if flt.get(k) and flt[k] not in voc["values"]:
+        if flt[k] is not None and flt[k] not in voc["values"]:
             return usage(f"--{k} {flt[k]}: one of {', '.join(voc['values'])}")
     if a.family and a.family not in {f["id"] for f in fams}:
         return usage(f"--family {a.family}: one of {', '.join(f['id'] for f in fams)}")
@@ -632,7 +636,8 @@ def cmd_list(a):
     if a.json:
         print(json.dumps({"families": fams, "styles": rs}, ensure_ascii=False, indent=1))
         return 0
-    word = lambda dim, v: tags[dim]["values"].get(v, {}).get("zh", v or "?")
+    shown_tags = [k for k in tags if k != "source"]
+    word = lambda dim, v: tags[dim]["values"].get(v, {}).get("zh", v or "—") if isinstance(v, str) else "—"
     last = None
     for r in rs:
         if r["family"] != last:
@@ -642,16 +647,17 @@ def cmd_list(a):
             print(f"{f['zh']} · {last} ({n})")
         sw = r["swatch"]
         media = {"here": f"{sw['duration']:g}s swatch", "release": f"{sw['duration']:g}s in release", "—": "no swatch"}[sw["media"]]
-        tg = " ".join(word(k, r["tags"].get(k)) for k in ("pace", "aspect", "cost"))
+        tg = " ".join(word(k, r["tags"].get(k)) for k in shown_tags)
         label = r["slug"] if r["pack"] == pack_roots.BUILTIN else f"{r['pack']}:{r['slug']}"
         overrides = " · overrides " + ", ".join(r["overrides"]) if r.get("overrides") else ""
-        print(f"  {label:22} {pad(r['zh'], 14)} {pad(tg, 16)} {' '.join(r['video_types']):14} {media}{overrides}")
+        print(f"  {label:22} {pad(r['zh'], 14)} {pad(tg, 22)} {' '.join(r['video_types']):14} {media}{overrides}")
     if not rs:
         print("no style matches", file=sys.stderr)
         return 1
-    if not any([a.family, a.type] + [getattr(a, k, None) for k in tags]):
-        print(f"{len(rs)} styles in {len({r['family'] for r in rs})} families · tags: pace aspect cost · then video types "
-              f"(video-types/NN) · filter: --family --type --pace --aspect --cost --source")
+    if not any(flt.values()):
+        filters = " ".join(f"--{k}" for k in ("family", "type", *tags))
+        print(f"{len(rs)} styles in {len({r['family'] for r in rs})} families · tags: {' '.join(shown_tags)} · then video types "
+              f"(video-types/NN) · filter: {filters}")
     return 0
 
 
@@ -666,8 +672,9 @@ def readme_blocks():
     by = {s["slug"]: load(STYLES / s["slug"])["tokens"] or {} for s in rs}
     word = lambda dim, v: tags[dim]["values"].get(v, {}).get("zh", "?")
     a = [f"{BEGIN} — python3 tools/styles.py readme; edit styles/families.json and styles/<slug>/tokens.json, not these tables -->", ""]
-    a.append("标签一栏：节奏 · 画幅 · 渲染成本 · 来源，第二行是它适合的视频类型（`video-types/` 的编号）。"
-             "按家族、类型或标签筛：`bin/vh style list --family <id> --type <NN> --pace calm`。")
+    labels = "、".join(voc["zh"] for voc in tags.values())
+    a.append(f"标签一栏依次是{labels}，第二行是适合的视频类型（`video-types/` 的编号）。"
+             "可以按家族、类型和语气组合筛选，例如 `bin/vh style list --family <id> --type <NN> --tone trust`。")
     for f in fams:
         mine = [r for r in rs if r["family"] == f["id"]]
         if not mine:
@@ -676,7 +683,7 @@ def readme_blocks():
               "| 风格 | 学习对象 | 一句话 | 适合 | 标签 |", "|---|---|---|---|---|"]
         for r in mine:
             c = by[r["slug"]].get("card") or {}
-            tg = " · ".join(word(k, r["tags"].get(k)) for k in ("pace", "aspect", "cost", "source"))
+            tg = " · ".join(word(k, r["tags"].get(k)) for k in tags)
             a.append(f"| [{r['zh']}]({r['slug']}/) `{r['slug']}` | {c.get('learned_from', '')} | {c.get('line', '')} | "
                      f"{c.get('fit', '')} | {tg}<br>{' '.join(r['video_types'])} |")
     a += ["", END]
@@ -959,12 +966,9 @@ def usage(msg):
 def main(argv):
     ap = argparse.ArgumentParser(prog="tools/styles.py", add_help=True)
     sub = ap.add_subparsers(dest="cmd")
-    l = sub.add_parser("list")
+    l = sub.add_parser("list", prog="bin/vh style list")
     l.add_argument("--family")
     l.add_argument("--type")
-    for k in ("pace", "aspect", "cost", "source"):
-        l.add_argument(f"--{k}")
-    l.add_argument("--json", action="store_true")
     r = sub.add_parser("readme")
     r.add_argument("--check", action="store_true")
     c = sub.add_parser("check")
@@ -987,15 +991,19 @@ def main(argv):
         print(__doc__.split("\n\n")[1])
         return 0 if argv else 2
     try:
+        if argv[0] == "list":
+            _, tags = families()
+            for k, voc in tags.items():
+                l.add_argument(f"--{k}", help=f"one of {', '.join(voc['values'])}")
+            l.add_argument("--json", action="store_true")
         a = ap.parse_args(argv)
+        return {"list": cmd_list, "readme": cmd_readme, "check": cmd_check, "spec": cmd_spec, "register": cmd_register, "page": cmd_page}[a.cmd](a)
     except SystemExit as e:
         return 2 if e.code else 0
-    try:
-        return {"list": cmd_list, "readme": cmd_readme, "check": cmd_check, "spec": cmd_spec, "register": cmd_register, "page": cmd_page}[a.cmd](a)
     except ValueError as e:   # families.json malformed
         print(f"✗ {e}", file=sys.stderr)
         return 1
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(jsonerr.guard(lambda: main(sys.argv[1:])))

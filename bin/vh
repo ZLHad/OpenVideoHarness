@@ -913,7 +913,6 @@ cmd_style() { # style library: styles/<preset>/{STYLE.md,tokens.json,swatch.js,m
   local sw="$ROOT/styles/_swatch"
   case "${1:-list}" in
     list) [ $# -gt 0 ] && shift
-      case "${1:-}" in -h|--help) echo "usage: bin/vh style list [--family F] [--type NN] [--pace calm|medium|fast] [--aspect landscape|portrait|both] [--cost seconds|minutes|blender] [--source masterwork|community|own-film] [--json]"; return ;; esac
       python3 "$ROOT/tools/styles.py" list "$@" ;;
     gallery) shift; on_ctrl_c uv run -q --no-project --with pillow python "$sw/gallery.py" "$@" ;;
     check) shift; local x det="" u="usage: bin/vh style check [<preset>…] [--meta] [--text] [--json]   metadata (family, video types, tags, card) and the swatch: length, size, loudness, budget, poster, preview, portrait, loop; --meta: metadata only; --text: text inside the safe frame (textcheck, readcheck)

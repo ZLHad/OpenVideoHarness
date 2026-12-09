@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 8,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know.",
+  "interface": 9,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone.",
   "stages": [
     {
       "id": "env",
@@ -166,15 +166,25 @@
     },
     {
       "name": "pack",
-      "summary": "List, validate, install, link and remove local content packs, or verify a project's pack and engine lock.",
-      "when": "adding styles, motion components, recipe cards, domain guides or taste documents from another folder",
+      "summary": "Scaffold, list, validate, install, link and remove local content packs, or verify a project's pack and engine lock.",
+      "when": "creating a content pack or adding styles, motion components, recipe cards, domain guides or taste documents from another folder",
       "stages": ["env"],
       "reads": ["<project>/.ovh/packs/", "<project>/.ovh/packs.lock", "local pack folders and their pack.json", "the pack store, including links.json (OVH_PACKS_DIR overrides its location)"],
-      "writes": ["the pack store (add, remove): installed pack folders and links.json"],
+      "writes": ["DIR/pack.json and starter files (init)", "the pack store (add, remove): installed pack folders and links.json"],
       "usage": [
         {
           "synopsis": "pack list [--kind KIND] [--project DIR] [--json]",
           "text": ["pack IDs, versions, tiers, layers (including bundled), directories, kinds, counts, overrides, conflicts and problems with packs or links.json"]
+        },
+        {
+          "synopsis": "pack init DIR --id @scope/name [--kind KIND[,KIND...]] [--name TITLE] [--license LICENSE] [--force] [--json]",
+          "text": [
+            "write a draft manifest and starter files. Repeat --kind or use commas. Default: taste",
+            "supported kinds: taste, domains, types, styles, components, recipes, sounds",
+            "default license: PRIVATE for taste, domains and types only, CC0-1.0 otherwise",
+            "--force replaces starter files in a non-empty directory",
+            "JSON reports dir, id, name, pack_version, tier, kinds, license, requires and pack-relative files"
+          ]
         },
         {
           "synopsis": "pack check DIR [--json] | pack add DIR [--link] [--force] [--json] | pack remove ID [--json]",
@@ -196,6 +206,7 @@
       ],
       "subcommands": [
         {"name": "list", "summary": "list packs, their items' overrides or conflicts, and problems"},
+        {"name": "init", "summary": "create a draft pack with starter files for each requested kind"},
         {"name": "check", "summary": "validate a local pack and report the result"},
         {"name": "add", "summary": "check and install a local folder, or link it"},
         {"name": "remove", "summary": "unlink a pack or uninstall all its installed versions"},
@@ -1387,10 +1398,11 @@
       ],
       "usage": [
         {
-          "synopsis": "style list [--family F] [--type NN] [--pace P] [--aspect A] [--cost C] [--source S] [--json]",
+          "synopsis": "style list [--family F] [--type NN] [--pace P] [--aspect A] [--cost C] [--source S] [--tone T] [--json]",
           "text": [
-            "the presets by family (styles/families.json), with pace, aspect, render cost, the video types they suit and",
-            "whether the swatch is here; the options filter (--aspect portrait also lists the presets for both)"
+            "the presets by family, with pace, aspect, render cost, tone, video types and swatch availability",
+            "filter by any tag in styles/families.json. Tones: trust, warm, playful, awe, urgent, calm",
+            "--aspect portrait includes both. --json gives families and styles, with tone in each tagged style's tags"
           ]
         },
         {

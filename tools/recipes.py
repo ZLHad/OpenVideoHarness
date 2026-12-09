@@ -548,13 +548,15 @@ def check_file(path, lib=None, *, root=LIB, types=None):
         if isinstance(s.get("commit"), str) and s["commit"][:7] not in src_text:
             probs.append(f"## 来源: name the upstream commit {s['commit'][:7]} of {s['repo']}")
     probs += check_sketches(body)
+    root = Path(root).resolve()
     p = Path(path).resolve()
     inside = root in p.parents
     if inside and isinstance(fm.get("id"), str):
         if p.stem != fm["id"]:
             probs.append(f"file name {p.name} does not match id {fm['id']!r}")
         want = FOLDER_OF.get(kind, fm.get("family"))
-        if p.parent.name != want:
+        # Packs may keep cards at the mapped recipes root. Core still groups them in family folders.
+        if p.parent.name != want and (root == LIB or p.parent != root):
             probs.append(f"lives in {p.parent.name}/, expected {want}/")
     if lib is not None:
         me = fm.get("id") if isinstance(fm.get("id"), str) else None
@@ -688,6 +690,7 @@ def library_checks(lib, readme=None):
 
 def library_content_problems(lib, root):
     """Checks shared by Core recipes and the recipes shipped together in a pack."""
+    root = Path(root).resolve()
     probs, codes = [], {}   # a shot table's camera value names one grammar card: a code once in its grammar
     for rid, (p, fm) in sorted(lib.items()):
         if fm.get("kind") == "grammar" and isinstance(fm.get("code"), str):
@@ -747,6 +750,7 @@ def type_vocabulary(type_records=()):
 
 
 def pack_problems(root, type_records=()):
+    root = Path(root).resolve()
     local = load_library(root)
     refs = {**load_library(), **local}
     types = type_vocabulary(type_records)
