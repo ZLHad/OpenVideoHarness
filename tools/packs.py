@@ -1,17 +1,23 @@
-"""The pack command: inspect, validate, install, link, and remove local content packs."""
-import argparse, json, os, re, shutil, stat, subprocess, sys, tempfile
+"""The pack command: scaffold, inspect, validate, install, link, and remove local content packs."""
+import argparse, json, os, re, shlex, shutil, stat, subprocess, sys, tempfile
 from collections import defaultdict
+from contextlib import ExitStack, suppress
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 import jsonerr
 import ovh_filelock
 import pack_roots
+import pack_scaffold
 import version
 import video_types
 
 HERE = Path(__file__).resolve().parent
-NO_CREDITS = {"CC0-1.0", "PRIVATE", "0BSD", "MIT-0", "Unlicense", "WTFPL"}
+PRIVATE_KINDS = {"taste", "types", "domains"}
+INIT_NO_CREDITS = {"CC0-1.0", "Unlicense", "PRIVATE"}
+NO_CREDITS = INIT_NO_CREDITS | {"0BSD", "MIT-0", "WTFPL"}
+# A scaffolded style uses tone and a scaffolded recipe lives at the recipes root, both supported since interface 9.
+INIT_INTERFACES = {"types": 3, "sounds": 6, "domains": 8, "styles": 9, "recipes": 9}
 PROG = "pack"
 
 
@@ -35,7 +41,7 @@ def _spdx_ids():
 def _licence_problems(m):
     lic = m["license"]
     if lic == "PRIVATE":
-        return ([] if set(m["kinds"]) <= {"taste", "types", "domains"}
+        return ([] if set(m["kinds"]) <= PRIVATE_KINDS
                 else ["PRIVATE packs may only declare taste, types and domains"])
     if re.search(r"(?:^|-)(?:NC|ND|noncommercial|noderivatives)(?:-|$)", lic, re.I):
         return [f"{lic}: NC and ND licences are not allowed"]
@@ -134,6 +140,7 @@ def check(folder):
 
     if not pack_roots.plain_dir(folder):
         raise PackError("not_found", f"{folder.as_posix()}: expected a local folder")
+    folder = folder.resolve()
     m = pack_roots.read_manifest(folder)
     bad = _manifest_problems(folder, m)
     if bad:
@@ -144,6 +151,121 @@ def check(folder):
     if bad:
         raise PackError("invalid", "\n".join(bad))
     return m, len(files)
+
+
+def _install_scaffold(folder, work, files, force):
+    """Replace individual starter files and restore the old tree if writing or validation fails."""
+    with ExitStack() as restore:
+        staged = work / "file"
+        for i, (name, content) in enumerate(files.items()):
+            target = folder / name
+            parent = folder
+            for part in Path(name).parts[:-1]:
+                parent /= part
+                if not os.path.lexists(parent):
+                    parent.mkdir()
+                    restore.callback(parent.rmdir)
+                elif not pack_roots.plain_dir(parent):
+                    raise PackError("exists", f"{parent.as_posix()}: expected an ordinary folder")
+            staged.write_text(content, encoding="utf-8", newline="\n")
+            previous = None
+            if os.path.lexists(target):
+                if not force or ovh_filelock.is_reparse_or_symlink(target) or not target.is_file():
+                    raise PackError("exists", f"{target.as_posix()}: cannot replace this path")
+                previous = work / str(i)
+                shutil.copy2(target, previous, follow_symlinks=False)
+            staged.replace(target)
+            if previous is None:
+                restore.callback(target.unlink, missing_ok=True)
+            else:
+                restore.callback(previous.replace, target)
+        check(folder)
+        restore.pop_all()
+
+
+def _write_scaffold(folder, files, force):
+    exists = PackError("exists", f"{folder.as_posix()} is not empty (use --force to replace starter files)")
+    if ovh_filelock.is_reparse_or_symlink(folder):
+        raise PackError("exists", f"{folder.as_posix()}: expected an ordinary folder")
+    folder = folder.resolve()
+    created = False
+    try:
+        folder.mkdir(parents=True)
+        created = True
+    except FileExistsError:
+        if not pack_roots.plain_dir(folder):
+            raise PackError("exists", f"{folder.as_posix()}: expected an ordinary folder") from None
+        if not force and any(folder.iterdir()):
+            raise exists from None
+    try:
+        # Reserve the target for one initializer at a time and keep staged files on the target filesystem.
+        work = folder / ".pack-init"
+        try:
+            work.mkdir(mode=0o700)
+        except FileExistsError:
+            raise PackError("exists", f"{work.as_posix()} already exists") from None
+        try:
+            if not force and any(p != work for p in folder.iterdir()):
+                raise exists
+            _install_scaffold(folder, work, files, force)
+        finally:
+            shutil.rmtree(work)
+    except BaseException:
+        if created:
+            with suppress(OSError):
+                folder.rmdir()
+        raise
+    return folder
+
+
+def _starter_slug(name, kinds):
+    # Pack IDs allow repeated hyphens and names that cannot be used as type, recipe or component paths.
+    slug = re.sub(r"-+", "-", name).strip("-")[:64].rstrip("-") or "starter"
+    reserved_type = "types" in kinds and slug in {t["num"] for t in video_types.core_types()}
+    reserved_component = "components" in kinds and slug == "lib"
+    if reserved_type or reserved_component or re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", slug):
+        return f"{slug}-starter"
+    return slug
+
+
+def _init(a, folder):
+    ident = a.id
+    if not pack_roots.ID.fullmatch(ident) or ident.startswith("@core/"):
+        raise PackError("usage", f"--id {ident!r}: expected @scope/name with a scope other than @core", 2)
+    name = ident.split("/", 1)[1]
+    kinds = list(dict.fromkeys(word.strip() for group in a.kind or ["taste"] for word in group.split(",")))
+    unknown = [kind for kind in kinds if kind not in pack_roots.WIRED]
+    if unknown:
+        available = ", ".join(pack_roots.WIRED)
+        raise PackError("usage", f"--kind {unknown[0]!r}: choose from {available}", 2)
+    title = a.name.strip() if a.name is not None else (" ".join(name.replace("-", " ").split()).title() or "Starter Pack")
+    if not title or len(title.splitlines()) != 1 or re.search(r"[\x00-\x1f\x7f\ud800-\udfff]|<!--|-->", title):
+        raise PackError("usage", "--name needs a non-empty line of text", 2)
+    license_id = a.license if a.license is not None else ("PRIVATE" if set(kinds) <= PRIVATE_KINDS else "CC0-1.0")
+    manifest = {"version": 1, "id": ident, "name": title, "pack_version": "0.1.0", "tier": "draft",
+                "kinds": kinds, "license": license_id, "network_at_render": False,
+                "requires": {"format": _compatibility()[0], "interface": max(INIT_INTERFACES.get(k, 2) for k in kinds)}}
+    if problems := _licence_problems(manifest):
+        raise PackError("usage", problems[0], 2)
+    files = {}
+    if license_id not in INIT_NO_CREDITS:
+        manifest["credits"] = "CREDITS.md"
+        files["CREDITS.md"] = (f"# Credits\n\nLicense: {license_id}\n\n"
+                               "Starter files generated by OpenVideoHarness. Record the authors, sources, "
+                               "and required notices for any material you add.\n")
+    slug = _starter_slug(name, kinds)
+    for kind in kinds:
+        files.update(pack_scaffold.files_for(kind, slug, title))
+    files["pack.json"] = pack_scaffold.json_text(manifest)
+    folder = _write_scaffold(folder, files, a.force)
+    path, paths = folder.as_posix(), sorted(files)
+    quoted = shlex.quote(path)
+    line = "\n".join([f"initialized {ident} · {', '.join(kinds)} · {path}",
+                      *(f"  {rel}" for rel in paths),
+                      f"  bin/vh pack check {quoted}", f"  bin/vh pack add {quoted} --link"])
+    return _result(a, {"dir": path, "id": ident, "name": title, "pack_version": manifest["pack_version"],
+                       "tier": manifest["tier"], "kinds": kinds, "license": license_id, "requires": manifest["requires"],
+                       "files": paths}, line)
 
 
 def _copy_files(folder, stage, manifest):
@@ -312,6 +434,8 @@ def _run(a):
         return _result(a, {"id": a.id, "layer": layer, "dir": dirs[0], "dirs": dirs,
                            "installed_remaining": installed_remaining}, line)
     folder = Path(a.dir).expanduser().absolute()
+    if a.command == "init":
+        return _init(a, folder)
     if a.command == "add":
         ident, ver, layer, path = _add(folder, a.link, a.force)
         return _result(a, {"id": ident, "pack_version": ver, "layer": layer, "dir": path.as_posix()},
@@ -328,6 +452,14 @@ def main(argv):
     ls = subs.add_parser("list", help="list packs, their item counts, overrides, and problems")
     ls.add_argument("--kind", choices=pack_roots.KINDS)
     ls.add_argument("--project", metavar="DIR")
+    init = subs.add_parser("init", help="create a manifest and valid starter files for a local pack")
+    init.add_argument("dir", metavar="DIR")
+    init.add_argument("--id", required=True, metavar="@scope/name")
+    init.add_argument("--kind", action="append", metavar="KIND[,KIND...]",
+                      help=f"repeat or separate with commas (default: taste). Kinds: {', '.join(pack_roots.WIRED)}")
+    init.add_argument("--name", metavar="TITLE", help="pack title (default: derived from the ID)")
+    init.add_argument("--license", help="SPDX license ID or PRIVATE (default depends on kinds)")
+    init.add_argument("--force", action="store_true", help="allow replacing starter files in a non-empty directory")
     add = subs.add_parser("add", help="check, then install a copy or link a local folder")
     add.add_argument("dir", metavar="DIR")
     add.add_argument("--link", action="store_true")
@@ -338,7 +470,7 @@ def main(argv):
     chk.add_argument("dir", metavar="DIR")
     verify = subs.add_parser("verify", help="compare a project's lock with the packs and engine that resolve now")
     verify.add_argument("project", metavar="PROJECT")
-    for p in (ls, add, remove, chk, verify):
+    for p in (ls, init, add, remove, chk, verify):
         p.add_argument("--json", action="store_true", help="write a machine-readable result or error")
     a = parser.parse_args(argv)
     try:

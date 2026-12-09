@@ -1,0 +1,25 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/pack-init.schema.json",
+ "title": "ovh pack init --json",
+ "description": "The manifest details and paths written by a successful pack init.",
+ "type": "object",
+ "required": ["version", "tool", "dir", "id", "name", "pack_version", "tier", "kinds", "license", "requires", "files"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"enum": ["pack init"]},
+  "dir": {"type": "string", "description": "Absolute pack directory."},
+  "id": {"type": "string", "pattern": "^@[a-z0-9-]+/[a-z0-9-]+$"},
+  "name": {"type": "string"},
+  "pack_version": {"type": "string"},
+  "tier": {"enum": ["draft"]},
+  "kinds": {"type": "array", "items": {"enum": ["styles", "components", "recipes", "types", "domains", "sounds", "taste"]}},
+  "license": {"type": "string"},
+  "requires": {
+   "type": "object",
+   "required": ["format", "interface"],
+   "properties": {"format": {"type": "integer"}, "interface": {"type": "integer"}}
+  },
+  "files": {"type": "array", "items": {"type": "string"}, "description": "Pack-relative paths written, with forward slashes."}
+ }
+}

@@ -97,6 +97,151 @@ def directory_link(path, target):
         path.symlink_to(target)
 
 
+def check_scaffolds(tmp):
+    schema = schemalite.load(ROOT / "tools/schemas/output/pack-init.schema.json")
+    node = shutil.which("node")
+
+    def expected_starters(slug):
+        return {
+            "taste": ["taste/notes.md"],
+            "domains": ["domains/guidelines.md"],
+            "types": [f"types/{slug}/type.json", f"types/{slug}/TYPE.md"],
+            "styles": [f"styles/{slug}/tokens.json", f"styles/{slug}/STYLE.md", f"styles/{slug}/swatch.js"],
+            "recipes": [f"recipes/{slug}.md"],
+            "components": [f"components/{slug}/{f}" for f in ("slots.json", "component.js", "sample/swatch.js", "sample/tokens.json")],
+            "sounds": ["sounds/index.json"],
+        }
+
+    def check_and_link(folder, result, slug, kinds, license_id, interface, name=None):
+        assert not schemalite.problems(schema, result) and not schemalite.undeclared(schema, result), result
+        m = pack_roots.read_manifest(folder)
+        assert result["dir"] == folder.as_posix() and result["tool"] == "pack init", result
+        for key in ("id", "name", "pack_version", "tier", "kinds", "license", "requires"):
+            assert m[key] == result[key], (key, m, result)
+        assert m["name"] == (name or slug.replace("-", " ").title()), m
+        assert m["kinds"] == kinds and m["license"] == license_id and m["tier"] == "draft", m
+        assert m["requires"] == {"format": 1, "interface": interface} and not m["network_at_render"], m
+        expected = expected_starters(slug)
+        files = {"pack.json", *(rel for kind in kinds for rel in expected[kind])}
+        if license_id not in ("CC0-1.0", "PRIVATE", "Unlicense"):
+            assert m["credits"] == "CREDITS.md" and license_id in (folder / "CREDITS.md").read_text(encoding="utf-8")
+            files.add("CREDITS.md")
+        else:
+            assert "credits" not in m, m
+        assert sorted(files) == result["files"], result
+        assert {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()} == files
+        assert not (folder / ".pack-init").exists()
+        for path in sorted(files):
+            if path.endswith(".js"):
+                js = subprocess.run([node, "--input-type=module", "--check"], input=(folder / path).read_bytes(),
+                                    capture_output=True, timeout=10)
+                assert js.returncode == 0, (path, js.stderr)
+        checked = pack_record("check", folder)
+        assert checked["verdict"] == "pass" and checked["files"] == len(files), checked
+        linked = pack_record("add", folder, "--link")
+        assert linked["layer"] == "linked" and linked["dir"] == result["dir"] and linked["id"] == m["id"], linked
+
+    cases = {"taste": ("PRIVATE", 2), "domains": ("PRIVATE", 8), "types": ("PRIVATE", 3),
+             "styles": ("CC0-1.0", 9), "recipes": ("CC0-1.0", 9), "components": ("CC0-1.0", 2),
+             "sounds": ("CC0-1.0", 6)}
+    for kind, (license_id, interface) in cases.items():
+        slug = f"starter-{kind}"
+        folder = tmp / slug
+        result = pack_record("init", folder, "--id", f"@examples/{slug}", "--kind", kind)
+        check_and_link(folder, result, slug, [kind], license_id, interface)
+
+    combo = tmp / "starter with 空格"
+    name = '图解 "笔记" #1'
+    kinds = ["types", "styles", "recipes", "taste", "components", "domains", "sounds"]
+    result = pack_record("init", combo, "--id", "@examples/starter-all", "--kind", "types,styles,recipes",
+                         "--kind", "taste, types, components", "--kind", "domains,sounds", "--name", name, "--license", "MIT")
+    check_and_link(combo, result, "starter-all", kinds, "MIT", 9, name)
+    style_ref = "@examples/starter-all:starter-all"
+    style = record("style", "check", style_ref, "--meta")["styles"][0]
+    assert style["pack"] == result["id"], style
+    assert any(s["slug"] == "starter-all" and s["tags"]["tone"] == "trust" and s["pack"] == result["id"]
+               for s in record("style", "list", "--tone", "trust")["styles"])
+    assert "✓" in run("recipes", "check", style_ref).stdout
+    assert "逐步显现" in run("recipes", "show", style_ref).stdout
+
+    notes = tmp / "notes"
+    result = pack_record("init", notes, "--id", "@examples/notes", "--kind", "taste,types,domains")
+    check_and_link(notes, result, "notes", ["taste", "types", "domains"], "PRIVATE", 8)
+    reserved = tmp / "reserved"
+    result = pack_record("init", reserved, "--id", "@examples/--01--", "--kind", "types,recipes", "--license", "Unlicense")
+    check_and_link(reserved, result, "01-starter", ["types", "recipes"], "Unlicense", 9, "01")
+
+
+def check_scaffold_refusals(tmp):
+    folder = tmp / "scaffold errs"
+    folder.mkdir()
+    ident = "@examples/default-pack"
+    init = ("init", folder, "--id", ident)
+    said = run("pack", *init).stdout
+    assert all(word in said for word in (ident, "taste", folder.as_posix(), "pack.json", "taste/notes.md",
+                                         "bin/vh pack check", "bin/vh pack add", "--link")), said
+    assert pack_roots.read_manifest(folder)["license"] == "PRIVATE"
+    keep = write(folder / "keep.txt", "personal note")
+    starter = write(folder / "taste" / "notes.md", "custom draft")
+    before = (folder / "pack.json").read_bytes()
+    error = pack_record(*init, rc=1)["error"]
+    assert error["code"] == "exists" and "--force" in error["message"], error
+    assert starter.read_text(encoding="utf-8") == "custom draft" and (folder / "pack.json").read_bytes() == before
+    force = pack_record(*init, "--force")
+    assert force["name"] == "Default Pack" and force["files"] == ["pack.json", "taste/notes.md"], force
+    assert starter.read_text(encoding="utf-8") != "custom draft" and keep.read_text(encoding="utf-8") == "personal note"
+    assert pack_record("check", folder)["verdict"] == "pass"
+    pack_record("add", folder, "--link")
+    # If an existing extra makes the new manifest invalid, the old pack is restored.
+    extra = write(folder / "sounds" / "unlisted.wav", "Unlisted existing file")
+    error = pack_record(*init, "--force", "--kind", "sounds", rc=1)["error"]
+    assert error["code"] == "invalid" and "not listed in the sounds index" in error["message"], error
+    assert (folder / "pack.json").read_bytes() == before and not extra.with_name("index.json").exists()
+    assert extra.read_text(encoding="utf-8") == "Unlisted existing file" and not (folder / ".pack-init").exists()
+
+    outside = write(tmp / "outside scaffold", "Unchanged")
+    directory_link(folder / "domains", outside.parent)
+    error = pack_record(*init, "--force", "--kind", "domains,taste", rc=1)["error"]
+    assert error["code"] == "exists" and "ordinary folder" in error["message"], error
+    assert outside.read_text(encoding="utf-8") == "Unchanged" and not (outside.parent / "guidelines.md").exists()
+    assert (folder / "pack.json").read_bytes() == before and not (folder / ".pack-init").exists()
+
+    missing = tmp / "unwritten" / "pack"
+    invalid = [
+        ("--id", ident[1:]), ("--id", "@Upper/name"), ("--id", "@scope/a_b"), ("--id", "@core/new"),
+        ("--kind", "taste,wrong"), ("--kind", "providers"), ("--kind", "taste,"),
+        ("--license", "CC-BY-NC-4.0"), ("--license", "CC-BY-ND-4.0"), ("--license", "Made-Up"),
+        ("--kind", "recipes", "--license", "PRIVATE"), ("--name", "   "),
+    ]
+    invalid += [("--kind", kind, "--license", "GPL-3.0-only") for kind in ("styles", "components", "sounds")]
+    invalid += [("--kind", kind, "--license", "PRIVATE") for kind in ("styles", "components", "sounds")]
+    for args in invalid:
+        opts = args if args[0] == "--id" else ("--id", ident, *args)
+        error = pack_record("init", missing, *opts, rc=2)["error"]
+        assert error["code"] == "usage" and not missing.parent.exists(), (args, error)
+
+    # Passing a symlinked directory directly as `pack init` target is refused.
+    real_target = tmp / "real target"
+    real_target.mkdir()
+    link_target = tmp / "linked target"
+    directory_link(link_target, real_target)
+    error = pack_record("init", link_target, "--id", "@examples/link-target", rc=1)["error"]
+    assert error["code"] == "exists" and not (real_target / "pack.json").exists(), error
+
+    # Checking a recipe pack through a symlinked parent (like /tmp on macOS) still enforces folder & id rules.
+    real_parent = tmp / "real recipe parent"
+    recipe_pack = real_parent / "rpack"
+    pack_record("init", recipe_pack, "--id", "@examples/rpack", "--kind", "recipes")
+    link_parent = tmp / "linked recipe parent"
+    directory_link(link_parent, real_parent)
+    assert pack_record("check", link_parent / "rpack")["verdict"] == "pass"
+    card = recipe_pack / "recipes" / "rpack.md"
+    misplaced = recipe_pack / "recipes" / "wrong" / "rpack.md"
+    misplaced.parent.mkdir()
+    shutil.move(str(card), str(misplaced))
+    bad_check(link_parent / "rpack", "lives in wrong/")
+
+
 def check_layers(tmp):
     store = pack_roots.packs_root()
     project = tmp / "a project"
@@ -364,7 +509,10 @@ def check_layout(tmp):
 def check_entry_points(tmp):
     recipe_dir = "library/cards"
     folder = manifest(tmp / "end to end", kinds=["styles", "components", "recipes", "taste"], layout={"recipes": recipe_dir})
-    style(folder)
+    tokens_file = style(folder) / "tokens.json"
+    tokens = schemalite.load(tokens_file)
+    del tokens["tags"]["tone"]
+    write(tokens_file, json.dumps(tokens, ensure_ascii=False))
     js = component(folder)
     template = (ROOT / "recipes" / "_TEMPLATE.md").read_text(encoding="utf-8")
     card = re.sub(r"```js\n.*?```", "Draw the mark from the frame time.", template, flags=re.S).replace("my-recipe", RECIPE)
@@ -374,7 +522,15 @@ def check_entry_points(tmp):
     sd = record("style", "list")["styles"]
     cd = record("components", "list")["components"]
     kd = record("know", "--index")["units"]
-    assert any(s["slug"] == STYLE and s["pack"] == PACK and s["tier"] == "community" for s in sd)
+    assert any(s["slug"] == STYLE and s["pack"] == PACK and s["tier"] == "community" and "tone" not in s["tags"] for s in sd)
+    assert not any(s["pack"] == PACK for s in record("style", "list", "--tone", "trust")["styles"])
+    for invalid in ("nope", None):
+        tokens["tags"]["tone"] = invalid
+        write(tokens_file, json.dumps(tokens, ensure_ascii=False))
+        bad_check(folder, f"tags.tone {invalid!r}")
+        assert f"tags.tone {invalid!r}" in run("style", "check", f"{PACK}:{STYLE}", "--meta", rc=1).stdout
+    del tokens["tags"]["tone"]
+    write(tokens_file, json.dumps(tokens, ensure_ascii=False))
     assert any(c["name"] == COMPONENT and c["pack"] == PACK for c in cd)
     assert {u["kind"] for u in kd if u["pack"] == PACK} == {"style", "component", "recipe", "doc"}
     assert any(u["file"] == f"{PACK}:recipes/ui/{RECIPE}.md" for u in kd)
@@ -589,7 +745,9 @@ def main():
             check_project_lock(tmp)
             check_installed_pin(tmp)
             check_domains(tmp)
-    print("layer precedence, SemVer, collisions, layout, licence rules, project locks, byte digests, installed pins and domain docs")
+            check_scaffolds(tmp)
+            check_scaffold_refusals(tmp)
+    print("pack resolution, validation, project locks, domain docs, external styles and pack init for all seven kinds")
 
 
 if __name__ == "__main__":

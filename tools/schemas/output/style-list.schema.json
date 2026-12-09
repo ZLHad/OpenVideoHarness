@@ -1,0 +1,64 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/style-list.schema.json",
+ "title": "ovh style list --json",
+ "description": "Style families and visible styles, with any filters applied to the style rows.",
+ "type": "object",
+ "required": ["families", "styles"],
+ "properties": {
+  "families": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id", "zh", "en", "line_zh", "line_en"],
+    "properties": {
+     "id": {"type": "string"},
+     "zh": {"type": "string"},
+     "en": {"type": "string"},
+     "line_zh": {"type": "string"},
+     "line_en": {"type": "string"}
+    }
+   }
+  },
+  "styles": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["slug", "pack", "tier", "family", "zh", "en", "video_types", "tags", "engine", "swatch"],
+    "properties": {
+     "slug": {"type": "string"},
+     "pack": {"type": "string"},
+     "tier": {"enum": ["verified", "community", "draft"]},
+     "family": {"type": ["string", "null"]},
+     "zh": {"type": "string"},
+     "en": {"type": "string"},
+     "video_types": {"type": "array", "items": {"type": "string"}},
+     "tags": {
+      "type": "object",
+      "properties": {
+       "pace": {"type": "string"},
+       "aspect": {"type": "string"},
+       "cost": {"type": "string"},
+       "source": {"type": "string"},
+       "tone": {
+        "enum": ["trust", "warm", "playful", "awe", "urgent", "calm"],
+        "description": "Present on built-in styles and optional on external styles."
+       }
+      }
+     },
+     "engine": {"type": "string"},
+     "swatch": {
+      "type": "object",
+      "required": ["spec", "duration", "media"],
+      "properties": {
+       "spec": {"type": "integer"},
+       "duration": {"type": "number"},
+       "media": {"enum": ["here", "release", "—"]}
+      }
+     },
+     "overrides": {"type": "array", "items": {"type": "string"}}
+    }
+   }
+  }
+ }
+}

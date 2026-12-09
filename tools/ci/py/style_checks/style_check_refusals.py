@@ -14,6 +14,9 @@ def check(**change):
     return r.returncode, r.stdout
 bad = []
 for change, word in (({"family": "nope"}, "no family in styles/families.json"), ({"tags_pace": "slow"}, "tags.pace 'slow'"),
+                     ({"tags": dict(good["tags"], tone="nope")}, "tags.tone 'nope'"),
+                     ({"tags": dict(good["tags"], tone=[])}, "tags.tone []"),
+                     ({"tags": {k: v for k, v in good["tags"].items() if k != "tone"}}, "tags.tone None"),
                      ({"video_types": ["99"]}, "video_types ['99']"), ({"card_line": 1}, "card needs"), ({"tags": None}, "tags needs"),
                      ({"swatch": {"spec": 2, "duration": 12}}, "duration 12"), ({"slug": "other"}, "slug 'other'")):
     rc, out = check(**change)
