@@ -2,6 +2,59 @@
 
 What changed since the last release is in `changes/`, one file a change; `python3 tools/changes.py show` prints it.
 
+## v0.12.0 — 2026-12-09
+
+A minor release: OpenVideoHarness adds a full creative strategy layer (six-axis brief strategy, pre-gate strategy critic, target-audience script read-through, local strategy ledger, and axis-first routing), multimodal audio-visual review and internal benchmarking tools, `domains` content packs, `pack init` scaffolding, and `tone`-based style filtering, while slimming `CLAUDE.md` / `AGENTS.md` by over 5 KB.
+
+### What's new
+
+- **Creative strategy layer & axis-first routing:** `BRIEF.md` opens with a six-axis strategy block (purpose, speaker, audience/context, material, time source, boundaries); `playbook/09-narrative.md` adds structure tables, voice/visual split, and narration patterns; `CLAUDE.md` / `AGENTS.md` is trimmed to ~24.7 KB (>8 KB below Codex's 32 KiB limit) and routes by strategy first before selecting built-in combinations, external packs, or `--engine page`.
+- **Strategy critic & audience read-through:** `standard` and `studio` runs now do a fresh-context blind strategy critic before Gate ① (rendered optionally as a `critic` card on the gate page and summarized in chat) and an audience read-through before locking long scripts or short storyboards.
+- **Local strategy ledger (`bin/vh strategy`):** `strategy add`, `near`, and `list` store settled strategies, concept cards, rejection reasons, critic agreement rate, and gate ③ revisions in `~/.ovh/strategy/ledger.jsonl` outside the repo, with weighted lexical retrieval and full JSON schemas.
+- **Domain packs, `pack init`, and style `tone` filtering:** `domains` content packs work end to end across `pack` and `know`; `bin/vh pack init` scaffolds immediately checkable/linkable starter packs for all 7 pack kinds; all 43 built-in styles carry a `tone` tag (`trust`, `warm`, `playful`, `awe`, `urgent`, `calm`) filterable via `bin/vh style list --tone`, and `styles/_TEMPLATE.md` adds signature moves, shot grammar, room to vary, and a non-duplication self-check.
+- **Audio-visual review & internal benchmarks:** `bin/vh av-review` reviews drafts and finals with Gemini (`gemini-3.8-flash` default, budget hold/settle by UTC date, offline replay); `tools/bench/` adds offline benchmark recording, blind packet export, and side-by-side comparison.
+- **Client interface bumped to 9** (`77` commands).
+
+Known and not fixed: `install.ps1 -Studio` and `-Obscura` do not work on Windows yet.
+
+The full entries follow, newest first.
+
+**风格可按语气筛选，内容包可以从脚手架起步**
+- 43 套内置风格标注可信、亲近、好玩、敬畏、紧迫或沉静，用 `style list --tone` 按语气查找。外部包的语气标签可选。
+- 风格模板补充拿手动作、镜头语法和样片自查，帮助作者将风格用到新题材中。
+- `pack init` 为七类内容包生成可校验、可链接的起步文件，也可在一个包里组合多个类别。Core 接口升至 9。
+
+**先定创作策略，再选视频做法**
+
+- 开工先定六轴策略，再从内置组合、外部类型包或自写页面中选路径。用口味包和领域包补充偏好与核验要求。
+- 写立意卡前用 `strategy near` 查相近的项目，交付后用 `strategy add` 记下选卡、复核和初版改动。
+- 把关卡交付物和出页方法集中到流程手册，减少开工必读内容。
+
+**新增创作策略台账与领域内容包**
+- 把已拍板的创作策略留作后续项目的参考，也方便回看复核意见和最终选择。
+- `strategy add` 从项目简报和审阅记录提取创作策略、选中的立意和初版改动，追加到本地台账。
+- `strategy near` 按创作字段的文字重合度找相近项目，`strategy list` 汇总已有记录和策略复核一致率。
+- 接口版本升至 8，`pack` 支持领域文档包，`know` 可以搜索文档和读取指定章节。
+
+**立意出页前做策略复核，制作前从观众角度读稿**
+
+- 在渲染和配音之前，先发现讲法偏离目的、观众读不懂或可能划走的地方。
+- 标准和精品档默认在立意出页前盲读立意卡，在长片文案定稿前或短片分镜后做观众读稿，沿用现有审阅安排。
+- 立意审阅页可随卡片呈现复核的倾向、理由、提醒和待确认的问题，聊天消息带一行摘要。
+
+**在 BRIEF 和制作指南中明确创作策略**
+
+- Why: 同一题材的讲法随目的、讲述者和观看情境而变。开工先定这几件事，立意、篇幅和评审就有了依据。
+- What: BRIEF 增加开放填写的策略段，叙事指南补充结构表、声画分工和旁白写法。评审对照创作目的和讲述者检查立意，旁白稿按重配和改轴的代价安排审阅。
+
+**新增多模态声画评审命令 `av-review`**
+- Why: 审阅草稿或成片时，需要结合画面与声音判断同步、混音和叙事节奏，并定位值得回看的片段。
+- What: 新命令用 Gemini（默认 gemini-3.8-flash，可选 gemini-3.1-pro-preview）生成五项评分和带时间戳的发现，保存可供基准工具读取的评审记录，支持预算估算与离线回放。付费调用按调用当天（UTC）的价格先预占最坏情况的花费（含整段输出上限），再按实际用量结算；回复没通过校验时保留原始回复并说明花了多少。
+
+**新增内部视频基准工具**
+- Why: 维护者需要用同一组题目比较制作流程和已有检查结果。
+- What: `tools/bench/` 支持离线建立记录、汇总指标、生成盲评包和对比结果。
+
 ## v0.11.0 — 2026-12-07
 
 A minor release: OpenVideoHarness now runs natively on Windows as well as macOS and Linux, and it gains content packs — folders of styles, components, recipes, taste notes, video types and sound effects that layer over Core without editing it.
