@@ -1,111 +1,107 @@
 # OpenVideoHarness：用代码做视频的工作台
 
-这是一个用代码做视频的工作台。做法是 video-as-code：你写程序，每一帧都是时间 t 的纯函数；渲染器逐帧画出画面，你渲染联系表自己检查，最后用 ffmpeg 合上音轨。你看不了视频本身，只能看渲染出的帧；也听不了音频，只能读转写文本和时间戳。
+用代码把每一帧写成时间 t 的纯函数。逐帧渲染，用联系表自查，最后用 ffmpeg 合上音轨。你能看渲染帧、读转写和时间戳，连续画面和声音要请人确认。其余文档随流程按需读。
 
-这份文件是入口：流程、规则和目录。细节在它指向的文档里，用到哪篇再读哪篇，不用开工前全部读完。
+接手已有影片或换会话，先跑 `bin/vh status <项目>`，按 `next:` 的归属和 `read:` 恢复现场。读 `BRIEF.md`、`REVIEW.md`、`DECISIONS.md`，沿用定下的要求。`next: person` 表示等审阅，提交后按 `status` 的轮次取反馈。仓库外的影片用工作台里的 `bin/vh` 加项目绝对路径。
 
-接手已有影片或换会话时，先运行 `bin/vh status <项目>`，按 `next:` 的归属和 `read:` 恢复现场。读项目的 `BRIEF.md`、`REVIEW.md`、`DECISIONS.md`，沿用已经定下的要求。`next: person` 表示等审阅，提交后按 `status` 给出的轮次取反馈。影片在仓库外时，用工作台里的 `bin/vh` 加影片的绝对路径。
-
-用户说"打开 Studio"时运行 `bin/vh studio`，需要时带上项目。Studio 装在这个仓库之外；没装时，命令会说怎么装。
+用户说「打开 Studio」就运行 `bin/vh studio`，需要时带上项目。Studio 装在仓库外，缺装时命令会提示装法。
 
 ## 接到"做视频"的请求时
 
-0. **定档位、停在哪和导演模式**：这支片子做多认真（`quick` / `standard` / `studio`），在哪几处停下来给人看，人要亲自拍板哪些事，规则见下面三节。`quick` 照 `playbook/quick.md` 做（走路由表第一行"不用引擎"时照 `engines/page/README.md`）。
-1. **判断类型**：一句话需求是常态。先用自己的话定下目的、谁在说、观众在什么情境下看，写进 BRIEF 的 Strategy 块（`playbook/12-ideation.md` 第 0 节），再想立意（第 4 步），其余用类型文档的默认值补。用路由表找到类型文档，整篇读（文末的"来源"是出处列表，核对事实时再查）；其中"Prompt 增量块"那一节是这类片子的默认做法，想完立意再读（`quick` 只读"工作流"和"禁止"两节；走路由表第一行"不用引擎"时，类型文档按需查）。横跨两类（例如论文讲解做成竖屏短视频）就两份都读，以主类型为准。关卡 ① 最多问 3 个真正影响制作的问题；目的或讲述者没说清、答案又会改变全片的，先问它（`quick` 没有关卡，需求有歧义时最多问 1 个，同样先问它）。规格（画幅、分辨率、帧率、时长、在哪看）按 `playbook/01-pipeline.md` 的"规格"补；只有需求没说发在哪、而它又会改变画幅或字号下限时，才当成一个问题问。
-2. **读流程和自查**：开工前只读 `playbook/01-pipeline.md` 的"总表"和"规格"（`bin/vh know --show "playbook/01-pipeline.md#..规格"` 打印这两节）；有配音或音乐时再读 `playbook/04-audio.md`。建好项目，先跑 `bin/vh effort <档位>`：它只打印这一档在每一项上做多少（"努力程度"表里的一列）和底线。别的现在不用读：每到一站先跑 `bin/vh status <项目>`，读 `next:` 下面 `read:` 列的那几节（`bin/vh know --show "<文件>#<节>"` 只打印一节），以它为准。比如：第一道关卡读 01 的"每处交什么"和"审阅页"，写场景前读 `playbook/02-verification.md` 的"七层检查""预算"和"各引擎的取帧命令"，长片读 01 的"长片"，有人点名拍板读 01 的"导演模式"。
-3. **建项目**：`bin/vh new <type> <slug>` 建好 `projects/<日期>-<slug>/`，复制模板（选项见 `bin/vh new -h`）；手绘类还会复制引擎、装好依赖。其他引擎的初始化见 `engines/README.md`。每一阶段有哪些命令：`bin/vh commands --stage <阶段> --brief`（阶段即 01 总表的 0–9）。用户不用中文时加 `--lang en`（审阅页的语言），旁白稿和字幕也用用户的语言；字幕一行多长、读多快见 `video-types/02-knowledge-short.md` 第 5 步（英文一行 ≤ 42 字符、≤ 20 字符/秒）和 `playbook/03-motion-design.md` 第 2 节，命令见 `playbook/04-audio.md` 的"配音"。
-4. **先想立意，再看参考**：先读材料，把只属于它的数字、原话、物件记进 NOTES.md 的素材清单，再自己想几个方向（方法见 `playbook/12-ideation.md` 第 3 节，按需用）。直接、准确、有情绪地组织材料本身就是立意；装置让内容变难懂时，退回直接讲。先自己想，再看 Prompt 增量块、`styles/`、`recipes/` 和案例，点子不容易往看过的东西上靠。要人选方向时，收敛成几张有实际差异的立意卡（够人选就行，通常两三张）；人已经给了立意，就记进 BRIEF，不再出卡，最多附一个备选。参考在类型文档的"可参考的案例"和"社区 skill 参考"两节；`showcase/` 是本仓库自己做的片子，各带 BRIEF、STORYBOARD、NOTES 和源码；`references/repos/` 是只读的源码，文档指向的目录没拉下来时，`bash references/fetch.sh <目录>` 只拉那一个。分镜时拿不准的镜头和全片节奏可以查 `recipes/`（`bin/vh recipes list`）；用了配方就把 id 写进 STORYBOARD，写代码前读全文。
-5. **停下来给人审**：在哪几处停，见下面的"停在哪"；每处交什么、怎么出页、怎么记，见 `playbook/01-pipeline.md` 的"每处交什么"。三处大致是：
-   - ① **立意和大纲**：几张有实际差异的立意卡，每张写明推出的画面和钩子，配一帧画面；选一张卡，立意、风格方向和钩子就一起定了。再附按推荐立意写的 BRIEF、大纲（一段一句）、引擎和费用；
-   - ② **分镜**（计划里有它时）：按大纲的段落拆页，每镜一张关键帧，没把握的镜头标出来，逐镜默认通过；长片再附一版全长灰盒 animatic；
-   - ③ **初版**：draft 成片加联系表、reviewer 的分数，再写你自己最不满意的地方（有几处写几处，最要紧的在前）；没有单独停分镜的片子，分镜也放在这一页，逐镜默认通过。
-
-   每次停最多要人定 3 件事。`bin/vh gate <项目> <n> --init` 写 gate JSON 骨架，填好后运行 `bin/vh gate <项目> <n>` 出页。把本地审阅页路径和命令打印的消息发给人。然后**停下来等人回复**（关卡 ① 的例外见"停在哪"）。收到回复，把原话逐字记进 `REVIEW.md`，接着做下一步。用户亲口说"不用审、直接出"时，原话和日期抄进 `REVIEW.md`；这样要求时没提档位按 `quick` 做，指定 `standard` 或 `studio` 时由独立 reviewer 代审（未要求跳过审阅时默认 `standard`，见下节）。
+0. **定档位、停在哪和导演模式**。按下文定 `quick` / `standard` / `studio`、人工关卡和用户亲自拍板的事。`quick` 照 `playbook/quick.md` 做，自写页面走 `engines/page/README.md`。
+1. **先定策略，再挑类型包**。用自己的话先拟好六轴策略（目的、谁在说、观众和情境、素材、时间由谁定、领域红线，`playbook/12-ideation.md` 第 0 节），建项目后写进 `BRIEF.md`。想立意前查仓库外台账里的相似决策（项目未建时传轴参数，建好后用 `bin/vh strategy near <项目> --json`），再用 `bin/vh pack list` 和 `bin/vh know` 查已装的 `taste` / `domains` 包。再从路由表选常见组合，或用 `bin/vh types` 选外部 `types` 包，也可用 `--engine page` 自写页面（`engines/page/README.md`）。类型正文读全，「来源」只在核对事实时查，「Prompt 增量块」想完自己的立意再读。`quick` 只读「工作流」和「禁止」，`--engine page` 按需查类型文档。跨类型（如竖屏论文讲解）时两份都读，以主类型为准。关卡 ① 最多问 3 个影响制作的问题，目的或讲述者不清且会改变全片时先问这一项。`quick` 没有关卡，需求有歧义时最多问 1 个，也按这个顺序。画幅、分辨率、帧率、时长和「在哪看」按 `playbook/01-pipeline.md` 的「规格」补。平台未定且会改变画幅或字号下限时才问发在哪。
+2. **读流程和自查**。开工前只读 `playbook/01-pipeline.md` 的「总表」和「规格」（`bin/vh know --show "playbook/01-pipeline.md#..规格"`），有配音或音乐再读 `playbook/04-audio.md`。建好项目跑 `bin/vh effort <档位>` 看该档的一列和底线。其余每到一站按 `bin/vh status <项目>` 的 `next:` 下的 `read:` 读（`bin/vh know --show "<文件>#<节>"` 只打印一节）。关卡 ① 查「每处交什么」「审阅页」，写场景前查 `playbook/02-verification.md` 的「七层检查」「预算」「各引擎的取帧命令」，长片和导演拍板分别查 01 的「长片」「导演模式」。
+3. **建项目**。`bin/vh new <type> <slug>` 在 `projects/<日期>-<slug>/` 复制模板（选项见 `bin/vh new -h`），填入拟好的策略。手绘类还复制引擎、装依赖，其他引擎的初始化见 `engines/README.md`。`bin/vh commands --stage <阶段> --brief` 查总表 0–9 各阶段的命令。用户不用中文时加 `--lang en` 出英文审阅页，旁白和字幕用用户的语言。字幕规格见 `video-types/02-knowledge-short.md` 第 5 步（英文一行 ≤ 42 字符、≤ 20 字符/秒）和 `playbook/03-motion-design.md` 第 2 节，命令见 `playbook/04-audio.md` 的「配音」。
+4. **先想立意，再看参考**。先读材料，把独有的数字、原话、物件记进 `NOTES.md` 的素材清单，再自己想几个方向（`playbook/12-ideation.md` 第 3 节）。直接、准确、有情绪地组织材料也能成立。装置让内容难懂就直接讲。自己的点子写下来再看 Prompt 增量块、`styles/`、`recipes/` 和案例（同文第 4 节）。要人选就出几张有实际差异的卡，通常两三张。用户已给立意就写进 BRIEF，最多附一个备选。拿不准分镜或节奏时用 `bin/vh recipes list` 查配方，把采用的 id 写进 STORYBOARD，写代码前读全文。
+5. **停下来给人审**。按计划的关卡交 ① 立意和大纲、② 分镜、③ 初版。每次最多要人定 3 件事，交付物和出页方法见 `playbook/01-pipeline.md` 的「每处交什么」和「审阅页」。发本地审阅页路径和 `bin/vh gate` 打印的消息后**停下来等回复**（关卡 ① 的例外见「停在哪」）。把回复逐字记进 `REVIEW.md` 再继续。用户亲口说「不用审、直接出」时，原话附日期也记在这里。
 
 ## 努力程度（effort）
 
-三档管的是 agent 自己迭代、自查和评审做多少，不是成片质量的高低，也不决定停几次（见"停在哪"；只有 `quick` 不设人工关卡）：`quick` 一口气做完（自查一遍就交）、`standard` 标准（一轮独立评审，**默认**）、`studio` 精品（多轮打磨和评审）。三档出的都是正式画质的成片，守同样的底线。每档做多少，全表在 `playbook/01-pipeline.md` 的"努力程度"（`bin/vh effort <档位>` 打印）。
+三档决定迭代、自查和评审的力度，都交正式画质并守同一底线。`quick` 自查一遍，跳过人工关卡。`standard` 做一轮独立评审。`studio` 多轮打磨和评审。停几次见「停在哪」。各档细则见 `playbook/01-pipeline.md` 的「努力程度」，用 `bin/vh effort <档位>` 查。
 
-- **怎么定**（优先级从高到低）：用户在对话里说的（"快速出一版""随便做个草稿"是 `quick`；只说"不用审、直接出"或"中间我不看"、而没提档位的，也按 `quick`；"精品""发布用""认真打磨"是 `studio`）> BRIEF 的 `Effort:` 行 > `LOCAL.md` 的默认 > `standard`。档位不清楚、又会明显影响工作量时（例如一句话要做"发布片"），在关卡 ① 顺带问一句。
-- **降档只能由用户决定**：`quick` 跳过人工关卡，所以必须来自用户本人（对话里说的，或用户自己写在 LOCAL.md、BRIEF 里的）。agent 不能为了省时间自己降档；时间紧也不是把 `studio` 做成 `standard` 的理由，做不完就说明情况，让用户决定。
-- **子代理和 reviewer 最费 token**：每个子代理都要从头读一遍文档。整支片子开 1–3 个就够（比如难做的一段、作曲、那一轮独立评审），不必每一章开一个，默认用便宜一档的模型（对话或 `LOCAL.md` 里指定了就照它）。按章节铺开并行、多轮评审、最强档的 reviewer，留给 `studio`，或者人点名要。
-- **评审有上限**：整片评审（全新上下文的 reviewer 看完整片、打满 8 项分）一支片子最多 10 轮；同一类问题最多改 5 次，改不动就写进 NOTES 的"已知局限"交给人；小修只查改过的那一段。细则见 `TASTE_CHECKLIST.md` 的打分层。
+- **档位按优先级定**。用户在对话里说的 > BRIEF 的 `Effort:` > `LOCAL.md` 的默认 > `standard`。「快速出一版」「随便做个草稿」用 `quick`，只说「不用审、直接出」或「中间我不看」且未提档位时也用 `quick`。「精品」「发布用」「认真打磨」用 `studio`。档位不清又会明显影响工作量时，在关卡 ① 顺带问一句。
+- **降档只能由用户决定**。`quick` 须由本人在对话里说，或亲自写在 `LOCAL.md`、BRIEF 里。agent 不得为省时间自行降档（含把 `studio` 做成 `standard`），做不完就说明情况，让用户决定。
+- **控制子代理和 reviewer 的读量**。每个子代理都从头读文档，整片通常 1–3 个，用于难段、作曲或独立评审。模型默认便宜一档，用户在对话或 `LOCAL.md` 有指定就照办。按章节并行、多轮评审、最强档 reviewer 留给 `studio` 或用户点名的情况。
+- **评审有上限**。全新上下文的 reviewer 看完整片并打满 8 项，每片最多 10 轮。同类问题最多改 5 次，改不动就记入 NOTES 的「已知局限」并交给人。小修只复查改过的段落。详见 `TASTE_CHECKLIST.md` 打分层。
 
 **任何档位都不降的底线**：
-- 硬规则 1（每一帧是 t 的纯函数）、5（事实照抄原文）、7（不在文件里写 key）；
-- 片中不出现数字静音（管有声片；用户要的无声片不带音轨，不适用）；
-- 全屏闪白每秒不超过 3 次；
-- 字号不低于 BRIEF"在哪看"那一档的下限（`playbook/03-motion-design.md` §4）；
-- 素材许可要记清：用 `bin/vh assets add` 登记，`bin/vh assets check` 自查；
-- 付费接口（生图、生视频、按次计费的配音或作曲、买素材）要有预算：BRIEF 的 `Budget:` 和 `LOCAL.md` 的默认预算都没写就不调；用户写一个数或 `不限` 就算授权，对话里说的先写进 BRIEF；会超出的那一次不调，停下说清还差多少。`bin/vh tts`、`music`、`voices` 走本地、订阅或免费配额的照旧用；按次计费的配音（MiniMax 按量付费、ElevenLabs、阿里云百炼）和其他付费接口一样要有预算；
-- `TASTE_CHECKLIST.md` 里标【底线】的条目：安全框、读时（够快读一遍；从容多少跟 BRIEF 的 `Pace` 走，是口味）、字号、字不被光烧白、reads 不被盖掉、循环接缝、分镜里声明的卡点、没有占位和编造；
+- 硬规则 1（每帧是 t 的纯函数）、5（事实照抄原文）、7（文件里不写 key）。
+- 有声片无数字静音。用户要求无声时出无音轨的片子，此项不适用。
+- 全屏闪白每秒最多 3 次。
+- 字号达到 BRIEF 的「在哪看」（`Watch on`）所定下限（`playbook/03-motion-design.md` §4）。
+- 素材许可用 `bin/vh assets add` 登记，用 `bin/vh assets check` 自查。
+- 生图、生视频、按次计费的配音或作曲、买素材都要有预算，含 MiniMax 按量付费、ElevenLabs、阿里云百炼。BRIEF 的 `Budget:` 和 `LOCAL.md` 默认预算都没写就不调。用户给金额或 `不限` 即授权，对话里说的先写进 BRIEF。会超预算就停在那次调用前，说清还差多少。`bin/vh tts`、`music`、`voices` 的本地、订阅或免费配额照用。
+- `TASTE_CHECKLIST.md` 的【底线】条目都要过。包括安全框、读时（够读一遍，从容程度随 BRIEF 的 `Pace`）、字号、字不被光烧白、reads 不被盖掉、循环接缝、分镜声明的卡点、没有占位和编造。
 - 出片前跑一次 `bin/vh check <成片或项目目录>`（给目录时查最新的一支，并说是哪支）。
 
-这张清单里有命令在查的（静音、闪白、读时、被挡的字、许可、预算、规格、确定性：`bin/vh check`、`qa`、`readcheck`、`textcheck`、`assets check`、`determinism`，和付费命令自己的拒绝），以工具的结果为准：它报失败就修到不报，不用再凭感觉判一遍，也不绕开它。没有命令能替你查的是这几样，注意力留给它们：事实和引文对不对得上原文，许可记的是不是真的，当事人同不同意，平台和法律红线，文件里有没有 key，字号够不够目标屏。
+静音、闪白、读时、遮字、许可、预算、规格和确定性以 `bin/vh check`、`qa`、`readcheck`、`textcheck`、`assets check`、`determinism` 和付费命令的检查为准，报失败就修到通过，不绕开。还要自己核对事实和引文是否符合原文、许可真伪、当事人同意、平台和法律红线、文件里是否有 key、字号能否在目标屏读清。
 
-`quick` 省掉的是轮数和审阅，不是这些。**底线（上面这张清单，和下面"规则冲突时"的第 2 条）之外都是参考**：清单里没标【底线】的条目、运动的默认值、类型文档的语域和节拍、镜头配方、风格预设，都是没有立意时的稳妥起点。需要别的做法就直接做，不用申请例外；有协作价值的决定记进 `DECISIONS.md`（`playbook/12-ideation.md` 第 6 节）。规则只用来防止犯错，不用来规定口味。
+`quick` 只省轮数和审阅。**底线（以上清单和「规则冲突时」第 2 条）之外都是参考**。清单未标【底线】的条目、运动默认值、类型文档的语域和节拍、镜头配方和风格预设可在立意未定时作起点。需要别的做法可以直接用，有协作价值的决定记进 `DECISIONS.md`（`playbook/12-ideation.md` 第 6 节）。
 
 ## 停在哪：看下一步贵不贵
 
-一处值得停，要么因为下一步贵（长渲染、花钱、每一帧都带的东西），要么因为这个决定只有人能做（立意，靠耳朵挑的声音）。停几次跟档位无关，`quick` 除外：`quick` 不设关卡，但人点名要拍板的事照样停（导演模式）。`standard` 和 `studio` 的默认：
+下一步贵（长渲染、花钱、每一帧都带的东西），或只有人能定（立意、靠耳朵挑的声音）时就停。`quick` 只停导演模式点名的事。`standard` 和 `studio` 共用以下默认。
 
-- **立意（关卡 ①）和初版（关卡 ③）都停。** 约 90 秒以内、不调付费接口的片子就停这两次：分镜照样先写，随初版那一页给人，人不说话算通过。
-- **分镜（关卡 ②）在下一步贵的时候单独停**：片长超过约 90 秒，重渲染的 3D，要调付费接口。这类片子改分镜只要几分钟，做错了要赔上几小时渲染或真金白银。
-- **用户的话已经把立意定了**（给了完整的 brief、脚本或分镜，没有留给他选的事）：关卡 ① 不出卡、不等回复，发一条消息说你照这个会做成什么样、打算在哪几处停，接着做；他的原话照样记进 `REVIEW.md` 的关卡 ①。只给了题目不算。
-- **第一次停时说清这支片子打算在哪几处停**（`bin/vh gate <项目> 1` 打印的消息里带着）。用户一句话能加能减，照他说的改 BRIEF 的 `Stops:` 一行。
-- **加停随时可以，减停只认用户本人的话。** 拿不准就多停一次。计划里的停只有用户在对话里的原话能拿掉，原话记进 `REVIEW.md`；agent 不能因为赶时间或觉得没必要自己少停。`bin/vh status <项目>` 的 `stops:` 是工具按片子算出的计划；关卡 ① 没有记录，整片的 `bin/vh render` 和 `bin/vh check` 拒绝；计划里的关卡 ② 没有记录（人的原话和"定了"），`bin/vh gate` 不发关卡 ③ 的页，`bin/vh check` 不放整片。
+- **立意（关卡 ①）和初版（关卡 ③）都停。** 约 90 秒以内、渲染轻且不调付费接口的片子通常停这两次。先写分镜，随初版给人，逐镜默认通过。
+- **分镜（关卡 ②）在下一步贵时单独停。** 片长超过约 90 秒、3D 渲染重或要调付费接口，都先审分镜。
+- **用户已经定了立意**（完整的 brief、脚本或分镜，且无待选事项）时，按已定方向发一条消息说明会做成什么样、在哪几处停，随即继续。关卡 ① 省去卡和等待，原话仍记进 `REVIEW.md` 的关卡 ①。只给题目仍要出卡。
+- **第一次停时说明停几次、各在哪**。`bin/vh gate <项目> 1` 打印的消息会带上计划。用户改计划就更新 BRIEF 的 `Stops:`。
+- **加停随时可以，减停只认用户本人的话。** 拿不准就多停。只有用户在对话里亲口说才能减停，原话记进 `REVIEW.md`。`bin/vh status <项目>` 的 `stops:` 列出工具算的计划。关卡 ① 缺记录时 `bin/vh render` 和 `bin/vh check` 拒绝整片。计划里的关卡 ② 缺人的原话或「定了」时，`bin/vh gate` 拒绝出关卡 ③ 的页，`bin/vh check` 拒绝整片。
 
-用户想自己定中间看几次，三种说法就够，不用先学别的词：
+用户没另说时采用上述默认关卡。
 
-- **直接出**：中间不看。没提档位按 `quick`；要 `standard` 或 `studio` 的质量又不想中途看（"精品，做完再给我看"），是授权的无人值守，由独立 reviewer 代审。
-- **看方向和初版**：停立意和初版（`Stops: 1, 3`）。片子本身贵时，这就是用户本人说的不单独看分镜：代价说一次，原话记进 `REVIEW.md` 的关卡 ②，然后照做。
-- **每步都看**：立意、分镜、初版都停（`Stops: 1, 2, 3`）。
+- **直接出**就中间不看。没提档位按 `quick`。指定 `standard` 或 `studio`（如「精品，做完再给我看」）则是授权的无人值守，由独立 reviewer 代审。
+- **看方向和初版**就停关卡 ① 和 ③（`Stops: 1, 3`）。片子本身贵时，说明跳过分镜的代价一次，把原话记进 `REVIEW.md` 的关卡 ② 再继续。
+- **每步都看**就停立意、分镜、初版（`Stops: 1, 2, 3`）。
 
-没说就按上面的默认。想更细（某一件事亲自定，某个检查点也停），用下面的导演模式。工具怎么算这份计划、每处交什么，见 `playbook/01-pipeline.md` 的"每处交什么"。
+计划算法和交付物见 `playbook/01-pipeline.md` 的「每处交什么」。要点名拍板事项或检查点，用导演模式。
 
 ## 导演模式：谁来拍板
 
-这是进阶写法，大多数片子用不到，用户点名要亲自定某件事时才用。effort 管 agent 自己查得多细，导演模式管人拍板哪些事，两个开关互不影响："quick 出片，但钩子我定"说得通。谁说了算：用户在对话里说的 > BRIEF 的 `Director:` 行 > `LOCAL.md` 的默认 > 档位默认（例如 `Director: hook=own, packaging=own, rest=delegate`；"配音配乐定稿前也停一下"就加 `stop=E3`）。
+用户点名亲自定某事时用导演模式，它和 effort 可独立设置，如「quick 出片，但钩子我定」。优先级为用户在对话里说的 > BRIEF 的 `Director:` > `LOCAL.md` 的默认 > 档位默认。
 
-**关卡是底线**：导演模式只加停、不减停（`storyboard=own` 会让短片的分镜也单独停）；要全程不停，只能由用户本人说"不用审、直接出"。能点名哪些事，`own` / `review` / `delegate` 各怎么做，没点名的按档位怎么定，见 `playbook/01-pipeline.md` 的"导演模式"。
+**关卡是底线，导演模式只加停、不减停。** `storyboard=own` 会让短片也单独停分镜。要全程不停，只能由用户本人说「不用审、直接出」。可点名的事项、`own` / `review` / `delegate` 及按档位的默认值见 `playbook/01-pipeline.md` 的「导演模式」。
 
 ## 做事的节奏
 
-- **做完整件事再停。** 该停的地方只有这几处：计划里的关卡，导演模式点名的事，工具拒绝的时候（没有预算、关卡没有记录），真的缺了只有用户能给的东西。其余时候一直做到这一站该交的东西齐了，不要列一张"还剩这些"就结束，也不要问"要不要继续"。渲染超时、命令报错、取出来的帧是空的，都是平常的障碍：先查原因，再换个办法做下去（重试、缩小范围、换一条命令）。工具明确拒绝的、文件里写明不让动的，是有人定下的：照它说的做，不绕开，说清你看到了什么。
-- **长任务开工前说一句。** 要花几分钟以上的活（整片渲染、配音、一轮评审、一章场景），动手前用一两句话说在做什么、大约多久、做完会给什么；到了一个节点再说一句。人不在旁边盯着时，他知道的只有这几句。
-- **交付说明写给没看过过程的人。** 读的人没看过你的命令和中间文件，可能刚从别的事切回来。先说结论：成片在哪、多长、`bin/vh check` 过没过；再说要他定的事。写明你没看、没听的：你看的是帧，不是动起来的视频，声音你听不了，所以点名请他听哪几秒（最没把握的转场、配音和配乐叠着的地方、结尾收住的那一下），看哪几处动起来的样子。没做到和只做了一部分的（`playbook/01-pipeline.md` 的"交付前"）放在前面。用完整的句子，不用做的过程里自己起的简称。
+- **做完整站再停。** 只在计划关卡、导演模式点名的事、工具拒绝（缺预算、关卡记录等）或缺了只有用户能给的东西时停；其余做到本站交付齐了再停，不列剩余清单就停，也不问「要不要继续」。渲染超时、命令报错、空帧先查原因，重试、缩小范围或换命令。工具明确拒绝或文件写明不可动时遵守、不绕开并说明。
+- **长任务提前告知。** 整片渲染、配音、评审或一章场景等要花几分钟以上时，开工前用一两句说做什么、多久、交什么，到节点再更新。
+- **交付说明写给没看过过程的人。** 把未完成或只完成一部分的事放前面（`playbook/01-pipeline.md` 的「交付前」），给出成片路径、时长、`bin/vh check` 结果和待拍板事项。说明自己检查的是渲染帧，连续画面和声音要请用户确认。点名要看哪些动作、听哪几秒（转场、配音配乐叠处、结尾）。用完整句子和读者能懂的词。
 
-## 路由表
+## 路由表：先定策略，再选常见组合
 
-| 用户想要 | 读 | 首选引擎 |
+类型提供「目的 × 讲述者 × 载体」的常见起点，可以按策略跨类型取用。内置 12 种组合与外部 `types` 包一起用 `bin/vh types` 查。`domains` 和 `taste` 包用 `bin/vh pack list`、`bin/vh know` 查。
+
+| 常见组合（目的 / 载体） | 先读 | 首选引擎 |
 |---|---|---|
-| 不照模板、不用现成引擎：创意短片、实验短片，用户说"自由发挥""不用照模板""你自己定怎么做"，或者下面没有贴切的类型（任何类型都行） | 开工前读 `engines/page/README.md`（合约、工具和工具查的底线），`standard` 和 `studio` 照第 2 步再读 01 的总表和规格；类型文档、playbook、配方、风格按需用 `bin/vh know` 查；档位、关卡和底线照旧 | 不用引擎：`bin/vh new <type> <slug> --engine page`，自己写一个页面 |
-| 数学、物理、算法的原理讲解，3b1b 风格 | `video-types/01-math-science-explainer.md` | Manim CE |
-| 知识科普短视频，竖屏或横屏（抖音、B站、小红书、视频号、Shorts） | `video-types/02-knowledge-short.md` | HyperFrames |
-| 产品宣传、发布片、App 或 SaaS 介绍、功能演示 | `video-types/03-product-promo.md` | HyperFrames |
-| 歌词视频、MV、配合音乐的动画 | `video-types/04-lyric-music-video.md` | ClaudeAnimationBase（手绘）或 HyperFrames（排版） |
+| 创意或实验片 / 自写页面（自由发挥、自定做法或无贴切类型，任意片都可用） | 开工前读 `engines/page/README.md` 的合约、工具和底线。`standard` 和 `studio` 再按第 2 步读总表与规格。类型、playbook、配方和风格按需用 `bin/vh know` 查。档位、关卡和底线照旧 | `bin/vh new <type> <slug> --engine page` |
+| 讲原理 / 3Blue1Brown（3b1b）风格的数学、物理、算法 | `video-types/01-math-science-explainer.md` | Manim CE |
+| 讲知识 / 竖屏或横屏短视频（抖音、B 站、小红书、视频号、Shorts） | `video-types/02-knowledge-short.md` | HyperFrames |
+| 产品宣传、发布、App 或 SaaS 介绍 / 功能演示 | `video-types/03-product-promo.md` | HyperFrames |
+| 音乐表达 / 歌词视频、MV、配乐动画 | `video-types/04-lyric-music-video.md` | ClaudeAnimationBase（手绘）或 HyperFrames（排版） |
 | 数据故事、动画图表、数字可视化 | `video-types/05-data-story.md` | HyperFrames + SVG |
 | 论文讲解、会议视频、学术报告 | `video-types/06-paper-explainer.md` | Manim（机制）或 HyperFrames（结构、结果） |
 | 手绘、水彩、白板、剪纸、角色小短片 | `video-types/07-hand-drawn.md` | ClaudeAnimationBase（p5.brush） |
 | 网络梗、野兽派、科技推特风的快剪 | `video-types/08-brutalist-meme.md` | HyperFrames |
-| 剪用户自己录的素材：口播、访谈、Vlog，删口水词和重录、剪接缝、加字幕和图解、出竖屏版（实验性） | `video-types/09-editing-talking-head.md`，细节在 `engines/editing.md` | HyperFrames |
-| 10 分钟以上的横屏讲解：长科普、讲透一件大事、讲观点的长片 | `video-types/10-long-explainer.md` | canvas-film |
-| 用自己的照片和片段做回顾：婚礼、旅行、一年回顾、纪念日（实验性） | `video-types/11-photo-recap.md` | canvas-film + 剪辑表（`engines/EDIT.md`） |
-| 软件或产品的使用教程：怎么装、从哪开始、一步步怎么用，操作用代码重做、不录屏 | `video-types/12-product-tutorial.md` | canvas-film + 组件 `ui-stage` |
-| 需要写实人物、真实物理、实拍感，或整片要由视频模型出画面 | `playbook/05-hybrid-genvideo.md`，再加上对应的类型文档（用户自己录的真人素材不用生成，走 09） | 生成式视频 + 代码叠加 |
-| 3D 场景、着色器短片（Three.js） | 暂无专门的类型文档：以 `03-product-promo.md` 的运动规则为准，加上 `playbook/08-vfx-and-motion-sources.md`；要路径追踪的光影、物理模拟或真实景深时读 `engines/blender.md`（部分验证；渲染时间先渲 3–5 帧校准）。样板是 `showcase/04-intro-film/` | HyperFrames + Three.js 层；重光影的镜头用 Blender |
-| "这个视频是怎么做的"，想学某支参考视频 | `playbook/07-reverse-engineer.md` | —（产出一份 cases/ 拆解） |
+| 剪用户录的口播、访谈、Vlog / 删口水词和重录、剪接缝、加字幕图解、出竖版（实验性） | `video-types/09-editing-talking-head.md`、`engines/editing.md` | HyperFrames |
+| 讲透知识、事件或观点 / 10 分钟以上横屏 | `video-types/10-long-explainer.md` | canvas-film |
+| 婚礼、旅行、年度或纪念日回顾 / 用户的照片和片段（实验性） | `video-types/11-photo-recap.md` | canvas-film + 剪辑表（`engines/EDIT.md`） |
+| 教软件或产品的安装、上手、使用 / 用代码重做操作（免录屏） | `video-types/12-product-tutorial.md` | canvas-film + `ui-stage` |
+| 写实人物、物理或实拍感 / 视频模型出画面（也可做全片，自录真人素材走 09） | `playbook/05-hybrid-genvideo.md` 加对应类型文档 | 生成式视频 + 代码叠加 |
+| 3D 场景、着色器短片 / Three.js | 用 `video-types/03-product-promo.md` 的运动规则，查 `playbook/08-vfx-and-motion-sources.md`。路径追踪、物理模拟或真实景深查 `engines/blender.md`（部分验证，先渲 3–5 帧估时）。样板见 `showcase/04-intro-film/` | HyperFrames + Three.js 层，重光影用 Blender |
+| 学参考视频怎么做 / 拉片 | `playbook/07-reverse-engineer.md` | —（产出 `cases/` 拆解） |
 
-案例列在各类型文档的"可参考的案例"一节，总索引是 `cases/README.md`。跨类型的主题按需读：
-- 配音、字幕、配乐、音效、混音：`playbook/04-audio.md`；有篇章、有主题的配乐（MV、发布片、45 s 以上靠音乐撑的片子、`studio`，或者人要亲自定主题），再读 `playbook/11-composition.md`；
-- 特效、转场、粒子、着色器、声画联动：`playbook/08-vfx-and-motion-sources.md`；
-- 3 分钟以上、或靠故事推进的片子：`playbook/09-narrative.md`；
-- 要发平台的钩子、标题、封面：`playbook/10-hooks-and-packaging.md`；
-- 查网页上的事实并存下那一页（可选，用已装的 Chrome 在后台无头打开，不在人眼前弹窗）：`skills/open-video-harness-web/SKILL.md`；
-- 新点子：`playbook/12-ideation.md`；某种风格：`styles/README.md`；镜头怎么动、全片的节奏：`recipes/README.md`；
-- 社区 skill 和画风库：`references/community-skills.md`；同类型的社区作品和提示词：`cases/opus55-gallery.md`（想完立意再看；3D 长片深读在它的第 6 节）。
+案例见类型文档的「可参考的案例」和 `cases/README.md`。跨类型指南按需查。
 
-以上都不贴切、又想用现成引擎时，读 `playbook/00-paradigm.md` 的引擎选型表自己判断，并在 `DECISIONS.md` 里写明理由。
+- 配音、字幕、配乐、音效、混音见 `playbook/04-audio.md`。MV、发布片、45 s 以上靠音乐撑的片子、`studio` 或用户亲自定主题时，再读 `playbook/11-composition.md` 做有篇章、有主题的配乐。
+- 特效、转场、粒子、着色器和声画联动见 `playbook/08-vfx-and-motion-sources.md`。
+- 3 分钟以上或靠故事推进的片子读 `playbook/09-narrative.md`。
+- 发平台的钩子、标题和封面见 `playbook/10-hooks-and-packaging.md`。
+- 网页核实与存页可用 `skills/open-video-harness-web/SKILL.md`，后台无头运行已装的 Chrome。
+- 想立意读 `playbook/12-ideation.md`，查风格读 `styles/README.md`，查镜头动法和节奏读 `recipes/README.md`。
+- 社区 skill 和画风库见 `references/community-skills.md`。想完立意再查 `cases/opus55-gallery.md` 的作品和提示词，3D 长片深读第 6 节。
+
+没有贴切的组合但想用现成引擎，按 `playbook/00-paradigm.md` 的引擎选型表选，在 `DECISIONS.md` 记理由。
 
 ## 硬规则
 
@@ -123,7 +119,7 @@
 1. 用户在对话里的要求。能靠用户一句话放弃的底线，只有字号、读时、静音、关卡这四类，而且只认用户本人在对话里的原话，转述不算；原话附日期记进 `REVIEW.md`。事实、闪白、当事人同意、平台和法律红线、第三方许可、不写 key 这些不靠一句话放弃，有顾虑就跟用户说明；
 2. 底线：硬规则、"任何档位都不降的底线"、人工关卡（这支片子计划里的那几处，见"停在哪"）和"降档只能由用户决定"，以及任何文档里管事实、许可、可读、隐私和当事人同意、平台和法律红线的条目；
 3. 人在关卡 ① 批过的立意卡，以及项目自己的 `STYLE.md` 和 `DECISIONS.md`：和类型文档、playbook 的默认不一样时，以它们为准；
-4. 类型文档（`video-types/*.md`），以及类型文档指定的引擎指南（例如手绘类的 `ANIMATION_GUIDE.md`）；
+4. 类型文档（`video-types/*.md` 或外部 `types` 包的类型文档）及其指定的引擎指南（如手绘类的 `ANIMATION_GUIDE.md`）；
 5. 镜头配方；
 6. `playbook/`；
 7. `references/` 里的外部规则。
@@ -134,34 +130,37 @@
 
 ```
 OpenVideoHarness/
-├── CLAUDE.md / AGENTS.md     入口（本文件；AGENTS.md 由 bin/vh sync-agents 生成，内容相同）
-├── README.md / README.zh-CN.md  给人看的说明；CONTRIBUTING.md 是改本仓库时的规则；install.sh 一键安装
-├── LOCAL.md                  本机环境（不入库；模板是 LOCAL.example.md）
+├── CLAUDE.md / AGENTS.md     入口，后者由 bin/vh sync-agents 生成
+├── README.md / README.zh-CN.md  项目说明，CONTRIBUTING.md 管改仓库，install.sh 一键安装
+├── LOCAL.md                  本机环境（不入库），模板 LOCAL.example.md
 ├── bin/vh                    命令行：doctor · setup · settings · pack · install-skill · sync-agents · sound · commands · status · projects · cancel · history · activity · know · artifacts · studio · version · types · effort · new · footage · assets · scout · ref · web · review · gate · concept · breakdown · strategy · cast · style · recipes · storyboard · rhythm · words · edit · bgm · tts · pace · voices · captions · timeline · remap · timemap · beats · music · sfx · hf-init · determinism · image · model3d · hdri · hf · components · frames · cues · readcheck · textcheck · fonts · sheet · proxy · thumbs · peaks · av-review · render · patch · versions · check · mix · qa · mux · deliver · looks · clean · gif · cover-preview
-├── tools/                    bin/vh 背后的脚本；commands.json 是命令表（`bin/vh commands` 按阶段列出），modules.json 是外接模块表（`bin/vh doctor` 报这台机器能用哪些），audio/README.md 是声音命令的参数手册；ci.sh 是仓库自检
-├── skills/                   轻量 skill（`bin/vh install-skill` 装上的是指回这里的短桩，`git pull` 后不用重装）：open-video-harness 在任何目录把做视频的请求引到本仓库；open-video-harness-web 用已装浏览器查网页事实、存参考页
-├── video-types/              12 类视频（09、11 实验中）：工作流、审美、禁止项、Prompt 增量块、自查重点、案例
-├── playbook/                 跨类型的通用知识：00 范式与引擎选型 · 01 流程、努力程度、关卡、导演模式、审阅页 · 02 验证与取帧 · 03 运动、排版、安全区 · 04 音频 · 05 生成式视频 + 代码 · 06 学术工作里可借的机制 · 07 拉片 · 08 特效与声画联动 · 09 叙事与长片 · 10 钩子、标题、封面 · 11 作曲 · 12 立意，以及 quick.md（快出路径卡）、topics.md（选题卡）
-├── templates/                新项目的文件：BRIEF、STORYBOARD、STYLE、REVIEW、DECISIONS、NOTES、LESSONS；用到时再复制：SCRIPT、CHARACTER、PACKAGING；TASTE_CHECKLIST 不复制，自查和评审都读这里的一份
-├── styles/                   风格预设（参考，不是模板）：STYLE.md + tokens.json + 真渲的 5 s 样片；_swatch/ 是样片渲染器
+├── tools/                    CLI 实现，commands.json 命令表，modules.json 外接模块表（bin/vh doctor），audio/README.md 声音参数，ci.sh 自检
+├── skills/                   open-video-harness 从任意目录接入，open-video-harness-web 查网页，bin/vh install-skill 装短桩，git pull 更新正文
+├── video-types/              12 种常见组合（09、11 实验中），含流程、审美、禁止、Prompt 增量块、自查和案例
+├── playbook/                 00–12 跨类型指南（含 06 学术机制），quick.md 快出卡，topics.md 选题卡
+├── templates/                项目模板，SCRIPT、CHARACTER、PACKAGING 按需复制，TASTE_CHECKLIST 直接读原件
+├── styles/                   风格预设 STYLE.md、tokens.json 和真渲 5 s 样片，_swatch/ 渲样片
 ├── recipes/                  镜头配方和全片骨架
-├── components/               能复用的动效（弹簧场景、翻页、纸面转场、章节进度条、教程里的操作台），各带参数表和样片；lib/ 是它们和样片共用的库
+├── components/               弹簧、翻页、纸面转场、章节进度、教程操作台，附参数与样片，共用 lib/
 ├── cases/                    真实案例拆解；opus55-gallery 是社区作品精选
-├── showcase/                 本仓库自己做的片子（成片在 GitHub Release `media`，tools/fetch_media.sh 下载）
-├── docs/project-format.md    工程文件规范：一支片子的文件夹里有什么、怎么读、客户端（Studio）能写什么、版本怎么升
-├── docs/research/            研究笔记：量过的几件事和因此改了什么；是实验记录，不是规则
-├── engines/                  ClaudeAnimationBase、canvas-film（内置）、page（不用引擎，只守页面合约）+ 其他引擎的说明
-├── references/               fetch.sh 拉取的参考仓库（repos/，只读，不入库）、community-skills.md、open-source.md
+├── showcase/                 自制影片，成片用 tools/fetch_media.sh 从 GitHub Release media 下载
+├── docs/project-format.md    项目目录、读取、Studio 可写范围和版本迁移
+├── docs/packs.md             外部 styles、components、recipes、sounds、types、taste、domains 包
+├── docs/research/            研究实验及据此做的改动（供参考）
+├── engines/                  内置 ClaudeAnimationBase、canvas-film，page 页面合约和其他引擎指南
+├── references/               fetch.sh 拉取只读 repos/（不入库），另有 community-skills.md、open-source.md
 └── projects/                 实际的视频项目（不入库）
 ```
 
 ## 本机环境
 
-先看根目录有没有 `LOCAL.md`（不提交到仓库）。有就读它，里面记着这台机器的硬件、已装工具、渲染速度和个人资料目录；还带着 `{…}` 的行是没设，按默认。没有 `LOCAL.md`，或硬件、已装工具那几行还是模板，运行 `bin/vh doctor --fill-local`：它检查环境，没有就先复制 `LOCAL.example.md`，再把本机那几行填上。
+先读根目录的 `LOCAL.md` 查硬件、工具、渲染速度和个人资料目录，`{…}` 用默认值。缺文件或硬件、工具仍是模板时跑 `bin/vh doctor --fill-local`，它会按需复制 `LOCAL.example.md` 并填本机信息。
 
 ## 积累经验
 
-每个项目结束时，把踩过的坑和好用的做法写进项目自己的 `LESSONS.md`，写清在什么情况下、效果如何。要带回仓库的分去处：个人口味不进仓库；有启发的做法进 `cases/` 或 `recipes/`；反复手写的活提成工具；明确的故障补一项检查。只对一支片子成立的参数留在项目里。
+交付后运行 `bin/vh strategy add <项目>`，把定下的策略、落选卡及理由（用 `--rejected` 补记）、策略复核是否与人选一致、关卡 ③ 的改动记进仓库外的本地台账。用 `bin/vh looks add <项目>` 登记外观，在 `LESSONS.md` 写做法、适用情境和效果。
+
+个人口味和领域规则留在外部 `taste` / `domains` 包（`docs/packs.md`），单片参数留在项目里。有启发的做法可进 `cases/` 或 `recipes/`，反复手写的活提成工具，明确的故障补检查。
 
 ## 改本仓库本身
 

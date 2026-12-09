@@ -14,7 +14,7 @@
 
 ## 0. 先定目的与策略
 
-下面六个问题都用自己的话答。把目的、讲述者、观众和情境、领域红线写进 BRIEF 的 Strategy 块，再写观众带走的一句话和核心问题。类型文档给常见组合提供默认做法。跨类型时以主类型为准，在 `DECISIONS.md` 记下各借了什么。
+用自己的话回答下表，把六轴、观众带走的一句话和核心问题写进 `BRIEF.md` 的 Strategy 块，时间依据可补在 `Time source:` 一行。先定策略，再用类型文档为常见组合补默认做法。跨类型时以主类型为准，在 `DECISIONS.md` 记下各借了什么。
 
 | 轴 | 开工先想清什么 |
 |---|---|
@@ -24,6 +24,8 @@
 | 素材 | 哪些原话、数字、场景或录音能撑起讲法？查出处和许可。 |
 | 时间由谁定 | 声画跟旁白时间戳、音乐节拍、事件表还是 reads 走？ |
 | 领域红线 | 有哪些口径、出处、时效和当事人同意要核对？ |
+
+写立意卡前，用 `bin/vh strategy near <项目>` 查仓库外的本地台账。加 `--json` 看相似项目的入选卡、落选卡和理由、复核意见与人选是否一致、关卡 ③ 的改动。项目未建时可直接传轴参数，如 `bin/vh strategy near --purpose "<目的>" --speaker "<讲述者>"`。用 `bin/vh pack list` 查看已装的 `taste` / `domains` 包，用 `bin/vh know <关键词> --kind doc` 查个人口味和领域边界。可复用的个人口味与领域规则留在外部包（`docs/packs.md`）。
 
 一句话需求里的目的或讲述者不清，且会改变全片的讲法时，把这件事作为关卡 ① 的第一个问题。`quick` 用唯一的一问确认它。
 
@@ -113,7 +115,8 @@
 
 自己的点子写下来以后，再打开参照，用来补强和校准，不是用来替换：
 
-- 同类型的案例：类型文档"可参考的案例"一节、`cases/opus55-gallery.md` 第 3 节、`cases/oneshot-five.md`；
+- 同类型案例见类型文档的「可参考的案例」「社区 skill 参考」、`cases/opus55-gallery.md` 第 3 节和 `cases/oneshot-five.md`。`showcase/` 的自制影片带 BRIEF、STORYBOARD、NOTES 和源码。
+- `references/repos/` 的参考源码只读。文档指向的目录还没拉下来时，用 `bash references/fetch.sh <目录>` 只拉那一个。
 - 风格预设（`bin/vh style list`）、镜头配方和全片骨架（`bin/vh recipes list`）。第 1 节表里的五个立意已经写成了全片骨架：`recipes/sequences/` 的 time-dilation-replay、machine-eye-portrait、making-of-self、mascot-style-tour、workflow-as-story。拿来用时，换掉的是材料，不是立意的检验：它还得对你的材料成立。
 
 要人选方向时（关卡 ①），收敛成几张**有实际差异**的立意卡，不是同一个点子的几个变体；差异要落在观众会看到的东西上，不为凑数造差异。几张按材料定，够人选、几分钟看得完就行，通常两三张。推荐哪一张按第 5 节的检验，不按新奇。其中可以有一张平实、直接讲的卡；人点明了片子的重点时，最好有一张（第 5 节第 7 条）。每张卡：
@@ -199,6 +202,7 @@ FunTech 在终场前用了约 1 s 真静音。这碰的是底线，不在可改�
 - **人已经给了立意**（"把它做成一个游戏关卡"），就记进 BRIEF，不再出卡，最多附一个备选。
 - **每张卡配一张图**。人看图比读文字快：`standard` 每张立意卡配一帧关键画面（草图、灰盒，或者 HyperFrames 的 `snapshot`）；`studio` 每张配一段 10–20 s 的草图，做法同 `01-pipeline.md` 的 look-dev；这段草图同时就是那种风格的小样。借来的预设，人想看真渲小样时放到 E0。还没有合成文件时，一张卡写一页草图放在 `out/review/` 下（例如 `out/review/card-a.html`：画面直接写在页面里，`<meta name="viewport" content="width=1080, height=1920">` 定尺寸，再加一行 `<script>window.film = { frame() {}, duration: 1 };</script>`，页面合约见 `engines/CONTRACT.md`），`bin/vh frames <项目>/out/review/card-a.html --at 0 --out <项目>/out/review/cards` 画成 `out/review/cards/card-a-t0000.000.png`（路径照 `bin/vh` 的规矩从当前目录算，所以写全），gate JSON 里那张卡的 `frame` 填这个路径。`out/review/` 下的草图页不等关卡 ① 的记录，`bin/vh render` 也照渲（拦的只是整片）。
 - **和最近几支撞了没有**（可选）：`bin/vh looks check <项目> --images <卡上的图>` 拿立意卡的画面对照仓库外的外观账本（每支交付后 `bin/vh looks add`），报底色、色板、版式、字体、转场、音效和预设的重合；有意重复就在 `DECISIONS.md` 写一句。
+- 作者和策略复核者都可用 `bin/vh strategy near <项目> --json` 和已装的 `taste` / `domains` 包核对过往落选的理由与这支片子的领域边界。交给复核者的本轮材料仍按 §5.1 的盲读约定准备。
 - **自由草图**（可选，一句话需求时推荐）：写立意卡之前，agent 可以先按自己最想做的那个点子，只守底线、不套任何默认值，渲一段 10–20 s 的草图，当作那张卡的图。它也能暴露模型自己的直觉，常常比套模板的版本更有意思。
 - **草图卡**（可选）：MV、手绘、实验片在任何档位都可以用三段 10 s 左右的草图代替文字卡，卡上可以只有卡号和一行名字，画面、节奏和声音让草图去说。每段草图挂在立意那个决定下（gate JSON 的 `assets[].for`），caption 写卡号，审阅页的 `film` 指推荐的那段。`quick` 没有关卡，草图只用来给自己挑方向，挑中的写进 `DECISIONS.md`。
 - **可选件**：三案怎么拉开、2–4 s 的动态小样、渲染耗时估计、六选三缩略图页、轮盘卡（`bin/vh concept`），见 `ideation-extras.md`；都不改必交的东西。
