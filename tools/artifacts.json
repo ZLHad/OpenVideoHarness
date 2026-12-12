@@ -649,6 +649,23 @@
    "doc": "playbook/01-pipeline.md#审阅页"
   },
   {
+   "id": "plan-review",
+   "path": "out/review/.plan.json",
+   "kind": "file",
+   "format": "json",
+   "stages": ["1"],
+   "purpose": "逐版确认方案时记录各轮发布的摘要和当时的大纲",
+   "made_by": "tool",
+   "writers": ["gate", "review"],
+   "readers": ["status", "gate", "review", "artifacts", "render", "check"],
+   "required": null,
+   "version_key": "version",
+   "schema": null,
+   "stale": null,
+   "clean": "stays",
+   "doc": "tools/plan_review.py"
+  },
+  {
    "id": "gate-refused",
    "path": "out/review/.gate-<n>.refused.json",
    "kind": "file",
@@ -1268,6 +1285,7 @@
   {
    "id": "consumed-lock",
    "path": "out/review/feedback/.consumed.lock",
+   "also": ["out/review/feedback/.submit.lock"],
    "kind": "file",
    "format": "lock",
    "stages": ["any"],

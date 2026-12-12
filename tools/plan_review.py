@@ -1,0 +1,206 @@
+"""Versioned, opt-in gate ①. A publication binds the displayed plan to its human reply.
+
+The small receipt lives beside .current. A published round retains its own outline even
+as the BRIEF is edited for the next round. Unchanged ordinary gates need no receipt.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import tempfile
+
+import ovh_filelock
+import review as R
+import review_feedback as F
+
+FILE = Path("out/review/.plan.json")
+ROUND = re.compile(r"1[A-Za-z]{0,23}")
+INVALID = (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError)
+
+
+def lock(project):
+    """The same lock the local client takes while validating and saving a reply."""
+    return ovh_filelock.hold(project / FILE.parent / "feedback/.submit.lock", timeout=15)
+
+
+def read(project):
+    try:
+        book = json.loads((project / FILE).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    if not (isinstance(book, dict) and book.get("version") == 1 and isinstance(book.get("pages"), dict)
+            and isinstance(book.get("round"), str) and ROUND.fullmatch(book["round"])):
+        raise ValueError("invalid plan receipt")
+    return book
+
+
+def write(project, book):
+    path = project / FILE
+    fd, tmp = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(book, f, ensure_ascii=False, indent=1)
+            f.write("\n")
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def start(project, rid):
+    with lock(project):
+        if read(project) is None:
+            write(project, {"version": 1, "round": rid, "pages": {}})
+
+
+def choices(data):
+    """A decision on a plan must be answerable explicitly, without a default."""
+    options = {}
+    for d in data["decisions"]:
+        key = d["id"]
+        ids = [o["id"] if isinstance(o, dict) else o for o in d["options"]]
+        if (not ids or key in options or not all(isinstance(k, str) and k.strip() == k and k
+                                                 and k not in ("__proto__", "constructor", "prototype") for k in [key, *ids])
+                or len(set(ids)) != len(ids)):
+            raise ValueError("give each plan decision and its options distinct, nonempty string ids")
+        options[key] = ids
+    return options
+
+
+def brief(project):
+    import project_reader as reader
+    text = reader.strip_comments((project / "BRIEF.md").read_text(encoding="utf-8-sig"))
+    outline = reader._outline(text, None, [])
+    spec = {k.lower(): reader.plain(v) for k, v, _ in reader.bullets(reader.section(text, r"^Spec", r"^规格"))
+            if k.lower() in ("output", "watch on", "aspect", "budget", "输出", "预算", "画幅", "在哪看")}
+    title = (re.search(r"^#\s+BRIEF\s*[：:—–·|-]+\s*(.+)$", text, re.M) or [None, ""])[1].strip()
+    return {"outline": outline, "spec": spec, "title": title, "concept": reader._concept(text)["line"]}
+
+
+def digest(project, rid, data, published):
+    # Do not trust filenames, mtimes or the HTML preview. Hash the merged JSON and actual local stills.
+    frames = set()
+    for d in data["decisions"]:
+        frames.update(o["frame"] for o in d["options"] if isinstance(o, dict) and o.get("frame"))
+    for seg in data.get("segments") or []:
+        frames.update(s["frame"] for s in seg.get("shots") or [] if s.get("frame"))
+    assets = {}
+    for name in sorted(frames):
+        path = F.project_path(project.resolve(), name)
+        if Path(name).is_absolute() or not path.is_file():
+            raise ValueError("plan frames must be files inside the film")
+        h = hashlib.sha256()
+        with path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(chunk)
+        assets[name] = h.hexdigest()
+    parts = [rid, published["nonce"], published["brief"], data, assets]
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+
+
+def prepare(project, rid, data):
+    """Run before Page.normalize mutates the JSON. Commit this receipt only after successful publication."""
+    if not ROUND.fullmatch(rid) or data.get("plan_review") is not True:
+        raise ValueError("plan_review: true belongs to gate 1, 1b, …")
+    if not isinstance(data.get("references", []), list) or not all(
+            isinstance(x, str) for x in [*data.get("references", []), data.get("cost_note", ""), data.get("revision_note", "")]):
+        raise ValueError("references must be a list of strings, cost_note and revision_note must be text")
+    choices(data)
+    book = read(project) or {"version": 1, "pages": {}}
+    if rid in book["pages"] and rid != book["round"]:
+        raise ValueError("this plan round was superseded; use a fresh round, e.g. 1c")
+    # Publishing the identical page again (e.g. after reconnecting) must not erase an answer.
+    record = {"nonce": secrets.token_hex(16), "brief": brief(project)}
+    prior = book["pages"].get(rid)
+    if prior and prior["brief"] == record["brief"] and prior["version"] == digest(project, rid, data, prior):
+        return book
+    record["version"] = digest(project, rid, data, record)
+    book["pages"][rid] = record
+    book["round"] = rid
+    return book
+
+
+def matches(project, rid, data, record, *, current):
+    if not isinstance(record, dict) or data.get("plan_review") is not True:
+        return False
+    if current and record["brief"] != brief(project):
+        return False
+    return (R.refusal(project, rid) is None and (project / FILE.parent / f"gate-{rid}.html").is_file()
+            and record["version"] == digest(project, rid, data, record))
+
+
+def attach(project, rounds):
+    """Check the very data artifacts read will send. Never label a draft with the last release's version."""
+    try:
+        book = read(project)
+    except INVALID:
+        return
+    if not book:
+        return
+    for r in rounds:
+        try:
+            rid = r["id"]
+            record = book["pages"].get(rid)
+            if record and matches(project, rid, r["data"], record, current=rid == book["round"]):
+                b = record["brief"]
+                r.update(plan_version=record["version"], plan_outline=b["outline"], plan_title=b["title"],
+                         plan_output=b["spec"].get("output") or b["spec"].get("输出", ""), plan_concept=b["concept"])
+        except INVALID:
+            continue   # e.g. an old frame went away. Only that version is unavailable.
+
+
+def state(project, records=None, review=None):
+    """The effective plan, independent of later storyboard/draft pages and earlier free-form decisions."""
+    rid = "1"
+    result = {"round": rid, "version": None, "state": "stale"}
+    try:
+        book = read(project)
+        if not book:
+            # A filled-in plan has not necessarily been published. A missing receipt is not a waiver.
+            for p in (project / FILE.parent).glob("gate-1*.json"):
+                if ROUND.fullmatch(p.stem[5:]) and p.is_file():
+                    try:
+                        raw = json.loads(p.read_text(encoding="utf-8-sig"))
+                        if isinstance(raw, dict) and (raw.get("plan_review") is True
+                                                      or R.merge_includes(project, raw).get("plan_review") is True):
+                            return dict(result, round=p.stem[5:], state="draft")
+                    except INVALID:
+                        continue
+            return None
+        rid = result["round"] = book["round"]
+        record = book["pages"].get(rid)
+        if record is None:
+            return dict(result, state="draft")
+        src = project / FILE.parent / f"gate-{rid}.json"
+        data = R.merge_includes(project, json.loads(src.read_text(encoding="utf-8-sig")))
+        if not matches(project, rid, data, record, current=True):
+            return result
+        version = result["version"] = record["version"]
+        options = choices(data)
+        replies = records if records is not None else F._records(project)
+        actions = set()
+        for f, item in replies:
+            p = item.get("plan")
+            if not (isinstance(p, dict) and p.get("version") == version and item.get("round") == rid
+                    and isinstance(item.get("submitted_at"), str) and not item.get("defaulted")):
+                continue
+            if p.get("action") == "revise":
+                actions.add("revise")
+            elif (p.get("action") == "approve" and not item.get("items") and not item.get("general")
+                  and isinstance(item.get("decisions"), dict) and item["decisions"].keys() == options.keys()
+                  and all(item["decisions"][k] in opts for k, opts in options.items())):
+                # The client saves both records before signalling the watcher. An orphan JSON
+                # must not reinstate approval when its decision or the person's words are lost.
+                if f.name not in F.answered(project, review, require_words=True):
+                    return result
+                actions.add("approved")
+        if "revise" in actions:
+            return dict(result, state="revise")
+        if "approved" in actions:
+            return dict(result, state="approved")
+        if R.current_page(project) == rid:
+            return dict(result, state="waiting")
+    except INVALID:
+        pass   # fail closed on a missing, malformed or unreadable publication
+    return result

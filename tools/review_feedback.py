@@ -76,7 +76,7 @@ def taken(project):
     return {n: (info.get(n) if isinstance(info.get(n), dict) else {}) for n in consumed(project, d)}
 
 
-def answered(project, review_text=None):
+def answered(project, review_text=None, *, require_words=False):
     """Names of the submissions whose REVIEW.md section (the one naming the .json) has a 定了: an agent read it
     and wrote what was decided, however it read it."""
     import gatecheck as G
@@ -85,7 +85,7 @@ def answered(project, review_text=None):
             review_text = G.strip_comments(G.read(Path(project) / "REVIEW.md"))
         except OSError:
             return set()
-    out = set()
+    out, handled = set(), set()
     for _title, lines in G.sections(review_text)[1:]:
         # A decision can mention a different submission. Only the page/original line identifies the one it settles.
         refs, legacy = set(), set()
@@ -97,8 +97,18 @@ def answered(project, review_text=None):
                 refs.update(names)
             elif not re.match(r"^\s*(?:[-*+]\s*)?(?:定了|Decided|原话|Verbatim|改了|Changed)\s*[：:]", line, re.I):
                 legacy.update(names)
-        if (refs or legacy) and G.record(lines)[0]:
+        if not (refs or legacy):
+            continue
+        decided, said = G.record(lines)
+        if decided and (said or not require_words):
             out.update(refs or legacy)
+        elif not require_words and refs and any(not code and (m := re.match(r"^\s*[-*+]\s+(?:已处理|Handled)\s*[：:]\s*(.+)", line, re.I))
+                          and G.says(m.group(1)) for line, code in lines):
+            # A response to a change closes just this note. It never decides gate ①.
+            handled.update(refs)
+    if handled:
+        out.update(f.name for f, item in _records(project) if f.name in handled
+                   and isinstance(item.get("plan"), dict) and item["plan"].get("action") == "revise")
     return out
 
 
@@ -115,7 +125,8 @@ def pending(records, took, decisions):
                 handed.add(rid)
             if f.name not in decisions:
                 unrecorded.append(rid)
-        elif f.name not in decisions:
+        elif f.name not in decisions or (isinstance(j.get("plan"), dict) and j["plan"].get("action") == "approve"):
+            # A version approval is recorded with the person's reply. A listening assistant still needs it once.
             unread.append((f, j, rid in handed))
     return unread, list(dict.fromkeys(unrecorded))
 

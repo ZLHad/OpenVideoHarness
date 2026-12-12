@@ -11,6 +11,10 @@
  "properties": {
   "version": {"type": "integer", "description": "1 as bin/vh gate --init writes it; optional, not read"},
   "gate": {"$ref": "#/$defs/text"},
+  "plan_review": {"enum": [true], "description": "Opt-in version confirmation in Studio for gate 1."},
+  "references": {"type": "array", "items": {"type": "string"}},
+  "cost_note": {"type": "string"},
+  "revision_note": {"type": "string"},
   "title": {"$ref": "#/$defs/text"},
   "summary": {"$ref": "#/$defs/text"},
   "not_reviewed": {"$ref": "#/$defs/text"},

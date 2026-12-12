@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 9,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone.",
+  "interface": 10,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, status.review.plan versioned plan rounds in artifacts read, and pace --listen.",
   "stages": [
     {
       "id": "env",
@@ -1315,6 +1315,7 @@
       "writes": [
         "<project>/out/review/gate-<n>.html",
         "<project>/out/review/index.html",
+        "<project>/out/review/.plan.json (explicit plan review)",
         "<project>/out/review/.current",
         "<project>/out/review/.gate-<n>.refused.json (a page that breaks a rule: what is wrong, until a run of it goes through)"
       ],
@@ -1359,6 +1360,7 @@
       "writes": [
         "<project>/.ovh/history/index.jsonl, objects/<id>, .gitignore and .lock (a snapshot on each page that goes out)",
         "<project>/out/review/gate-<n>.html, index.html, .current, .gate-<n>.refused.json (a page that breaks a rule: nothing is sent)",
+        "<project>/out/review/.plan.json (explicit plan review)",
         "<project>/out/review/gate-<n>.json (--init)"
       ],
       "usage": [
@@ -1370,9 +1372,10 @@
           ]
         },
         {
-          "synopsis": "gate <project> <n> --init [--json]",
+          "synopsis": "gate <project> <n> --init [--plan] [--json]",
           "text": [
-            "writes out/review/gate-<n>.json as a skeleton; gate refuses the file until all placeholders are filled in and never overwrites an existing file"
+            "writes out/review/gate-<n>.json as a skeleton; gate refuses the file until all placeholders are filled in and never overwrites an existing file",
+            "--plan on gate 1: ask for explicit confirmation of the published version in Studio (standard or studio)"
           ]
         }
       ]

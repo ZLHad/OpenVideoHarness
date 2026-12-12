@@ -617,7 +617,7 @@ def open_choices(st, unsettled):
     return {key: stop for key, stop in unsettled.items() if stop not in closed}
 
 
-def next_step(project, proj, st, paused, no_record, working, by_video, unread=(), unrecorded="", *, own=None):
+def next_step(project, proj, st, paused, no_record, working, by_video, unread=(), unrecorded="", *, own=None, proposal=None):
     """{who, do, commands, read, unfilled}: who has the next move at the stop the project is at, and how to take it.
     unread: the person's notes no agent has taken yet (feedback.unread): unless they are just the stop's own new submission,
     reading them comes before anything else, a stop that waits for the person included."""
@@ -642,6 +642,11 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
     busy = f"{working[0]['cmd']} is running (bin/vh activity {p}); when it ends: " if working else ""
     if paused:
         return out("person", "paused (REVIEW.md): the person resumes it")
+    if proposal and proposal["state"] == "revise" and all(x["round"] == proposal["round"] for x in unread) and not unrecorded:
+        note = next(s["note"] for s in st if s["id"] == "1")
+        return out("agent", busy + ("read the saved change request, then " if unread else "") + note, read=[R_RECORD, R_PAGE])
+    if proposal and proposal["state"] == "approved" and unread and all(x["round"] == proposal["round"] for x in unread):
+        return out("agent", busy + "pick up the saved reply in Studio; confirmation is already on record for this plan", read=[R_RECORD])
     if not unread_covered(st, unread):   # notes the person sent that nobody took: before anything else, and never left behind
         return out("agent", busy + f"read the saved feedback for round {unread_line(unread)} and record the decisions in REVIEW.md",
                    read=[R_RECORD])
@@ -649,6 +654,8 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
         return out("agent", busy + unrecorded, read=[R_RECORD])
     wait = next((s for s in st if s["state"] == "waiting_person"), None)
     if wait:
+        if wait["id"] == "1" and proposal:
+            return out("person", "the person reviews the published plan in Studio; wait for their explicit reply")
         where = wait["page"] or "the chat"
         return out("person", f"the person reviews {wait['name']} on {where}: stop here, and write their words into REVIEW.md when they answer")
     if st and st[-1]["state"] == "done":   # it went out: what is left of the stops before it no longer waits for anyone
@@ -672,6 +679,8 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
     key = s["id"]
     pid = Path(s["page"]).stem[5:] if s["page"] else key
     if s["state"] == "waiting_agent":
+        if key == "1" and proposal and s["note"]:
+            return out("agent", busy + s["note"], read=[R_PAGE, R_RECORD])
         fb = s["feedback"] or {}
         if fb.get("pending"):
             return out("agent", busy + f"read the saved submission for {s['name']} and record the decision in REVIEW.md", read=[R_RECORD])
@@ -878,8 +887,25 @@ def collect(project, now=None, light=False):
     # happen during status, and only a decision naming that submission settles it, not a later round.
     subs, took, decisions = feedback_records(project), F.taken(project), F.answered(project, review_text)
     pending, rounds = F.pending(subs, took, decisions)
+    proposal = G.current_plan(project, review_text, subs) if proj["effort"] != "quick" else None
     st, cur = stops(project, review_text, review_mtime, proj["effort"], asked, proj["lang"], no_record,
                     subs=subs, consumed=took, decisions=decisions)
+    if proposal:
+        first = next(s for s in st if s["id"] == "1")
+        state = proposal["state"]
+        approved = state == "approved" and rv.is_file()
+        if not approved:
+            for s in st:
+                if s is not first and s["state"] == "waiting_person":
+                    s["state"] = "not_started"
+        first["record"].update(decided=approved, said=approved, concept_on_record=approved,
+                               concept_from="REVIEW.md" if approved else None, concept=None)
+        first["state"] = "done" if approved else "waiting_person" if state == "waiting" else "waiting_agent"
+        first["note"] = {
+            "revise": "revise the plan, note the response under Handled: (已处理：) on this submission in REVIEW.md, then publish a new plan round and wait for approval",
+            "stale": "the plan has changed; publish a fresh version for confirmation in Studio",
+            "draft": "finish the plan and publish it with bin/vh gate --page",
+        }.get(state)
     # in_progress: the first stop with nothing yet after the last one that has something (a skipped stop has nothing of
     # its own), once every stop before it is done or skipped; the ones passed over, and those after a stop that still
     # waits, stay not_started
@@ -968,6 +994,8 @@ def collect(project, now=None, light=False):
     unrecorded = ""
     if rounds and not unread:
         unrecorded = f"review the feedback already handed over for round {', '.join(rounds)} and record each outstanding decision in REVIEW.md"
+    if proposal and proposal["state"] == "revise" and rounds == [proposal["round"]]:
+        unrecorded = first["note"]
     # who is waited on, and the next step in one line
     waiting = [s for s in st if s["state"] == "waiting_person"]
     agent = [s for s in st if s["state"] in ("waiting_agent", "in_progress")]
@@ -1039,7 +1067,7 @@ def collect(project, now=None, light=False):
     out = {"version": 1, "project": {key: val for key, val in proj.items() if key != "_type"}, "paused": paused, "waiting_on": waiting_on, "next": nxt, "stations": st,
            "stops": {"gates": plan["gates"], "checkpoints": plan["checkpoints"], "line": plan["line"], "costly": [c["say"] for c in plan["costly"]],
                      "kept": plan["kept"], "note": G.plan_note(plan)},
-           "review": {"current": cur, "page": cur_stop["page"] if cur_stop else None, "desk": None, "unread": unread,
+           "review": {"current": cur, "plan": proposal, "page": cur_stop["page"] if cur_stop else None, "desk": None, "unread": unread,
                       "taken": {k: {"t": v.get("t"), "program": v.get("program"), "by": v.get("by")} for k, v in took.items()},
                       "revisions": F.listing(project)},   # a few small records: the space's card says when a change waits for review
            "open": {"review_items": open_items, "facts_to_verify": facts},
@@ -1057,7 +1085,7 @@ def collect(project, now=None, light=False):
     own = open_choices(st, unsettled)
     try:   # not the command that asks (bin/vh new); what cannot be worked out is said, never a failure of status
         out["next_step"] = next_step(project, proj, st, paused, no_record, [r for r in working if r.get("run") != os.environ.get("OVH_ACTIVITY_RUN")],
-                                     by_video, unread, unrecorded, own=own)
+                                     by_video, unread, unrecorded, own=own, proposal=proposal)
     except Exception as e:
         out["next_step"] = {"who": "unknown", "do": f"the next step could not be worked out ({e})", "commands": [], "read": [], "unfilled": {}}
     try:   # where it stands for the person, in a sentence (tools/standing.py): what Studio says too

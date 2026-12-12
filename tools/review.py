@@ -835,6 +835,8 @@ class Page:
         return f'<section class="g-critic">{"".join(parts)}</section>'
 
     def act(self):
+        if self.d.get("plan_review") is True:
+            return f'<div class="g-act"><p class="note">{self.plan_note()}</p></div>'
         t, decs = self.t, self.d["decisions"]
         if self.live:
             return (f'<div class="g-act" data-live><button type="button" class="btn btn-primary g-submit">{t["submit"]}</button>'
@@ -906,8 +908,9 @@ class Page:
                        f'<h3>{self.text(s["title"])}</h3><span class="meta">{" · ".join(m for m in meta if m)}</span>{badge}</div>{note}'
                        f'<div class="g-shots" style="--ar:{ratio:.4f};--shot-w:{width}px">{"".join(cards)}</div>{extra}</section>')
         hint = self.example_shot()
+        caption = self.plan_note() if self.d.get("plan_review") is True else t["pass_all"].format(shot=esc(hint)) if hint else t["rest_plain"]
         return (f'<section class="g-board"><h2 class="g-h">{t["board"]}<span class="n">{len(self.all_shots())}</span></h2>'
-                f'<p class="cap">{t["pass_all"].format(shot=esc(hint)) if hint else t["rest_plain"]}</p>{"".join(out)}</section>')
+                f'<p class="cap">{caption}</p>{"".join(out)}</section>')
 
     def blocks(self, s):
         """Text with simple pipe tables: a run of lines starting with | whose second line is |---| becomes a table."""
@@ -1090,11 +1093,17 @@ class Page:
                 f'<main class="wrap">{body}</main>'
                 f'<script>{static_file("ui.js")}</script></body></html>\n')
 
+    def plan_note(self):
+        return ("请在 Studio 查看本版方案，提出修改或确认。确认方案不会增加制作预算。" if self.lang == "zh" else
+                "Review this version in Studio to request changes or confirm the plan. Confirmation does not increase the budget.")
+
     def chat(self, page_path):
         """The whole chat message: plain text, no markup."""
         t, decs = self.t, self.d["decisions"]
         title = self.d["title"] or gate_name(self.gate, self.lang)   # the person reads it: the stop's name, no code (①, E1)
         plain = lambda s: re.sub(r"\*\*(.+?)\*\*", r"\1", txt(s)).replace("`", "")
+        if self.d.get("plan_review") is True:
+            return f"{title} · {self.d['summary']}\n{self.plan_note()}\n{page_path}"
         lines = [t["chat_head"].format(title=title, n=len(decs)) if decs else t["chat_none"].format(title=title)]
         for i, dec in enumerate(decs, 1):
             r = dec["recommend"] + (t["quoted"].format(x=self.rec_label(dec)) if self.rec_label(dec) else "")
@@ -1496,6 +1505,32 @@ def publish(project, gate_arg=None, shown=None):
     except ValueError as e:
         print(f"{src}: {e}", file=sys.stderr)
         return 2, None, None
+    import plan_review
+    if "plan_review" in data or (project / plan_review.FILE).exists() or plan_review.state(project):
+        try:
+            with plan_review.lock(project):
+                import gatecheck
+                book = None
+                if "plan_review" in data:
+                    if gatecheck.effort_of(project)[0] == "quick":
+                        raise ValueError("plan_review is for standard and studio films")
+                    book = plan_review.prepare(project, gate, data)
+                elif gatecheck.effort_of(project)[0] != "quick":
+                    rv = project / "REVIEW.md"
+                    active = gatecheck.current_plan(project, gatecheck.strip_comments(gatecheck.read(rv)) if rv.is_file() else "")
+                    if active and plan_review.ROUND.fullmatch(gate):
+                        raise ValueError("keep plan_review: true when revising a plan")
+                    if active and active["state"] != "approved":
+                        raise ValueError("wait for confirmation of the current plan in Studio before publishing another page")
+                return _publish(project, src, data, gate, book)
+        except plan_review.INVALID as e:
+            print(f"{src}: cannot publish plan ({e})", file=sys.stderr)
+            return 2, None, None
+    return _publish(project, src, data, gate)
+
+
+def _publish(project, src, data, gate, book=None):
+    rdir = src.parent
     page = Page(project, src, data, gate)
     try:
         doc = page.render()
@@ -1527,6 +1562,9 @@ def publish(project, gate_arg=None, shown=None):
         return 1, page, page_path
     try:   # the page just made is "this round" for the project, whatever its name or the order of
         # the stops (a concept page 1b after gate 2, a voice page E3b after gate 3, a page called "final")
+        if book is not None:
+            import plan_review
+            plan_review.write(project, book)
         (rdir / ".current").write_text(gate + "\n", encoding="utf-8")
         _refused_file(project, gate).unlink(missing_ok=True)
     except OSError as e:

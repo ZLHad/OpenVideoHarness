@@ -40,6 +40,8 @@ status_checks() {
   else bad "status through gate ① (gatecheck $rc/$rc2): $a || $b || $c || $q"; fi
   python3 "$ROOT/tools/ci/py/status_checks/feedback_handover.py" </dev/null \
     && ok "status: handed-over feedback needs its own decision after a later gate or delivery" || bad "status: feedback after hand-over"
+  python3 "$ROOT/tools/ci/py/status_checks/plan_review.py" </dev/null \
+    && ok "status: versioned concept review, explicit decisions, changes and stale pages" || bad "status: versioned plan review"
   # a Director stop, a running command, a delivery record
   python3 -c 'import sys; f = sys.argv[1] + "/BRIEF.md"; s = open(f, encoding="utf-8").read(); open(f, "w", encoding="utf-8").write(s.replace("- Director: default", "- Director: hook=own, stop=E3", 1))' "$p"
   printf '{"v":1,"event":"start","run":"9-1","t":%s,"cmd":"render","args":["%s"],"pid":%s}\n' "$(date +%s)" "$p" "$$" >> "$p/.ovh/activity.jsonl"

@@ -170,6 +170,8 @@ projects/2026-10-01-leo-doppler/
 
 ### 审阅页
 
+**Studio 要求逐版确认方案时**，常规或精制影片用 `bin/vh gate <项目> 1 --init --plan`。填好 BRIEF 的分段大纲，保留 `plan_review: true`，说明参考用途和费用。只有一份提案可用 `decisions: []`。用 `--page` 发布，等本人在 Studio 回复。要求修改时，逐字保留意见，在对应的反馈节填「已处理」并说明改动，另起 1b、1c 等新轮发布，等人再看。只有本版明确确认才继续，不能把「已处理」写成用户批准。详见 [逐版确认](../docs/project-format.md#逐版确认制作方案interface-10)。普通审阅按下文。
+
 每次停：`bin/vh gate <project> <n> --init` 写一份 `out/review/gate-<n>.json` 骨架，每个 `{填：…}` 说明那里写什么，填完才放行；再运行 `bin/vh gate <project> <n>`。它检查 JSON，出 `out/review/gate-<n>.html`（也存成 `index.html`）并记成这一轮。用 `--page` 或 `--chat` 可指定审阅方式，也可在 `LOCAL.md` 设置默认值。聊天里只发它打印的那几行。`<n>` 是关卡 `1` `2` `3` 或检查点 `E0`–`E5`，同一站的第二页加 `b`（`2b`）。只有一两个纯文字的选择时，直接在聊天里问也行。
 
 图不用手拼，`bin/vh` 有现成的：

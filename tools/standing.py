@@ -650,6 +650,12 @@ def of(project, o, now=None, un=None, unrecorded=()):
             (None if outside else act_tell(both("act.fetch"), both("say.fetch")))
         return say(code, "agent", "nudge", head, [who_line, also], both(code + ".short"), act,
                    tone="you", unread=len(un), late=len(late), live=False, outside=outside, program=prog)
+    plan = (o.get("review") or {}).get("plan")
+    if wait and wait["id"] == "1" and plan and plan["state"] == "waiting" and not unrecorded:
+        head = two("方案已送达，等你确认。", "Your plan is ready to review.")
+        return say("waiting_you", who, "decide", head,
+                   [two("可以先提修改意见，再确认新版。", "You can ask for changes before confirming a new version.")],
+                   head, act_open("idea", two("看方案", "Review plan")), stop="1", listening=False)
     if wait:
         h0 = open_agent(o, project, None, now)
         p0 = program_of(h0[1]) if h0 and h0[0] == "here" else None
