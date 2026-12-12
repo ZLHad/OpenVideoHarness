@@ -495,7 +495,7 @@
    "stages": ["3"],
    "purpose": "镜头表：每镜的起止、段落和 reads",
    "made_by": "agent",
-   "writers": [],
+   "writers": ["new"],
    "readers": ["storyboard", "rhythm", "thumbs", "patch", "looks", "edit", "timeline"],
    "required": null,
    "version_key": null,

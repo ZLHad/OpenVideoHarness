@@ -584,6 +584,8 @@ ctrl_c_exit() { # Ctrl-C: vh_exit's work (the run's end says 130), then bin/vh e
 }
 cmd_new() {
   local x; for x in "$@"; do case "$x" in -h|--help) cmd_usage new; return ;; esac; done   # also as the slug or among the options: not a name for a folder
+  # The sample catalog and starter use the same native new implementation on every platform.
+  case "${1:-}" in --samples|--sample) exec "$ROOT/bin/ovh" new "$@" ;; esac
   VH_OWN=new; [ -z "$VH_JSON" ] || vh_trap   # (a step that stops it unsaid: vh_exit says so)
   [ $# -ge 2 ] || { x="usage: bin/vh new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] [--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] [--engine canvas-film [--three] | --engine page] [--from <project>] [--dir <folder>] [--no-install] [--local-deps] [--json]"; echo "$x" >&2; cmd_types >&2; vh_said usage "$x"; exit 2; }
   case "$2" in -*) vh_fail usage 2 "bin/vh new: $2 is no slug: bin/vh new <type> <slug> [options]" ;; esac

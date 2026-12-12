@@ -22,7 +22,7 @@ import packs_lock   # noqa: E402
 
 SCHEMAS = HERE / "schemas" / "output"
 ALL = ("status", "activity", "versions", "check", "av-review", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
-       "history-save", "history-diff", "history-restore", "gate", "new", "proxy", "thumbs", "words", "settings", "version", "studio",
+       "history-save", "history-diff", "history-restore", "gate", "new", "new-samples", "proxy", "thumbs", "words", "settings", "version", "studio",
        "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage", "settings-keys",
        "pack-list", "pack-init", "pack-check", "pack-remove", "pack-verify", "style-list", "strategy-add", "strategy-near", "strategy-list")
 PAGE_TOOLS = ("textcheck", "determinism")   # these draw in a headless Chrome: run when the page tools find one (on CI, always)
@@ -148,6 +148,7 @@ def outputs(vh, p, z, e, has_film, t, browser):
             ("edit-list", ["edit", "list", e]), ("edit-build", ["edit", "build", e]), ("assets-list", ["assets", "list", p]), ("artifacts-list", ["artifacts", "list", p]),
             ("artifacts-list", ["artifacts", "list", z]), ("projects", ["projects"]), ("cancel", ["cancel", p]), ("timeline", ["timeline", p, "--resolved"]), ("timeline", ["timeline", z, "--resolved"]), ("timeline", ["timeline", e, "--resolved"]), ("history", ["history", "list", p]),
             ("history-save", ["history", "save", p]), ("history-diff", ["history", "diff", p]), ("history-restore", ["history", "restore", p, "NOTES.md", "--at", "s1"]), ("gate", ["gate", z, "1", "--page"]), ("new", ["new", "math", "ci-contract-too"]),
+            ("new-samples", ["new", "--samples"]), ("new", ["new", "--sample", "launch", "ci-starter", "--no-install"]),
             ("words", ["words", z]), ("words", ["words", f"{z}/SCRIPT.md", "--all"]), ("settings", ["settings"]),
             ("settings", ["settings", "set", "studio_lang", "en"]), ("settings", ["settings", "mirror", "auto", "--no-chrome"]), ("settings-keys", ["settings", "keys"]),
             ("version", ["version"]), ("studio", ["studio", "--where"]), ("readcheck", ["readcheck", f"{t}/texts.json"]),
@@ -218,6 +219,7 @@ def failures(t, p, browser):
         ("gate", 2, "usage", False), ("gate nope", 2, "no_project", True), (f"gate {p} 1", 2, "invalid", True), (f"gate {broken} 1", 2, "invalid", True), (f"gate {p} 1 --wait", 2, "usage", False), (f"gate {p} 1 --init --wait", 2, "usage", True),
         ("new", 2, "usage", False), ("new short", 2, "usage", False), ("new nope x", 2, "usage", True), ("new short x --bogus", 2, "usage", True), ("new short x --effort nope", 2, "usage", True),
         ("new short x --from nope", 2, "no_project", True), ("new math ci-contract", 1, "exists", True),
+        ("new --sample unknown x", 2, "usage", True), ("new --samples extra", 2, "usage", True),
         (f"pack init {plain}", 2, "usage", True), (f"pack init {t}/starter --id @example/starter", 1, "exists", True),
         (f"pack init {plain} --id @core/starter", 2, "usage", True), ("style list --tone nope", 2, "usage", True),
         ("pack verify", 2, "usage", True), (f"pack verify {plain}", 2, "no_project", True),
