@@ -38,6 +38,8 @@ status_checks() {
     && [ $rc = 1 ] && [ "$q" = "1:done 2:in_progress 3:not_started deliver:not_started | agent" ] && [ $rc2 = 0 ]
   then ok "status: a page out waits for the person; a submission waits for the agent (pending, then handed over) with its open items; gate ① is done when gatecheck says so (the decision and the words in REVIEW.md, its one record; the concept read from its 定了 line), then gate ② is in progress"
   else bad "status through gate ① (gatecheck $rc/$rc2): $a || $b || $c || $q"; fi
+  python3 "$ROOT/tools/ci/py/status_checks/feedback_handover.py" </dev/null \
+    && ok "status: handed-over feedback needs its own decision after a later gate or delivery" || bad "status: feedback after hand-over"
   # a Director stop, a running command, a delivery record
   python3 -c 'import sys; f = sys.argv[1] + "/BRIEF.md"; s = open(f, encoding="utf-8").read(); open(f, "w", encoding="utf-8").write(s.replace("- Director: default", "- Director: hook=own, stop=E3", 1))' "$p"
   printf '{"v":1,"event":"start","run":"9-1","t":%s,"cmd":"render","args":["%s"],"pid":%s}\n' "$(date +%s)" "$p" "$$" >> "$p/.ovh/activity.jsonl"

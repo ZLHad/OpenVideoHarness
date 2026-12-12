@@ -103,6 +103,8 @@ WORDS = {
     "notes_sent.short": ("意见发出去了", "notes sent"),
     "notes_taken": ("AI 拿到了你的意见，正在改。", "The AI has your notes and is working on them."),
     "notes_taken.short": ("在照你的意见改", "working on your notes"),
+    "notes_unrecorded": ("AI 已取走意见（{rounds}），还没记下决定。", "The AI picked up your notes ({rounds}) and has yet to record a decision."),
+    "notes_unrecorded.short": ("意见已取，待记决定", "notes picked up, decision pending"),
     "now_doing": ("正在{x}。", "{X}."), "in_studio": ("在 Studio 的对话里。", "In the Studio chat."),
     "running": ("正在{x}。", "{X}."), "running.short": ("正在{x}", "{x}"),
     "working": ("AI 正在做。", "The AI is working."), "working.short": ("AI 在做", "the AI is working"),
@@ -292,15 +294,6 @@ def conversation(project):
     stop = "error" if last.get("error") else str(last.get("stop") or "end_turn")
     ended = "cancelled" if stop == "cancelled" else "error" if stop in ("error", "refusal") else "end_turn"
     return {"ended": ended, "turn_t": last.get("t"), "t": t}
-
-
-def unread(project):
-    """Saved feedback that still needs a decision."""
-    try:
-        import review_feedback
-        return review_feedback.unread(project)
-    except (OSError, ValueError):
-        return []
 
 
 def program_of(agent):
@@ -589,7 +582,7 @@ def act_tell(label, text, confirm=False, secondary=False):
     return {"kind": "tell", "label": label, "text": text, "confirm": bool(confirm), "secondary": bool(secondary)}
 
 
-def of(project, o, now=None):
+def of(project, o, now=None, un=None, unrecorded=()):
     """The record's `now` (see the module's doc). o: bin/vh status's record of this project."""
     now = time.time() if now is None else now
     project = Path(project)
@@ -607,6 +600,8 @@ def of(project, o, now=None):
     if nxt:
         n, k = seen(nxt), "next.notes" if nxt["state"] == "waiting_agent" and fb.get("submitted") else "next"
         later = two(w(k, 0, s=n["zh"]), w(k, 1, s=n["en"]))
+    if unrecorded:
+        later = both("notes_unrecorded", rounds=", ".join(unrecorded))
 
     if o.get("paused"):
         return say("paused", who, "decide", both("paused"), act=act_tell(both("act.carry"), both("say.resume")))
@@ -615,7 +610,9 @@ def of(project, o, now=None):
         return say("revision_ready", who, "decide", both("revision_ready"), [both("revision_ready.more")],
                    act=act_open("cut", both("act.revision"), "revisions"), revisions=len(revs))
     wait = next((s for s in st if s["state"] == "waiting_person"), None)
-    un = unread(project)
+    if un is None:
+        import review_feedback
+        un = review_feedback.unread(project)
     cur_pid = page_of(nxt) if nxt else None
     covered = not un or (wait is None and nxt is not None and fb.get("pending") and all(j.get("round") == cur_pid and not late for _, j, late in un))
     if wait:   # what the waiting page asks about: a gate ① page without cards is the outline, E1 is the script (its tab)
@@ -657,7 +654,7 @@ def of(project, o, now=None):
         wb = [" " + wa[0] + " ", wa[1]] if p0 and f"prog.{p0}" in WORDS else [w("who.film", 0), w("who.film", 1)]
         return say("waiting_you", who, "decide",
                    two(w("waiting_you", 0, s=n["zh"], v=v[0]), w("waiting_you", 1, S=cap(n["en"]), be="are" if many else "is", wait="wait" if many else "waits")),
-                   [two(w("waiting_you.alone", 0, a=wb[0]), w("waiting_you.alone", 1, a=wb[1]))],
+                   [later if unrecorded else None, two(w("waiting_you.alone", 0, a=wb[0]), w("waiting_you.alone", 1, a=wb[1]))],
                    two(w("waiting_you.short", 0, s=n["zh"], v=v[0]), w("waiting_you.short", 1, s=n["en"])),
                    act_open(mod, two(w("act.look", 0, v=v[0], s=n["zh"]), w("act.look", 1, V=cap(v[1]), s=n["en"])), tab),
                    stop=wait["id"], listening=False)
@@ -692,7 +689,7 @@ def of(project, o, now=None):
         return say("running", who, "none", two(w("running", 0, x=x[0]), w("running", 1, X=cap(x[1]))),
                    short=two(w("running.short", 0, x=x[0]), w("running.short", 1, x=x[1])), tone="busy", cmd=working[0].get("cmd"))
     deliver = next((s for s in st if s["id"] == "deliver"), None)
-    if deliver and deliver["state"] == "done":
+    if deliver and deliver["state"] == "done" and not unrecorded:
         d = deliver.get("delivered") or {}
         dl = sorted(o.get("deliveries") or [], key=lambda x: x.get("time") or "")
         films = [dl[-1]["output"]] if dl else d.get("films") or [f for f in [(o.get("media") or {}).get("film")] if f]
@@ -762,6 +759,8 @@ def of(project, o, now=None):
         a = prog_words(program_of(agent[1]))
         return say("agent_open", who, "offer", two(w("agent_open", 0, a=a[0]), w("agent_open", 1, a=a[1])), [lastw, read, later],
                    act=act_tell(both("act.carry_open"), both("say.carry"), confirm=True, secondary=True), paths=paths)
+    if unrecorded:
+        return say("idle", who, "offer", later, [lastw, has, away], both("notes_unrecorded.short"), carry, paths=paths)
     if nxt is not None and nxt["id"] == "deliver" and nxt["state"] == "in_progress":
         chk = o.get("check") or {}
         g = "cut" if "not decided" in ((deliver or {}).get("note") or "") else "check" if chk.get("verdict") == "fail" and not chk.get("stale") else "final"

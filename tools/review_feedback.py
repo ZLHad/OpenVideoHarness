@@ -61,9 +61,9 @@ def _consumed_record(project):
         return {}
 
 
-def consumed(project):
+def consumed(project, record=None):
     """Names of the submissions an agent has already been handed (feedback/.consumed)."""
-    names = _consumed_record(project).get("files", [])
+    names = (_consumed_record(project) if record is None else record).get("files", [])
     return {n for n in names if isinstance(n, str)} if isinstance(names, list) else set()
 
 
@@ -73,39 +73,48 @@ def taken(project):
     feedback). Older .consumed files have the names only: those are taken with nothing more known."""
     d = _consumed_record(project)
     info = d.get("taken") if isinstance(d.get("taken"), dict) else {}
-    return {n: (info.get(n) if isinstance(info.get(n), dict) else {}) for n in consumed(project)}
+    return {n: (info.get(n) if isinstance(info.get(n), dict) else {}) for n in consumed(project, d)}
 
 
-def answered(project):
+def answered(project, review_text=None):
     """Names of the submissions whose REVIEW.md section (the one naming the .json) has a 定了: an agent read it
     and wrote what was decided, however it read it."""
-    try:
-        import gatecheck as G
-        text = G.read(Path(project) / "REVIEW.md")
-    except (OSError, ImportError):
-        return set()
+    import gatecheck as G
+    if review_text is None:
+        try:
+            review_text = G.strip_comments(G.read(Path(project) / "REVIEW.md"))
+        except OSError:
+            return set()
     out = set()
-    for _title, lines in G.sections(text)[1:]:
+    for _title, lines in G.sections(review_text)[1:]:
         names = re.findall(r"out/review/feedback/([^`\s)]+\.json)", "\n".join(x for x, c in lines if not c))
         if names and G.record(lines)[0]:
             out.update(names)
     return out
 
 
-def unread(project):
-    """Every submission no agent has been handed and no agent has answered, of any round, oldest first: [(path, record,
-    late)]. late: a submission of the same round was handed over before it (the person wrote more after the round was
-    taken). These are listed by bin/vh status."""
-    done, ans, took = consumed(project), answered(project), taken(project)
-    recs = sorted(((f, j) for f, j in _records(project) if isinstance(j.get("round"), str) and ROUND.match(j["round"]) and isinstance(j.get("submitted_at"), str)),
-                  key=lambda x: _order(*x))   # (submissions as save() writes them: a stray or broken file is no note of the person's)
-    out = []
-    for i, (f, j) in enumerate(recs):
-        if f.name in done or f.name in ans:
+def pending(records, took, decisions):
+    """Oldest first. Keep unread submissions separate from rounds handed over but still missing a decision.
+    An earlier hand-over with a time on record marks later submissions of that round as late, even after a decision."""
+    unread, unrecorded, handed = [], [], set()
+    for f, j in records:
+        rid = j.get("round")
+        if not isinstance(rid, str) or not ROUND.fullmatch(rid) or not isinstance(j.get("submitted_at"), str):
             continue
-        late = any(g.name in done and (took.get(g.name) or {}).get("t") and k.get("round") == j.get("round") for g, k in recs[:i])   # (a hand-over recorded with its time: an older record's names say nothing of when)
-        out.append((f, j, late))
-    return out
+        if f.name in took:
+            if took[f.name].get("t"):
+                handed.add(rid)
+            if f.name not in decisions:
+                unrecorded.append(rid)
+        elif f.name not in decisions:
+            unread.append((f, j, rid in handed))
+    return unread, list(dict.fromkeys(unrecorded))
+
+
+def unread(project):
+    """Submissions not yet taken or answered, as (path, record, late) in order of submission."""
+    records = sorted(_records(project), key=lambda pair: _order(*pair))
+    return pending(records, taken(project), answered(project))[0]
 
 
 def project_path(project, path):
