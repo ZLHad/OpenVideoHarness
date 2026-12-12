@@ -103,8 +103,8 @@ WORDS = {
     "notes_sent.short": ("意见发出去了", "notes sent"),
     "notes_taken": ("AI 拿到了你的意见，正在改。", "The AI has your notes and is working on them."),
     "notes_taken.short": ("在照你的意见改", "working on your notes"),
-    "notes_unrecorded": ("AI 已取走意见（{rounds}），还没记下决定。", "The AI picked up your notes ({rounds}) and has yet to record a decision."),
-    "notes_unrecorded.short": ("意见已取，待记决定", "notes picked up, decision pending"),
+    "notes_unrecorded": ("AI 已取走意见（{rounds}），还没写明决定。", "The AI picked up your notes ({rounds}) and has yet to record a decision."),
+    "notes_unrecorded.short": ("意见已取，决定待补", "notes picked up, decision pending"),
     "now_doing": ("正在{x}。", "{X}."), "in_studio": ("在 Studio 的对话里。", "In the Studio chat."),
     "running": ("正在{x}。", "{X}."), "running.short": ("正在{x}", "{x}"),
     "working": ("AI 正在做。", "The AI is working."), "working.short": ("AI 在做", "the AI is working"),
@@ -760,7 +760,8 @@ def of(project, o, now=None, un=None, unrecorded=()):
         return say("agent_open", who, "offer", two(w("agent_open", 0, a=a[0]), w("agent_open", 1, a=a[1])), [lastw, read, later],
                    act=act_tell(both("act.carry_open"), both("say.carry"), confirm=True, secondary=True), paths=paths)
     if unrecorded:
-        return say("idle", who, "offer", later, [lastw, has, away], both("notes_unrecorded.short"), carry, paths=paths)
+        other = lastw if last and last[2] != "handed" else None
+        return say("idle", who, "offer", both("idle"), [later, other, has, away], both("notes_unrecorded.short"), carry, paths=paths)
     if nxt is not None and nxt["id"] == "deliver" and nxt["state"] == "in_progress":
         chk = o.get("check") or {}
         g = "cut" if "not decided" in ((deliver or {}).get("note") or "") else "check" if chk.get("verdict") == "fail" and not chk.get("stale") else "final"

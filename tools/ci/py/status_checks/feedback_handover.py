@@ -3,14 +3,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[4]
 
 
 def status(project, light=False):
-    args = [sys.executable, str(ROOT / "tools/cli.py"), "status", str(project), "--json"]
+    args = [os.environ.get("VH_BASH") or "bash", str(ROOT / "bin/vh"), "status", str(project), "--json"]
     env = dict(os.environ, PYTHONUTF8="1", OVH_ACTIVITY_AGENT="0", OVH_LOCAL_MD=str(project / "LOCAL.md"),
                OVH_PACKS_DIR=str(project / "packs"))
     output = subprocess.check_output(args + (["--light"] if light else []), env=env, encoding="utf-8", timeout=30)
@@ -46,7 +45,7 @@ def check(project):
         assert result["review"]["current"] == "3" and result["stations"][1]["state"] == "waiting_person", result
         assert result["waiting_on"] == "agent" and not result["review"]["unread"] and first.name in result["review"]["taken"], result
         assert "round 1" in result["next_step"]["do"] and not result["next_step"]["commands"], result
-        assert "picked up" in result["now"]["more"]["en"], result["now"]
+        assert "picked up your notes" in result["now"]["more"]["en"], result["now"]
 
     # A later submission of the same round has its own decision. The first still needs an answer.
     second.write_text(json.dumps(dict(submit, general="Keep the ending")), encoding="utf-8")
@@ -64,7 +63,7 @@ def check(project):
     for light in (False, True):
         result = status(project, light)
         assert result["stations"][-1]["state"] == "done" and result["waiting_on"] == "agent", result
-        assert "REVIEW.md" in result["next_step"]["do"] and "picked up" in result["now"]["say"]["en"], result
+        assert "REVIEW.md" in result["next_step"]["do"] and "picked up your notes" in result["now"]["more"]["en"], result
     review.write_text(text + delivery + "\n## 暂停 · 2026-12-13\n- 原话：先停一下\n", encoding="utf-8")
     assert status(project)["now"]["code"] == "paused"
     review.write_text(done + delivery, encoding="utf-8")
@@ -72,6 +71,33 @@ def check(project):
     assert result["waiting_on"] == "nobody" and result["now"]["code"] == "delivered", result
 
 
+def check_checkpoint(project):
+    """The first answer was written directly in REVIEW.md. Only the second went through the client."""
+    folder = project / "out/review"
+    notes = folder / "feedback"
+    notes.mkdir(parents=True)
+    (project / "BRIEF.md").write_text("# BRIEF\n- Effort: standard\n", encoding="utf-8")
+    (folder / "gate-E1.json").write_text("{}", encoding="utf-8")
+    (folder / "gate-E1.html").write_text("Script", encoding="utf-8")
+    (folder / ".current").write_text("E1", encoding="utf-8")
+    text = "## Gate 1\n- Verbatim: Pick A\n- Decided: A\n"
+    for i, decision in enumerate(("保留", ""), 1):
+        name = f"E1-20261213-10000{i}.json"
+        submit = {"round": "E1", "submitted_at": f"2026-12-13T10:00:0{i}+08:00", "general": f"第{i}条"}
+        (notes / name).write_text(json.dumps(submit), encoding="utf-8")
+        text += f"## 审阅台反馈 · 关卡 E1 · 2026-12-13\n- 反馈原件：out/review/feedback/{name}\n- 定了：{decision}\n"
+    (project / "REVIEW.md").write_text(text, encoding="utf-8")
+    assert status(project)["now"]["code"] == "notes_unheard"
+    (notes / ".consumed").write_text(json.dumps({"files": [name]}), encoding="utf-8")
+    for light in (False, True):
+        result = status(project, light)
+        fb = next(s["feedback"] for s in result["stations"] if s["id"] == "E1")
+        assert not result["review"]["unread"] and (fb["submitted"], fb["handed"], fb["pending"]) == (2, 1, 0), fb
+        assert "round E1" in result["next_step"]["do"] and result["now"]["code"] == "idle", result
+        assert "picked up your notes" in result["now"]["more"]["en"], result["now"]
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="ovh-handover-") as td:
         check(Path(td).resolve())
+        check_checkpoint(Path(td).resolve() / "checkpoint")

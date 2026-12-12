@@ -146,7 +146,7 @@ def feedback_records(project):
     return sorted(F._records(project), key=lambda x: F._order(*x))
 
 
-def stops(project, review_text, review_mtime, effort, asked, lang, no_review=False, *, subs=None, consumed=None):
+def stops(project, review_text, review_mtime, effort, asked, lang, no_review=False, *, subs=None, consumed=None, decisions=None):
     """The stops and their states (but in_progress / not_started, which need the order): ([dict], this round).
     no_review: a standard or studio project without REVIEW.md, every stop no_record."""
     pages = R.gate_pages(project)                       # in review order, this round last
@@ -169,6 +169,8 @@ def stops(project, review_text, review_mtime, effort, asked, lang, no_review=Fal
     present = [s for s in ORDER if s in gates or s in by_stop or s in asked or on_file(s)]
     if consumed is None:
         consumed = F.consumed(project)
+    if decisions is None:
+        decisions = F.answered(project, review_text)
     if subs is None:
         subs = feedback_records(project)
     out = []
@@ -224,7 +226,8 @@ def stops(project, review_text, review_mtime, effort, asked, lang, no_review=Fal
                 missing = ["the person's words (原话) in REVIEW.md"]
         # the desk's submissions for this stop's latest page, after it was written
         mine = [(f, j) for f, j in subs if pid and j.get("round") == pid and f.stat().st_mtime >= latest.stat().st_mtime]
-        pend = [f for f, _ in mine if f.name not in consumed]
+        # A decision written directly in REVIEW.md also settles a submission that never went through .consumed.
+        pend = [f for f, _ in mine if f.name not in consumed and f.name not in decisions]
         handed = [f for f, _ in mine if f.name in consumed]
         if mine:
             st["feedback"] = {"submitted": len(mine), "handed": len(handed), "pending": len(pend),
@@ -863,7 +866,8 @@ def collect(project, now=None, light=False):
     # happen during status, and only a decision naming that submission settles it, not a later round.
     subs, took, decisions = feedback_records(project), F.taken(project), F.answered(project, review_text)
     pending, rounds = F.pending(subs, took, decisions)
-    st, cur = stops(project, review_text, review_mtime, proj["effort"], asked, proj["lang"], no_record, subs=subs, consumed=took)
+    st, cur = stops(project, review_text, review_mtime, proj["effort"], asked, proj["lang"], no_record,
+                    subs=subs, consumed=took, decisions=decisions)
     # in_progress: the first stop with nothing yet after the last one that has something (a skipped stop has nothing of
     # its own), once every stop before it is done or skipped; the ones passed over, and those after a stop that still
     # waits, stay not_started
