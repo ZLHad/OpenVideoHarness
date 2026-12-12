@@ -208,6 +208,8 @@ def check_measurement(a, b, projects):
     assert h["sources"]["check"]["path"].endswith("/final.check.json") and h["sources"]["check"]["of_film"] is True
     assert h["film"] == (ha / "out/final.mp4").resolve().as_posix() and h["check_freshness"] == "current"
     assert h["sources"]["av_review"]["path"].endswith("/final.av-review.json")
+    assert h["av_review_freshness"] == fail["av_review_freshness"] == "current"
+    assert rows_a["P"]["av_review_freshness"] is None
     assert fail["sources"]["check"]["path"].endswith("/draft.check.json") and fail["check_freshness"] == "other_film"
     assert rows_a["P"]["check_freshness"] == "unknown" and rows_a["P"]["film"] is None
     assert rows_a["R2"]["reason"].startswith("meta.json project './not-produced' is not a folder")
@@ -416,6 +418,50 @@ def check_stale_film(a, project):
     os.utime(final, ns=(CHECKED_NS,) * 2)
 
 
+def check_review_identity(a, b, root, project):
+    review = project / "out/check/final.av-review.json"
+    original = schemalite.load(review)
+    current = {**original, "tool": "bin/vh av-review", "mode": "review",
+               "video": "out/final.mp4", "size": 256, "mtime_ns": CHECKED_NS}
+    save(review, current)
+    summary = record("measure", a, "--tasks", "H")
+    assert summary["tasks"][0]["av_review_freshness"] == "current"
+    assert summary["aggregates"]["mean_av_review_scores"]["concept"] == 6.5
+
+    def excluded(task, state):
+        summary = record("measure", a, "--tasks", task)
+        row = summary["tasks"][0]
+        assert row["av_review"] is None and row["av_review_freshness"] == state
+        assert row["sources"]["av_review"]["path"].endswith(".av-review.json")
+        assert not summary["aggregates"]["mean_av_review_scores"]
+        return row["sources"]["av_review"]
+
+    review.rename(review.with_suffix(".saved"))
+    assert excluded("H", "other_film")["of_film"] is False   # only draft.av-review.json is available
+    review.with_suffix(".saved").rename(review)
+    save(review, {**current, "video": "out/draft.mp4"})
+    assert excluded("H", "other_film")["of_film"] is False   # the record has the right name but reviews another film
+    for key in ("video", "size", "mtime_ns"):
+        save(review, {k: v for k, v in current.items() if k != key})
+        excluded("H", "unknown")
+    save(review, {**current, "size": True})
+    excluded("H", "unknown")
+    save(review, {**current, "size": 257})
+    excluded("H", "stale")
+    save(review, {**current, "mtime_ns": CHECKED_NS - 10**9})
+    assert excluded("H", "stale")["of_film"] is True   # same name and same length, rendered again
+    missing = save(a / "tasks/数据故事/out/check/final.av-review.json", current)
+    assert excluded("P", "unknown")["of_film"] is None
+    packet = root / "review-freshness"
+    manifest = record("blind-pack", a, b, "--out", packet, "--seed", 42)
+    for task in ("H", "P"):
+        for item, arm in manifest["mapping"][task].items():
+            path = packet / "packet/items" / item / "av-review.summary.json"
+            assert path.is_file() == (task == "H" and arm == "B")
+    missing.unlink()
+    save(review, original)
+
+
 def check_unreadable(a, b, root):
     """One BRIEF that is not UTF-8 leaves the other tasks measured and packed; a byte order mark is not text."""
     brief = a / "tasks/S/BRIEF.md"
@@ -569,6 +615,7 @@ def main():
         assert subset["aggregates"]["total_tasks"] == 1 and [t["id"] for t in subset["tasks"]] == ["H"]
         assert record("compare", a, b)["aggregates"]["floor_pass_rate"]["delta"] == -1.0
         check_stale_film(a, projects[0])
+        check_review_identity(a, b, root, projects[0])
         check_unreadable(a, b, root)
         check_briefs_and_paths(root, extended_dir)
     print("benchmark catalog, offline measurements, blind packet isolation and unblinding passed")
