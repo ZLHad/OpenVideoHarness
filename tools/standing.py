@@ -188,6 +188,10 @@ WORDS = {
     "stop.1": ("立意", "the concept"), "stop.2": ("分镜", "the storyboard"), "stop.3": ("初版", "the first draft"), "stop.E0": ("画风样张", "the style frames"),
     "stop.E1": ("文案", "the script"), "stop.E2": ("配乐安排", "the sound plan"), "stop.E3": ("定声音", "the final sound"), "stop.E4": ("第一章样片", "the first chapter"),
     "stop.E5": ("定画面", "the picture lock"),
+    "own.concept": ("立意", "the concept"), "own.spec": ("视频规格", "the video format"), "own.outline": ("大纲", "the outline"),
+    "own.style": ("画面风格", "the visual style"), "own.hook": ("开场", "the opening"), "own.character": ("主角", "the main subject"),
+    "own.theme": ("主旋律", "the musical theme"), "own.voice": ("配音", "the voice"), "own.script": ("文案", "the script"),
+    "own.storyboard": ("分镜", "the storyboard"), "own.rhythm": ("剪辑节奏", "the pacing"), "own.packaging": ("标题和封面", "the title and cover"),
 }
 # a film's own documents by what they are, in what the person reads (core.js FILE_WORDS says the same)
 FILE_WORDS = {"REVIEW.md": ("审阅记录", "the review record"), "BRIEF.md": ("简报", "the brief"), "DECISIONS.md": ("决定记录", "the decision record"),
@@ -806,9 +810,10 @@ def _narration(lang_line):
 
 def plan_line(o):
     """{zh, en}: what the film is planned to be and where it stops for the person, from the BRIEF's lines and the film's own
-    stops (bin/vh status's stops: gates and checkpoints, never the effort level); None when the project says nothing of it
-    yet. What cannot be read with certainty is left out."""
-    spec = (o.get("project") or {}).get("spec") or {}
+    stops, including decisions the director kept. What cannot be read with certainty is left out."""
+    from gatecheck import director_own
+    project = o.get("project") or {}
+    spec = project.get("spec") or {}
     out = spec.get("Output") or ""
     parts, size = [], ["", ""]
     s = _seconds(out)
@@ -831,15 +836,23 @@ def plan_line(o):
     if v:
         parts.append(v)
     stops = o.get("stops") or {}
-    every = [x for x in ORDER if x in set(stops.get("gates") or []) | set(stops.get("checkpoints") or [])]
+    # A director-only stop may ask about the voice at E1, not the script. Use the stations status actually
+    # scheduled: a decision already in DECISIONS.md may have removed that stop, and a pack gate can be skipped.
+    states = {s["id"]: s["state"] for s in o.get("stations") or []}
+    regular = set(stops.get("gates") or []) | set(stops.get("checkpoints") or [])
+    names = {x: [f"stop.{x}"] for x in regular if states.get(x) != "skipped"}
+    for key, stop in director_own(project.get("director")).items():
+        if stop not in regular and stop in states and states[stop] != "skipped":
+            names.setdefault(stop, []).append(f"own.{key}")
+    every = [x for x in ORDER if x in names]
     if not every:
         parts.append([w("plan.none", 0), w("plan.none", 1)])
-    elif every == ["1", "2", "3"]:
+    elif every == ["1", "2", "3"] and regular.issuperset(every):
         parts.append([w("plan.123", 0), w("plan.123", 1)])
-    elif every == ["1", "3"]:
+    elif every == ["1", "3"] and regular.issuperset(every):
         parts.append([w("plan.13", 0), w("plan.13", 1)])
     else:
-        parts.append([w("plan.at", i, x=w("plan.list", i).join(w(f"stop.{x}", i) if f"stop.{x}" in WORDS else x for x in every)) for i in (0, 1)])
+        parts.append([w("plan.at", i, x=w("plan.list", i).join(w(key, i) for x in every for key in names[x])) for i in (0, 1)])
     if not parts:
         return None
     return two(w("plan.sep", 0).join(p[0] for p in parts), cap(w("plan.sep", 1).join(p[1] for p in parts)))
