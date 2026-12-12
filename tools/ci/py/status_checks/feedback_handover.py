@@ -85,7 +85,10 @@ def check_checkpoint(project):
         name = f"E1-20261213-10000{i}.json"
         submit = {"round": "E1", "submitted_at": f"2026-12-13T10:00:0{i}+08:00", "general": f"第{i}条"}
         (notes / name).write_text(json.dumps(submit), encoding="utf-8")
-        text += f"## 审阅台反馈 · 关卡 E1 · 2026-12-13\n- 反馈原件：out/review/feedback/{name}\n- 定了：{decision}\n"
+        if i == 1:
+            # Cross-references in a decision are not decisions on the other submission.
+            decision += "。另见 out/review/feedback/E1-20261213-100002.json"
+        text += f"## 审阅台反馈 · 关卡 E1 · 2026-12-13\n- 页面：审阅台（`bin/vh desk`）；反馈原件 `out/review/feedback/{name}`\n- 定了：{decision}\n"
     (project / "REVIEW.md").write_text(text, encoding="utf-8")
     assert status(project)["now"]["code"] == "notes_unheard"
     # A submission at the first unfinished checkpoint used to hide behind a later delivery record.

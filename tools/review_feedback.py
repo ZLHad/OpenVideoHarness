@@ -87,9 +87,18 @@ def answered(project, review_text=None):
             return set()
     out = set()
     for _title, lines in G.sections(review_text)[1:]:
-        names = re.findall(r"out/review/feedback/([^`\s)]+\.json)", "\n".join(x for x, c in lines if not c))
-        if names and G.record(lines)[0]:
-            out.update(names)
+        # A decision can mention a different submission. Only the page/original line identifies the one it settles.
+        refs, legacy = set(), set()
+        for line, code in lines:
+            if code or "out/review/feedback/" not in line:
+                continue
+            names = re.findall(r"out/review/feedback/([^`\s)]+\.json)", line)
+            if re.match(r"^\s*(?:[-*+]\s*)?(?:页面|Page|反馈原件|the original)(?:[：:]|\s)", line, re.I):
+                refs.update(names)
+            elif not re.match(r"^\s*(?:[-*+]\s*)?(?:定了|Decided|原话|Verbatim|改了|Changed)\s*[：:]", line, re.I):
+                legacy.update(names)
+        if (refs or legacy) and G.record(lines)[0]:
+            out.update(refs or legacy)
     return out
 
 
