@@ -115,6 +115,57 @@ with tempfile.TemporaryDirectory() as d:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
         return buf.getvalue(), subs
     tts.minimax_tts = fake_mm
+    # Auto joins even across blank lines, without an ASR request. A line-level emotion or a beat
+    # grid needs individual takes, and a dialogue must still switch voices.
+    auto = Path(d) / "auto"; (auto / "audio").mkdir(parents=True)
+    script = auto / "audio/script.txt"; manifest = auto / "audio/vo/zh/_run.json"
+    args = [str(auto), "--provider", "minimax", "--voice", "narrator"]
+    calls_mm, asr_before = [], st.get("asr", 0)
+    def track(text, voice, lang, emotion, **kw):
+        calls_mm.append((text, voice, emotion))
+        return fake_mm(text, voice, lang, emotion, **kw)
+    tts.minimax_tts = track
+    script.write_text("天晴了。<#0.1#>\n\n<#0.2#>打开窗。\n", encoding="utf-8")
+    rc, out = run(args)
+    tl = json.loads((auto / "audio/timeline.zh.json").read_text()) if not rc else {}
+    if (rc or calls_mm != [("天晴了。<#0.55#>打开窗。", "narrator", None)] or st.get("asr", 0) != asr_before
+            or tl.get("join") != "all" or len([s for s in tl["segments"] if s.get("words")]) != 2):
+        bad.append(f"MiniMax auto one take with word times: {calls_mm}, {out[-300:]}")
+    beats = auto / "beats.json"; beats.write_text('{"beats":[0,2,4]}')
+    for text, options, voices, emotions in (
+            ("[calm] 天晴了。\n[happy] 打开窗。", [], ["narrator"] * 2, ["calm", "happy"]),
+            ("天晴了。\n打开窗。", ["--beats", str(beats)], ["narrator"] * 2, [None] * 2),
+            ("天晴了。\n打开窗。", ["--gap", "0.125"], ["narrator"] * 2, [None] * 2),
+            ("@speakers A=one B=two\nA: 天晴了。\nB: 打开窗。", [], ["one", "two"], [None] * 2)):
+        calls_mm.clear(); script.write_text(text, encoding="utf-8")
+        rc, out = run(args + options)
+        if rc or [v for _, v, _ in calls_mm] != voices or [e for _, _, e in calls_mm] != emotions:
+            bad.append(f"MiniMax per-line overrides: {calls_mm}, {out[-300:]}")
+    # At 27 chars the first three lines would fit. Prefer the blank before line 3. The next
+    # paragraph alone is too long, so split it at a line. Only the last take needs a retry.
+    script.write_text("天晴。\n打开窗。\n\n满天星。\n月亮出来了。\n一束光。", encoding="utf-8")
+    calls_mm.clear(); limit = tts.MINIMAX_MAX_CHARS; tts.MINIMAX_MAX_CHARS = 27
+    def stop_third(*a, **kw):
+        if len(calls_mm) == 2:
+            raise tts.MinimaxError("offline")
+        return track(*a, **kw)
+    tts.minimax_tts = stop_third
+    rc, out = run(args + ["--instruct", "calm"])
+    if not rc or "offline" not in out or json.loads(manifest.read_text()).get("auto_ends") != [2, 4, 5]:
+        bad.append(f"MiniMax auto splitting: {calls_mm}, {out[-300:]}")
+    tts.minimax_tts = track
+    rc, out = run(args + ["--resume", "--join", "block"])
+    if not rc or "recorded takes differ" not in out or len(calls_mm) != 2:
+        bad.append(f"MiniMax auto resume with different boundaries: {out[-300:]}")
+    rc, out = run(args + ["--join", "all"])
+    if not rc or "over the limit" not in out or len(calls_mm) != 2:
+        bad.append(f"MiniMax explicit all over limit: {out[-300:]}")
+    tts.MINIMAX_MAX_CHARS = limit
+    rc, out = run([str(auto), "--resume"])
+    expected = ["天晴。<#0.25#>打开窗。", "满天星。<#0.25#>月亮出来了。", "一束光。"]
+    if rc or calls_mm != [(s, "narrator", "calm") for s in expected]:
+        bad.append(f"MiniMax auto resume: {calls_mm}, {out[-300:]}")
+    tts.minimax_tts = fake_mm
     q = Path(d) / "m"; (q / "audio").mkdir(parents=True); mvo = q / "audio/vo/zh"
     (q / "audio/script.txt").write_text("@m1 我们今天讲声音。\n@m2 先从琴弦说起。\n\n@n1 空气把它传走。\n", encoding="utf-8")
     mcmd = [str(q), "--provider", "minimax", "--voice", "x", "--join", "block", "--candidates", "2"]
@@ -163,12 +214,25 @@ with tempfile.TemporaryDirectory() as d:
     p2 = Path(d) / "p2"; (p2 / "audio").mkdir(parents=True)
     (p2 / "audio/script.txt").write_text("@l1 声音从一根琴弦说起。\n@l2 它振动时推空气。\n@l3 耳朵把它变成声音。\n@l4 一九五三年的冬天特别冷。\n", encoding="utf-8")
     before = st.get("asr", 0)
-    rc, out = run([str(p2), "--provider", "gemini", "--voice", "Kore", "--align", "local"])
+    rc, out = run([str(p2), "--provider", "gemini", "--voice", "Kore", "--join", "none", "--align", "local"])
     tl = json.loads((p2 / "audio/timeline.zh.json").read_text(encoding="utf-8")) if (p2 / "audio/timeline.zh.json").exists() else {"segments": []}
     l4 = next((s for s in tl["segments"] if s.get("id") == "l4"), {})
     if rc != 0 or seen["n"] < 4 or seen["threads"] != {threading.get_ident()} or st.get("asr", 0) != before or not all(s.get("words") and s.get("asr", {}).get("similarity") for s in tl["segments"]):
         bad.append(f"--align local: exit {rc}, {seen['n']} local transcription(s) on {len(seen['threads'])} thread(s), {st.get('asr', 0) - before} sent to Gemini: {out[-300:]}")
     elif l4.get("asr", {}).get("similarity", 0) < 0.95 or l4["asr"].get("flag") or not l4["words"][0]["w"].startswith("一") or abs(l4["words"][0]["start"] - l4["start"]) > 0.15:
         bad.append(f"--align local: 1953 heard for 一九五三 is not taken as the script's reading: {l4.get('asr')}, first word {(l4.get('words') or [None])[0]}, line start {l4.get('start')}")
+    n = st["n"]; seen["n"] = 0
+    rc, out = run([str(p2), "--provider", "gemini", "--voice", "Kore", "--align", "local"])
+    tl = json.loads((p2 / "audio/timeline.zh.json").read_text(encoding="utf-8")) if not rc else {}
+    if (rc or st["n"] != n + 1 or seen["n"] != 1 or st.get("asr", 0) != before
+            or tl.get("join") != "all" or len([s for s in tl["segments"] if s.get("words")]) != 4):
+        bad.append(f"Gemini auto with local alignment: {out[-300:]}")
+    rc, out = run([str(p2), "--resume"])
+    if not rc or "repeat --align" not in out or st.get("asr", 0) != before:
+        bad.append(f"Gemini auto: missing --align local on resume must not enable cloud ASR: {out[-300:]}")
     del sys.modules["mlx_whisper"]; tts.ASR["engine"] = "gemini"
+    n = st["n"]
+    rc, out = run([str(p2), "--provider", "gemini"])
+    if rc or st["n"] != n + 4 or st.get("asr", 0) != before or "needs --align" not in out:
+        bad.append(f"Gemini auto without ASR: {out[-300:]}")
 print("\n".join(bad)); sys.exit(1 if bad else 0)

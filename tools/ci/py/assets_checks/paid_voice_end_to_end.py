@@ -39,7 +39,7 @@ if r.returncode != 1 or "not known here" not in r.stderr + r.stdout or hits:
     bad.append(f"unknown cost, no budget: rc {r.returncode}, {len(hits)} request(s): {(r.stderr + r.stdout)[-300:]}")
 with open(p / "BRIEF.md", "a", encoding="utf-8") as f:
     f.write("- Budget: 不限\n")
-r = tts()
+r = tts("--join", "none")   # two paid requests; --resume without --join must preserve that choice
 spend = [json.loads(l) for l in (p / "assets/spend.jsonl").read_text().splitlines()] if (p / "assets/spend.jsonl").exists() else []
 if r.returncode != 0 or len(hits) != 2 or [x["kind"] for x in spend] != ["payment", "payment"] \
         or not all("cost not known, maybe billed" in x["what"] and x["tool"] == "bin/vh tts" for x in spend) \

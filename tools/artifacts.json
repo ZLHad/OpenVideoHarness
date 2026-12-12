@@ -1975,6 +1975,25 @@
    "doc": "playbook/02-verification.md"
   },
   {
+   "id": "voice-seams",
+   "path": "out/check/voice-seams.<lang>.html",
+   "kind": "file",
+   "format": "html",
+   "stages": ["4"],
+   "purpose": "逐句连听旁白的接缝，指出值得人耳复听的位置",
+   "made_by": "tool",
+   "writers": ["pace"],
+   "readers": [],
+   "required": null,
+   "version_key": null,
+   "schema": null,
+   "stale": null,
+   "made_from": ["voiceover", "timeline"],
+   "clean": "rebuilt",
+   "doc": "playbook/04-audio.md",
+   "note": "Links to the local master. Regenerate after changing the narration or timing."
+  },
+  {
    "id": "av-review-record",
    "path": "out/check/*.av-review.json",
    "kind": "file",

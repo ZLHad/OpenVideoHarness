@@ -13,7 +13,7 @@
 bin/vh tts projects/<p> qwen Serena zh            # 本地开源 Qwen3-TTS（Apple Silicon 默认；首次下载约 2GB；Linux/Windows/Intel Mac 默认 edge）
 bin/vh tts projects/<p> qwen Aiden en             # 同一份稿子，英文旁白
 bin/vh tts projects/<p> gemini Kore zh --align gemini   # 云端 Gemini；--align：逐句词级时间 + ASR 对稿，跑偏的句子会被标出来（--align local 用本机的 Whisper）
-bin/vh tts projects/<p> minimax "Chinese (Mandarin)_Reliable_Executive" zh --join all   # 云端 MiniMax：整份稿一个请求，音色不漂，自带逐字时间
+bin/vh tts projects/<p> minimax "Chinese (Mandarin)_Reliable_Executive" zh   # 云端 MiniMax，单人旁白优先整稿，自带逐字时间
 bin/vh captions projects/<p> zh                    # → captions.zh/en/bi.srt + captions.json（给引擎画进画面）；按词断行，--cards 一行一条
 bin/vh voices list en-GB --gender female           # Gemini 音色库；bin/vh voices design "<描述>" 设计一个音色 → voice_… id
 # 配乐：代码作曲，段落对齐镜头，节拍精确
@@ -47,10 +47,14 @@ bin/vh beats <任意音乐文件>                          # 外来音乐的节�
 - **写念法，不写字面**：单位、缩写和符号，TTS 常照字母或字面念。showcase 02 的"2 GHz"被念成了 G、H、Z 三个字母，维护者听出来才重录。送去合成的文字要写真实的念法（"2 G赫兹""50 千赫兹"），数字、公式、英文缩写也一样。年份也是：MiniMax 把"1953 年"念成"一千九百五十三年"，要写成"一九五三年"。
   - `script.txt` 一句只有一份文本，合成和字幕都用它。念法和字幕必须不同（比如画面烧着"2 GHz"）时，就用念法单独合成那一句，timeline 里的字幕文字留原文，再在 `script.txt` 的注释里记下念法（02 就是这样做的）。
   - 合成后，单位和数字要人耳听一遍：Gemini 转写的第一遍对这类词也不可靠（02 的新 take 第一遍只有 0.10），不能只看相似度。
-- 每句合成后，provider 自带的句首句尾静音会被裁掉，所以句间距离就是 `--gap`，按拍落点时人声也落在拍上（裁法和阈值见 `tools/audio/README.md`；想保留原样，加 `--keep-edges`）；
+- 每条录音默认裁掉首尾静音，录音之间留 `--gap`。想保留原样，加 `--keep-edges`；
 - 双人对话：先写一行 `@speakers A=Kore B=Puck`，之后每句在 `@id` 和 `[指示]` 后面写说话人，见 `tools/audio/README.md` 的"双人对话"。
 
-按句合成，所以每句的起止时间都是**实测**的（`--join` 整段合成时除外，见 `tools/audio/README.md` 的"整段合成"）。
+**先定谁在讲。** 在分镜里注明引用、旧片和补录要不要换人。沿用同一讲述者时，旧片只取画面，把原声里要保留的话写进整稿一起念。要听见当事人原话时，标明原声出入点。横竖版同稿同节奏，共用一条 `voiceover.<lang>.wav` 和对应的 `timeline.<lang>.json`，按同一份词级时间重排画面。
+
+单人旁白优先一口气录完。`bin/vh tts` 默认的 `--join auto` 对 MiniMax 和明确选了 `--align local` 或 `--align gemini` 的 Gemini 优先整稿，长稿先按空行、必要时按句分开。整段内的句界按词级时间还原。逐句卡拍、逐句指定 MiniMax 情绪或没有合适的对齐方式时保留逐句合成，句长实测。也可指定 `--join none` 逐句录（详见 `tools/audio/README.md` 的“整段合成”）。
+
+局部补录带上相邻句，沿用音色、语气和速度，换好后重对词级时间。用下文的 `bin/vh pace <项目> zh --listen` 连听接缝前后。
 
 **旁白晚一点进来**（片头先有几秒画面）：合成时加 `--lead <秒>`，不对拍也能用，第一句从那里开始，前面是真静音，timeline 也按片子的时间写；片尾在 profile 混音里用 `dur=` 补齐或截到片长。合成以后再自己垫静音的，别用 `anullsrc` 加 `concat` 滤镜（会把整条人声悄悄量化成 8 bit），做法见 `tools/audio/README.md` 的"手动的响度和合成命令"。
 
@@ -64,7 +68,7 @@ bin/vh beats <任意音乐文件>                          # 外来音乐的节�
 |---|---|
 | `qwen`（Apple Silicon 默认） | 本地开源 Qwen3-TTS，免费、离线，首次下载约 2.6 GB（`bin/vh tts` 开始前先说，并显示进度）；0.6B 模型念英文短句偶尔停不下来，每条都要查 |
 | `gemini` | 云端，表演力最好，能用一句话导演语气，适合讲解旁白和双人对话；要 `GEMINI_API_KEY` |
-| `minimax` | 云端 MiniMax（`speech-2.8-hd`），中文音色多（`Chinese (Mandarin)_*`）。`--join all` 整份稿一个请求，从头到尾一个声音；自带逐字时间，不用转写；支持停顿标记 `<#0.4#>` 和发音词典 `@pronounce`。语气只认一个情绪词。要 `MINIMAX_TOKEN_PLAN_KEY` 或 `MINIMAX_API_KEY`，细节见 `tools/audio/README.md` 的"MiniMax"。Token Plan 的 key 先用，花套餐额度，不要预算；只有按量付费的 `MINIMAX_API_KEY` 时按次计费，要预算（见下） |
+| `minimax` | 云端 MiniMax（`speech-2.8-hd`），中文音色多（`Chinese (Mandarin)_*`）。单人旁白尽量整份稿一个请求，减少段间音色变化；自带逐字时间，不用转写；支持停顿标记 `<#0.4#>` 和发音词典 `@pronounce`。语气只认一个情绪词。要 `MINIMAX_TOKEN_PLAN_KEY` 或 `MINIMAX_API_KEY`，细节见 `tools/audio/README.md` 的"MiniMax"。Token Plan 的 key 先用，花套餐额度，不要预算；只有按量付费的 `MINIMAX_API_KEY` 时按次计费，要预算（见下） |
 | `say` / `edge`（Linux / Windows / Intel Mac 默认 `edge`） | 打草稿或无 key 快速出声；只能念，不能演 |
 | `elevenlabs` / `dashscope` | 接口已留，还没实测；都按次计费，要预算（见下） |
 
@@ -79,7 +83,7 @@ bin/vh beats <任意音乐文件>                          # 外来音乐的节�
 
 #### 词级时间和对稿检查（`--align gemini`，或本机的 `--align local`）
 
-`--align gemini` 对任何 provider 都能用：每句合成完交给 Gemini 转写，拿回带时间戳的词，再和稿子逐字对齐。结果写进 timeline：`words` 是逐词时间（文字用稿子的写法），字幕和画面逐词同步用它；`asr` 是和稿子的相似度，跑偏、或者句首句尾多出 1 s 以上声音的句子标上 `flag`，命令最后逐句列出来。转写失败也不丢配音：修好原因后，同一条命令加 `--resume` 接着跑。时间步长、费用、限额和实测见 `tools/audio/README.md` 的同名一节。
+`--align gemini` 对任何 provider 都能用：每句或每段合成完交给 Gemini 转写，拿回带时间戳的词，再和稿子逐字对齐。结果写进 timeline：`words` 是逐词时间（文字用稿子的写法），字幕和画面逐词同步用它；`asr` 是和稿子的相似度，跑偏、或者句首句尾多出 1 s 以上声音的句子标上 `flag`，命令最后逐句列出来。转写失败也不丢配音：修好原因后，同一条命令加 `--resume` 接着跑。时间步长、费用、限额和实测见 `tools/audio/README.md` 的同名一节。
 
 **转写用不了时**（当天额度用完，或者接口一直报错）：额度用完后，`--align gemini` 直接报错退出，报错里写出是哪一项日配额（429 没写明配额、又只要求等几十秒时，仍会等了再试，每次调用最多 5 次）。合成好的音频已经在盘上（逐句合成时是 `voiceover.<lang>.wav`，`--join` 时是 `vo/<lang>/_blockNN.wav`），停掉不会丢；可以等额度恢复后加 `--resume` 接着转写，也可以把同一条命令的 `--align gemini` 换成 `--align local`、加上 `--resume`：在 Apple Silicon 上用 mlx-whisper 的 `whisper-large-v3-turbo`，不要 key、没有日配额，词级时间、对稿和标记照旧，被标出的句子带着人名和术语（`initial_prompt`）再听一遍（别的机器见下文"选型"的词级时间戳一行）。whisper 常把年份写成阿拉伯数字，和稿子里为念法写的"一九五三"对不上：相似度会掉，逐字对齐还可能把那句的起点算偏（一支 2026-10 的片子算晚了，剪掉了第一个字）。`bin/vh tts` 对齐前会把这样的数字换成稿子的写法（稿子里有逐位的念法才换，"二十六"这类读法不动）；自己拿 whisper 的结果对齐时，也要先换。
 
@@ -234,6 +238,10 @@ bin/vh qa mix $A/stems --beats $A/music.beats.json   # 只看混音报告（词�
 | 纪录片、历史 | 平静、笃定、克制，句尾下沉 | 中慢 |
 
 **语速的依据和用法**：表里是句内语速，不算句间停顿。普通话正常朗读、去掉 150 ms 以上的停顿后约 5.2 字/秒：七种语言的朗读语料里，汉语是 5.18 音节/秒，一个汉字一个音节（Pellegrino, Coupé & Marsico 2011，*Language* 87(3)，[doi:10.1353/lan.2011.0057](https://doi.org/10.1353/lan.2011.0057)）。电话闲聊按总时长算是每分钟 228–247 字，约 3.8–4.1 字/秒（Yuan, Liberman & Cieri 2006，Interspeech，[doi:10.21437/interspeech.2006-204](https://doi.org/10.21437/interspeech.2006-204)）。知识科普的 4.5–5.5 围着正常朗读，原理讲解慢一档。倒推稿子字数时乘 0.85，留出句间停顿【综合】：45 s 的知识短视频约 170–210 字，3 分钟的讲解约 540–690 字。TTS 的实际语速看音色：本节第 4 小节比较 `duck_ratio` 用的那段测试旁白（0.25 s 间距，本地 Qwen3-TTS 0.6B 的 Serena，7 句 107 字）句内约 4.1 字/秒。所以字数只用来起稿，时长以 `timeline.json` 的实测为准（硬规则 2）。
+
+**连听两句话的交界。** 换段、补录、拼接旧片时先听交界处。用 `bin/vh pace <项目> zh --listen`（英文换成 `en`）从现有旁白和时间表生成 `out/check/voice-seams.zh.html`。打开本地页，逐条跳听或连续播放。换过旁白或时间表就重跑。本步骤不转写、不上传、不调速。
+
+同一个声音编号也可能听起来像换了人。音色或音高、音量、语速、停顿和句间有声音的提示只用来决定先听哪里。有意换讲述者分开标。配乐下或混音里另加的旧片原声要在成片里听，必要时按上文用 `qa --listen` 抽查。已经授权的声画评审可以补充时间点。技术检查结果记一项，人的听感和原话另记一项。没人听过就写「待听」，不要用指标替人确认。
 
 **一条 take 里快慢差得明显时，可以逐句拉近**：整稿一次合成、不写逐句指示，语气能统一，句与句的语速却可能差不少。句子之间本来就该有快慢，人听着不别扭就不用动；听得出忽快忽慢时，不用重合成，用 `bin/vh pace` 在这条 take 上逐句处理。先加 `--dry-run` 看每句的语速和要拉的倍数，再写：
 1. 起止按波形定：ASR 给的边界只用来找两句之间的那段静音，一句的人声就是两段静音之间有声的部分（ASR 给的句首句尾不一定准，第一个字听错时常常偏晚，照着剪会切掉它）；

@@ -1726,10 +1726,12 @@
       ],
       "usage": [
         {
-          "synopsis": "tts <project> [provider] [voice] [zh|en] [instruct] [--beats map.json] [--align gemini|local] [--join block|all [--candidates N]] [--resume]",
+          "synopsis": "tts <project> [provider] [voice] [zh|en] [instruct] [--beats map.json] [--align gemini|local] [--join auto|none|block|all [--candidates N]] [--resume]",
           "text": [
             "voiceover from audio/script.txt (中文 || English; [direction] per line; lines snap to beats; @speakers A=Kore B=Puck + \"A: …\" lines = a dialogue;",
-            "--align gemini: word timestamps + ASR-vs-script check per line (--align local: the same with Whisper on this machine, no key, no daily quota); --join: several lines per request;",
+            "--align gemini: word timestamps + ASR-vs-script check per line (--align local: the same with Whisper on this machine, no key, no daily quota);",
+            "--join auto: prefer a single take for new MiniMax narration or Gemini with --align, splitting at paragraphs or lines if needed;",
+            "auto does not add transcription to single-voice runs. none = one line at a time. Explicit block/all can enable Gemini transcription when timing is needed;",
             "--candidates N: N takes a block, the one nearest the narration's median voice kept (N × the synthesis);",
             "warns of a line far off the take's seconds per character, and (with --align) of a phrase heard twice;",
             "--resume: continue the last run after a failed synthesis or transcription, same script and command)",
@@ -1741,19 +1743,27 @@
     },
     {
       "name": "pace",
-      "summary": "Bring the pace of the lines in one take closer without new synthesis; the original stays as voiceover.<lang>.raw.wav and the captions are made again.",
+      "summary": "Listen across narration joins or bring the pace of the lines in one take closer without new synthesis.",
       "when": "a take whose lines run noticeably faster or slower than each other",
       "stages": ["4"],
       "reads": [
         "<project>/audio/voiceover.<lang>.wav, timeline.<lang>.json"
       ],
       "writes": [
-        "<project>/audio/voiceover.<lang>.wav, timeline.<lang>.json (rewritten)",
+        "<project>/out/check/voice-seams.<lang>.html (--listen only)",
+        "<project>/audio/voiceover.<lang>.wav, timeline.<lang>.json (rewritten when adjusting pace)",
         "<project>/audio/voiceover.<lang>.raw.wav, timeline.<lang>.raw.json (the originals)",
         "<project>/audio/pace.<lang>.asr.json (the transcription of the new take, under its sha256)",
         "<project>/audio/captions.<lang>.srt, captions.json, captions.args.json (bin/vh captions again)"
       ],
       "usage": [
+        {
+          "synopsis": "pace <project> [zh|en] --listen",
+          "text": [
+            "make a local page for listening across line boundaries, with cues for voice, level, pace and pauses;",
+            "plays the existing narration WAV only. No synthesis, transcription, upload or change to the take or captions"
+          ]
+        },
         {
           "synopsis": "pace <project> [zh|en] [--ref <id>[-<id>] | --target N | --relative ±P%] [--strength 0.8] [--clamp 0.92,1.18] [--tolerance 0.05] [--pause 0.26] [--comma 0.12] [--stop 0.25] [--extra id=s,…] [--align map|gemini|whisper] [--dry-run] [--restore] [--skip-lint]",
           "text": [
