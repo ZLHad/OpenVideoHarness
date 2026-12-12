@@ -88,6 +88,14 @@ def check_checkpoint(project):
         text += f"## 审阅台反馈 · 关卡 E1 · 2026-12-13\n- 反馈原件：out/review/feedback/{name}\n- 定了：{decision}\n"
     (project / "REVIEW.md").write_text(text, encoding="utf-8")
     assert status(project)["now"]["code"] == "notes_unheard"
+    # A submission at the first unfinished checkpoint used to hide behind a later delivery record.
+    delivery = "\n## Gate 3\n- Verbatim: Approved\n- Decided: Ship\n## 交付\n- 成片（2026-12-13）：out/final.mp4\n"
+    (project / "REVIEW.md").write_text(text + delivery, encoding="utf-8")
+    for light in (False, True):
+        result = status(project, light)
+        assert result["stations"][-1]["state"] == "done" and result["waiting_on"] == "agent", result
+        assert "round E1" in result["next_step"]["do"] and result["review"]["unread"][0]["round"] == "E1", result
+    (project / "REVIEW.md").write_text(text, encoding="utf-8")
     (notes / ".consumed").write_text(json.dumps({"files": [name]}), encoding="utf-8")
     for light in (False, True):
         result = status(project, light)

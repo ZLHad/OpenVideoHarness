@@ -600,8 +600,13 @@ def unread_covered(st, unread):
     """The notes no agent has taken are all the stop-at-hand's own new submission, which its waiting_agent line already
     says how to read: nothing more to say about them."""
     s = next((x for x in st if x["state"] in ("waiting_agent", "in_progress")), None)
-    if not unread or any(x["state"] == "waiting_person" for x in st) or s is None or not (s.get("feedback") or {}).get("pending"):
-        return not unread
+    if not unread:
+        return True
+    # A delivered film has no ordinary next stop. A previously unfinished checkpoint can still get a submission.
+    if any(x["state"] == "waiting_person" or (x["id"] == "deliver" and x["state"] == "done") for x in st):
+        return False
+    if s is None or not (s.get("feedback") or {}).get("pending"):
+        return False
     pid = Path(s["page"]).stem[5:] if s["page"] else s["id"]
     return all(x["round"] == pid and not x["late"] for x in unread)
 
