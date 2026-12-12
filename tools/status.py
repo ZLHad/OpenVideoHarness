@@ -611,14 +611,20 @@ def unread_covered(st, unread):
     return all(x["round"] == pid and not x["late"] for x in unread)
 
 
-def next_step(project, proj, st, paused, no_record, working, by_video, unread=(), unrecorded=""):
+def open_choices(st, unsettled):
+    """Things the director keeps that have neither a decision in DECISIONS.md nor a completed or waived stop."""
+    closed = {s["id"] for s in st if s["state"] in ("done", "skipped")}
+    return {key: stop for key, stop in unsettled.items() if stop not in closed}
+
+
+def next_step(project, proj, st, paused, no_record, working, by_video, unread=(), unrecorded="", *, own=None):
     """{who, do, commands, read, unfilled}: who has the next move at the stop the project is at, and how to take it.
     unread: the person's notes no agent has taken yet (feedback.unread): unless they are just the stop's own new submission,
     reading them comes before anything else, a stop that waits for the person included."""
     p = shown(project)
     left = unfilled(project)
-    state = {x["id"]: x["state"] for x in st}
-    own = {k: v for k, v in own_unsettled(project, proj).items() if state.get(v) not in ("done", "skipped")}   # what the person keeps, still open
+    if own is None:
+        own = open_choices(st, own_unsettled(project, proj))
     quick = proj["effort"] == "quick"
     kind = proj["_type"]
     doc = kind.get("reference")
@@ -702,7 +708,7 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
             return ("write the cut as edit.json" if footage_edit(proj) else "write the photos and clips in their order as edit.json") + " (engines/EDIT.md), look at its frames, then render a draft" + chrome
         return "write the scenes, look at their frames, then render a draft" + chrome
 
-    two_stop = "2" not in state and not quick   # no storyboard stop: the storyboard is written all the same, and shown on gate ③'s page
+    two_stop = not quick and not any(x["id"] == "2" for x in st)   # no storyboard stop: show it on gate ③'s page
 
     def template_left():
         """The film's files that are still the engine's template (tools/templatecheck.py: the example unchanged, or its
@@ -866,7 +872,8 @@ def collect(project, now=None, light=False):
     review_mtime = rv.stat().st_mtime if rv.is_file() else 0
     no_record = not rv.is_file() and proj["effort"] != "quick"   # made before the templates had one: nothing to read
     paused = reader._history(review_text)[1] if review_text else False
-    asked = director_stops(proj["director"]) | {v for v in own_unsettled(project, proj).values() if v}
+    unsettled = own_unsettled(project, proj)
+    asked = director_stops(proj["director"]) | {v for v in unsettled.values() if v}
     # Use one snapshot for the stations, open items, next move and the client's now line. A hand-over can
     # happen during status, and only a decision naming that submission settles it, not a later round.
     subs, took, decisions = feedback_records(project), F.taken(project), F.answered(project, review_text)
@@ -1046,9 +1053,11 @@ def collect(project, now=None, light=False):
         out["media"] = media(project)
     except Exception as e:
         out["media"] = {"film": None, "version": None, "from": None, "proxy": None, "thumbs": None, "peaks": None, "stale": [], "error": f"{type(e).__name__}: {e}"}
+    # Use the same outstanding decisions in the person's plan and the agent's instructions.
+    own = open_choices(st, unsettled)
     try:   # not the command that asks (bin/vh new); what cannot be worked out is said, never a failure of status
         out["next_step"] = next_step(project, proj, st, paused, no_record, [r for r in working if r.get("run") != os.environ.get("OVH_ACTIVITY_RUN")],
-                                     by_video, unread, unrecorded)
+                                     by_video, unread, unrecorded, own=own)
     except Exception as e:
         out["next_step"] = {"who": "unknown", "do": f"the next step could not be worked out ({e})", "commands": [], "read": [], "unfilled": {}}
     try:   # where it stands for the person, in a sentence (tools/standing.py): what Studio says too
@@ -1057,7 +1066,7 @@ def collect(project, now=None, light=False):
         out["now"] = {"code": "unknown", "who": "unknown", "say": standing.both("unknown"), "more": {"zh": str(e), "en": str(e)},
                       "short": standing.both("unknown.short"), "act": {"kind": "none"}, "facts": {"paths": []}}
     try:
-        out["plan"] = standing.plan_line(out)
+        out["plan"] = standing.plan_line(out, own)
     except Exception:
         out["plan"] = None
     try:   # who is open on the film, by name, and whether outside Studio's window: who picks the person's notes up

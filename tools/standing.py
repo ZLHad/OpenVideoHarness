@@ -200,7 +200,6 @@ FILE_WORDS = {"REVIEW.md": ("审阅记录", "the review record"), "BRIEF.md": ("
 MOD = {"1": "idea", "E0": "idea", "E1": "outline", "2": "board", "E2": "sound", "E3": "sound", "3": "cut", "E4": "cut", "E5": "cut", "deliver": "ship"}   # core.js's GATE_MOD
 PLURAL = {"1", "E0"}     # the concept cards, the style frames
 LISTEN = {"E3"}          # the final sound: listened to (the sound plan, E2, is a cue sheet: looked at)
-ORDER = ["1", "E0", "E1", "2", "E2", "E3", "3", "E4", "E5"]
 
 
 def w(key, i, **x):
@@ -808,10 +807,9 @@ def _narration(lang_line):
     return [w(k, 0), w(k, 1)]
 
 
-def plan_line(o):
+def plan_line(o, own=None):
     """{zh, en}: what the film is planned to be and where it stops for the person, from the BRIEF's lines and the film's own
     stops, including decisions the director kept. What cannot be read with certainty is left out."""
-    from gatecheck import director_own
     project = o.get("project") or {}
     spec = project.get("spec") or {}
     out = spec.get("Output") or ""
@@ -836,23 +834,30 @@ def plan_line(o):
     if v:
         parts.append(v)
     stops = o.get("stops") or {}
-    # A director-only stop may ask about the voice at E1, not the script. Use the stations status actually
-    # scheduled: a decision already in DECISIONS.md may have removed that stop, and a pack gate can be skipped.
-    states = {s["id"]: s["state"] for s in o.get("stations") or []}
+    # Follow the actual station order. A voice choice can be the only reason to stop at E1, or it can
+    # join a script review there. A script choice in that same review need only be named once.
+    if own is None:
+        from gatecheck import director_own
+        own = director_own(project.get("director"))
     regular = set(stops.get("gates") or []) | set(stops.get("checkpoints") or [])
-    names = {x: [f"stop.{x}"] for x in regular if states.get(x) != "skipped"}
-    for key, stop in director_own(project.get("director")).items():
-        if stop not in regular and stop in states and states[stop] != "skipped":
-            names.setdefault(stop, []).append(f"own.{key}")
-    every = [x for x in ORDER if x in names]
-    if not every:
+    names = []
+    for station in o.get("stations") or []:
+        sid = station["id"]
+        if station["state"] == "skipped":
+            continue
+        if sid in regular:
+            names.append(f"stop.{sid}")
+        for key, stop in own.items():
+            if stop == sid and (sid not in regular or key not in ("concept", "script", "storyboard")):
+                names.append(f"own.{key}")
+    if not names:
         parts.append([w("plan.none", 0), w("plan.none", 1)])
-    elif every == ["1", "2", "3"] and regular.issuperset(every):
+    elif names == ["stop.1", "stop.2", "stop.3"]:
         parts.append([w("plan.123", 0), w("plan.123", 1)])
-    elif every == ["1", "3"] and regular.issuperset(every):
+    elif names == ["stop.1", "stop.3"]:
         parts.append([w("plan.13", 0), w("plan.13", 1)])
     else:
-        parts.append([w("plan.at", i, x=w("plan.list", i).join(w(key, i) for x in every for key in names[x])) for i in (0, 1)])
+        parts.append([w("plan.at", i, x=w("plan.list", i).join(w(key, i) for key in names)) for i in (0, 1)])
     if not parts:
         return None
     return two(w("plan.sep", 0).join(p[0] for p in parts), cap(w("plan.sep", 1).join(p[1] for p in parts)))
