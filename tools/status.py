@@ -642,6 +642,9 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
     busy = f"{working[0]['cmd']} is running (bin/vh activity {p}); when it ends: " if working else ""
     if paused:
         return out("person", "paused (REVIEW.md): the person resumes it")
+    if proposal and proposal.get("reason") == "reply":
+        import plan_review
+        return out("agent", busy + plan_review.stale_note(proposal), read=[R_RECORD])
     if proposal and proposal["state"] == "revise" and all(x["round"] == proposal["round"] for x in unread) and not unrecorded:
         note = next(s["note"] for s in st if s["id"] == "1")
         return out("agent", busy + ("read the saved change request, then " if unread else "") + note, read=[R_RECORD, R_PAGE])
@@ -655,7 +658,7 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
     wait = next((s for s in st if s["state"] == "waiting_person"), None)
     if wait:
         if wait["id"] == "1" and proposal:
-            return out("person", "the person reviews the published plan in Studio; wait for their explicit reply")
+            return out("person", "stop here and wait for the person to confirm this published version in Studio or in chat (bin/vh gate --confirm)")
         where = wait["page"] or "the chat"
         return out("person", f"the person reviews {wait['name']} on {where}: stop here, and write their words into REVIEW.md when they answer")
     if st and st[-1]["state"] == "done":   # it went out: what is left of the stops before it no longer waits for anyone
@@ -890,7 +893,8 @@ def collect(project, now=None, light=False):
     proposal = G.current_plan(project, review_text, subs) if proj["effort"] != "quick" else None
     st, cur = stops(project, review_text, review_mtime, proj["effort"], asked, proj["lang"], no_record,
                     subs=subs, consumed=took, decisions=decisions)
-    if proposal:
+    if proposal and not (proposal["state"] == "stale" and R.refusal(project, proposal["round"]) is not None):
+        import plan_review
         first = next(s for s in st if s["id"] == "1")
         state = proposal["state"]
         approved = state == "approved" and rv.is_file()
@@ -903,7 +907,7 @@ def collect(project, now=None, light=False):
         first["state"] = "done" if approved else "waiting_person" if state == "waiting" else "waiting_agent"
         first["note"] = {
             "revise": "revise the plan, note the response under Handled: (已处理：) on this submission in REVIEW.md, then publish a new plan round and wait for approval",
-            "stale": "the plan has changed; publish a fresh version for confirmation in Studio",
+            "stale": plan_review.stale_note(proposal) if state == "stale" else None,
             "draft": "finish the plan and publish it with bin/vh gate --page",
         }.get(state)
     # in_progress: the first stop with nothing yet after the last one that has something (a skipped stop has nothing of

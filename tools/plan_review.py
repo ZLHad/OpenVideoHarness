@@ -1,7 +1,7 @@
-"""Versioned, opt-in gate ①. A publication binds the displayed plan to its human reply.
+"""Versioned gate ①. A publication binds the displayed plan to its human reply.
 
 The small receipt lives beside .current. A published round retains its own outline even
-as the BRIEF is edited for the next round. Unchanged ordinary gates need no receipt.
+as the BRIEF is edited for the next round. Legacy gates without a receipt keep their original semantics.
 """
 import hashlib
 import json
@@ -124,9 +124,9 @@ def digest(project, rid, data, published, *, assets=None):
     return hashlib.sha256(json.dumps(parts, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()).hexdigest()
 
 
-def prepare(project, rid, data):
+def prepare(project, rid, data, *, ordinary=False):
     """Run before Page.normalize mutates the JSON. Commit this receipt only after successful publication."""
-    if not ROUND.fullmatch(rid) or data.get("plan_review") is not True:
+    if not ROUND.fullmatch(rid) or (not ordinary and data.get("plan_review") is not True):
         raise ValueError("plan_review: true belongs to gate 1, 1b, …")
     if not isinstance(data.get("references", []), list) or not all(
             isinstance(x, str) for x in [*data.get("references", []), data.get("cost_note", ""), data.get("revision_note", "")]):
@@ -138,6 +138,8 @@ def prepare(project, rid, data):
     # Publishing the identical page again (e.g. after reconnecting) must not erase an answer.
     assets = media(project, data)
     record = {"nonce": secrets.token_hex(16), "brief": brief(project), "media": assets}
+    if ordinary:
+        record["ordinary"] = True
     prior = book["pages"].get(rid)
     if (prior and not brief_change(prior["brief"], record["brief"])
             and prior["version"] == digest(project, rid, data, prior, assets=assets)):
@@ -151,7 +153,7 @@ def prepare(project, rid, data):
 def stale_reason(project, rid, data, record, *, current):
     if not isinstance(record, dict):
         return "receipt"
-    if data.get("plan_review") is not True:
+    if data.get("plan_review") is not True and record.get("ordinary") is not True:
         return "page"
     if current:
         changed = brief_change(record["brief"], brief(project))
@@ -187,19 +189,34 @@ def stale_note(plan, zh=False):
             what[1] + " changed or went missing; check it and publish a fresh version for confirmation")
 
 
+def marked(path):
+    """A lost receipt must not turn a versioned publication into a legacy gate."""
+    try:
+        if path.is_file() and not path.is_symlink():
+            with path.open("rb") as f:
+                return f.readline(64).strip() == b"<!-- ovh:versioned-gate -->"
+    except OSError:
+        return True   # a publication exists but its format cannot be verified
+    return False
+
+
 def attach(project, rounds):
     """Check the very data artifacts read will send. Never label a draft with the last release's version."""
     try:
         book = read(project)
     except INVALID:
-        return
-    if not book:
-        return
+        book = None
     for r in rounds:
         try:
-            rid = r["id"]
-            record = book["pages"].get(rid)
-            if record and matches(project, rid, r["data"], record, current=rid == book["round"]):
+            rid, source = r["id"], r["data"]
+            if not ROUND.fullmatch(rid):
+                continue
+            record = book["pages"].get(rid) if book else None
+            # A stale gate is still versioned. Check the original JSON, never the view
+            # with plan_review added for the client.
+            if record or marked(project / FILE.parent / f"gate-{rid}.html"):
+                r["data"] = dict(source, plan_review=True)
+            if record and matches(project, rid, source, record, current=rid == book["round"]):
                 b = record["brief"]
                 r.update(plan_version=record["version"], plan_outline=b["outline"], plan_title=b["title"],
                          plan_output=b["spec"].get("output") or b["spec"].get("输出", ""), plan_concept=b["concept"])
@@ -224,6 +241,9 @@ def state(project, records=None, review=None):
                             return dict(result, round=p.stem[5:], state="draft")
                     except INVALID:
                         continue
+            for page in (project / FILE.parent).glob("gate-1*.html"):
+                if ROUND.fullmatch(page.stem[5:]) and marked(page):
+                    return dict(result, round=page.stem[5:], reason="receipt")
             return None
         rid = result["round"] = book["round"]
         record = book["pages"].get(rid)
@@ -257,6 +277,11 @@ def state(project, records=None, review=None):
             return dict(result, state="revise")
         if "approved" in actions:
             return dict(result, state="approved")
+        if record.get("terminal"):
+            import gate_confirmation
+            if gate_confirmation.confirmed(project, rid, version, record, review):
+                return dict(result, state="approved")
+            return dict(result, reason="reply")
         if R.current_page(project) == rid:
             return dict(result, state="waiting")
     except INVALID:

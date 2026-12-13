@@ -18,7 +18,10 @@ status_checks() {
     && ok "status: a new standard project works towards gate ①, the rest not started; its plan is gates ① and ③ (stops:, and --json stops), the storyboard on gate ③'s page (--json version 1; a short human view)" || bad "status of a new project (rc $rc): $a | $b"
   stops_line "$p" "1, 2, 3"   # the checks below follow a film that stops at its storyboard too
   # a page out (the page channel): waiting for the person; a desk submission: waiting for the agent, until handed over and recorded
-  mkdir -p "$p/out/review" && cp tools/fixtures/review/zh/out/review/gate-1.json "$p/out/review/" && : > "$p/SCRIPT.md" && vh gate "$p" 1 --page >/dev/null 2>&1
+  # A project published before receipts existed. Preserve its saved HTML, round and feedback semantics.
+  mkdir -p "$p/out/review" && cp tools/fixtures/review/zh/out/review/gate-1.json "$p/out/review/" && : > "$p/SCRIPT.md"
+  printf '1\n' > "$p/out/review/.current"
+  echo '<html>Review</html>' > "$p/out/review/gate-1.html"
   a=$(st "$p" "1:waiting_person 2:not_started 3:not_started deliver:not_started | person" 'd["stations"][0]["page"] == "out/review/gate-1.html" and d["review"]["current"] == "1"')
   python3 "$ROOT/tools/ci/py/status_checks/feedback_record_written.py" "$p" </dev/null
   b=$(st "$p" "1:waiting_agent 2:not_started 3:not_started deliver:not_started | agent" 'd["stations"][0]["feedback"]["pending"] == 1' \
@@ -42,6 +45,8 @@ status_checks() {
     && ok "status: handed-over feedback needs its own decision after a later gate or delivery" || bad "status: feedback after hand-over"
   python3 "$ROOT/tools/ci/py/status_checks/plan_review.py" </dev/null \
     && ok "status: versioned concept review, explicit decisions, changes and stale pages" || bad "status: versioned plan review"
+  python3 "$ROOT/tools/ci/py/status_checks/published_gate.py" </dev/null \
+    && ok "status: a published gate 1 requires this version's explicit reply in chat or Studio" || bad "status: ordinary gate 1 confirmation"
   # a Director stop, a running command, a delivery record
   python3 -c 'import sys; f = sys.argv[1] + "/BRIEF.md"; s = open(f, encoding="utf-8").read(); open(f, "w", encoding="utf-8").write(s.replace("- Director: default", "- Director: hook=own, stop=E3", 1))' "$p"
   printf '{"v":1,"event":"start","run":"9-1","t":%s,"cmd":"render","args":["%s"],"pid":%s}\n' "$(date +%s)" "$p" "$$" >> "$p/.ovh/activity.jsonl"
@@ -186,9 +191,15 @@ next_step_checks() {
   if [ -z "$a$d$e$f" ] && [ "$c" = 1 ]; then ok "status next: gate ① names BRIEF's placeholders, --init and what to read; a skeleton says how many are left; a filled one says send it; a page out is the person's"
   else bad "status next through gate ①: $a | ${c} next line(s) in: $b | $d | $e | $f"; fi
   # gate ① decided: gate ②'s files and commands; gate ② decided: no film, a draft to check, one that failed, one that passed
-  python3 "$ROOT/tools/ci/py/status_checks/review_gate1_decided.py" "$p" </dev/null
+  confirm_ns() {
+    local ver
+    ver=$(vh gate "$p" 1 --page --json 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["plan_version"])')
+    vh gate "$p" 1 --confirm "$ver" --said "选 A" --choice concept=A >/dev/null || bad "approval after publishing gate 1"
+  }
+  confirm_ns
   a=$(ns "$p" 'n["who"] == "agent"' '"STORYBOARD.md (" in n["do"]' '"bin/vh storyboard" in c and "bin/vh rhythm" in c and "2 --init" in c' '"playbook/01-pipeline.md#animatic" in r and "#长片" not in r')
   python3 -c 'import sys; f = sys.argv[1] + "/BRIEF.md"; s = open(f, encoding="utf-8").read(); open(f, "w", encoding="utf-8").write(s.replace("30 fps, exactly {N}s ({frames} frames)", "30 fps, exactly 600s (18000 frames)", 1))' "$p"
+  confirm_ns   # changing delivery length needs a new decision
   a="$a$(ns "$p" '"playbook/01-pipeline.md#长片" in r and "playbook/09-narrative.md#5." in r')"
   python3 "$ROOT/tools/ci/py/status_checks/review_gate2_decided.py" "$p" </dev/null
   b=$(ns "$p" '"render a draft" in n["do"]' '"bin/vh frames" not in c and "uv init" in c and "manim -ql -s" in c and "manim -ql scene.py" in c' '"各引擎的取帧命令" in r and "engines/README.md#Manim CE" in r')

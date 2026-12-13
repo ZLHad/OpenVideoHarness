@@ -11,7 +11,7 @@ The project is the nearest folder, from the one given upwards, that holds BRIEF.
 project's own page is checked: the project folder itself, or a page directly in it (film.html, index.html); a page in a
 folder under it (a concept sketch in out/review/, a look-dev variant) is not. The effort is the BRIEF's "- Effort:"
 line, else a 默认努力程度 / Effort line in the harness's LOCAL.md, else standard. A quick project, and one without
-REVIEW.md (made before the templates had one), is not checked. A standard or studio project is on record when
+REVIEW.md (made before the templates had one), is not checked. Published versions require explicit confirmation against the current receipt. Without one, a legacy project is on record when
 REVIEW.md has, in a gate ① section ("## 关卡 ① …", "## Gate 1 …", the desk's "## 审阅台反馈 · 关卡 1 · …"; not
     "## 关卡 ① 之前…"), the person's words (a "原话：" / "Verbatim:" line with them, the desk's quoted block under it, or
     quoted words in the section) and a decision: a "定了：…" / "决定：" / "Decided: …" line (bold, numbered or nested too)
@@ -20,7 +20,7 @@ REVIEW.md has, in a gate ① section ("## 关卡 ① …", "## Gate 1 …", the 
 or when REVIEW.md records the user's own words waiving the gates: "用户授权跳过（YYYY-MM-DD）。原话："…"" ("Waived by the
 user (YYYY-MM-DD). Verbatim: "…"") with the words in it, outside code blocks, the reference sections and the 关卡 ② or ③
 sections, and without a "范围：" / "Scope:" line right under it that names only gate ② or ③.
-The record is REVIEW.md's alone: DECISIONS.md's concept row is not asked for (bin/vh status reads the concept from REVIEW.md;
+For legacy projects the record is REVIEW.md alone: DECISIONS.md's concept row is not asked for (bin/vh status reads the concept from REVIEW.md;
 concept_decided() still reads an older project's row, for status). Until 2026-11 the row was asked for too.
 Where a film stops is its own (CLAUDE.md, 停在哪): plan_of() reads it for bin/vh status, gate, artifacts and this check.
   - A BRIEF with no "- Stops:" line (a project from before the templates had one): gates ① ② ③, and only gate ① is checked.
@@ -586,7 +586,7 @@ def asks_gate2(path, seconds=None, planned=None):
 
 
 def current_plan(project, review, records=None):
-    """Explicitly versioned plans supersede the historical gate-1 test for these projects only."""
+    """A published version supersedes legacy free-form decisions, except for an explicit waiver."""
     if waiver(review):
         return None
     import plan_review
@@ -667,7 +667,7 @@ def main():
     review = strip_comments(read(review_f)) if review_f.is_file() else ""
     active = current_plan(proj, review)
     if active and (active["state"] != "approved" or not review_f.is_file()):
-        message = f"gate record: the current plan (round {active['round']}) needs explicit confirmation in Studio before making the whole film"
+        message = f"gate record: the current plan (round {active['round']}) needs explicit confirmation in Studio or with bin/vh gate --confirm before making the whole film"
         done(1, "missing", message, effort=effort, missing=[message])
     if not review_f.is_file():
         done(0, "not checked", "gate record: no REVIEW.md (a project from before the templates had one): not checked", effort=effort)

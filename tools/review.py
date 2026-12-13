@@ -1076,9 +1076,9 @@ class Page:
         return (f'<article class="gate" {attrs}>{self.head()}{grid}{more}'
                 f'<footer class="g-foot">{"".join(x for x in foot if x)}</footer></article>')
 
-    def render(self):
+    def render(self, *, fresh=False):
         """Render a standalone page that opens from disk."""
-        self.settled = stop_settled(self.project, self.gate)
+        self.settled = None if fresh else stop_settled(self.project, self.gate)
         body = self.body()
         t, title, film = self.t, self.name(), brief_title(self.project) or self.project.name
         return (f'<!doctype html><html lang="{t["html_lang"]}"><head><meta charset="utf-8">'
@@ -1443,6 +1443,8 @@ def main():
     rc, page, page_path = publish(project, a.gate, a.project)
     if rc:
         return rc
+    if getattr(page, "publication", None):
+        print(f"  Published version: {page.publication} (bin/vh gate --confirm after explicit approval)", file=sys.stderr)
     print(page.chat(page_path))
     import activity   # tools/activity.py: this run's line in the project's log, when bin/vh ran us
     activity.note(f"{gate_title(page.gate, 'en')}: {len(page.d['decisions'])} decision(s), {len(page.d['segments'])} segment(s)", [page_path])
@@ -1506,7 +1508,8 @@ def publish(project, gate_arg=None, shown=None):
         print(f"{src}: {e}", file=sys.stderr)
         return 2, None, None
     import plan_review
-    if "plan_review" in data or (project / plan_review.FILE).exists() or plan_review.state(project):
+    ordinary = (plan_review.ROUND.fullmatch(gate) and (project / "BRIEF.md").is_file())
+    if ordinary or "plan_review" in data or (project / plan_review.FILE).exists() or plan_review.state(project):
         try:
             with plan_review.lock(project):
                 import gatecheck
@@ -1517,10 +1520,14 @@ def publish(project, gate_arg=None, shown=None):
                     book = plan_review.prepare(project, gate, data)
                 elif gatecheck.effort_of(project)[0] != "quick":
                     rv = project / "REVIEW.md"
-                    active = gatecheck.current_plan(project, gatecheck.strip_comments(gatecheck.read(rv)) if rv.is_file() else "")
-                    if active and plan_review.ROUND.fullmatch(gate):
-                        raise ValueError("keep plan_review: true when revising a plan")
-                    if active and active["state"] != "approved":
+                    words = gatecheck.strip_comments(gatecheck.read(rv)) if rv.is_file() else ""
+                    active = gatecheck.current_plan(project, words)
+                    if ordinary and not gatecheck.waiver(words):
+                        prior = plan_review.read(project)
+                        if prior and not prior["pages"].get(prior["round"], {}).get("ordinary"):
+                            raise ValueError("keep plan_review: true when revising a plan")
+                        return _publish(project, src, data, gate, ordinary=True)
+                    elif active and active["state"] != "approved":
                         raise ValueError("wait for confirmation of the current plan in Studio before publishing another page")
                 return _publish(project, src, data, gate, book)
         except plan_review.INVALID as e:
@@ -1529,15 +1536,23 @@ def publish(project, gate_arg=None, shown=None):
     return _publish(project, src, data, gate)
 
 
-def _publish(project, src, data, gate, book=None):
+def _publish(project, src, data, gate, book=None, *, ordinary=False):
     rdir = src.parent
-    page = Page(project, src, data, gate)
+    # Page normalizes its input. Keep the exact merged source for a successful publication.
+    import copy
+    page = Page(project, src, copy.deepcopy(data) if ordinary else data, gate)
     try:
-        doc = page.render()
+        doc = page.render(fresh=ordinary and not (project / "out/review/.plan.json").exists())
     except (AttributeError, KeyError, TypeError, ValueError) as e:   # a field of the wrong shape, e.g. a string for a list
         print(f"{src}: a field has the wrong shape ({type(e).__name__}: {e}); compare with playbook/01-pipeline.md, 审阅页",
               file=sys.stderr)
         return 2, None, None
+    if ordinary and not page.errors:
+        import plan_review
+        book = plan_review.prepare(project, gate, data, ordinary=True)
+    data = page.d
+    if book is not None:
+        doc = "<!-- ovh:versioned-gate -->\n" + doc
     page_path = rdir / f"gate-{gate}.html"
     try:
         for p in (page_path, rdir / "index.html"):
@@ -1565,6 +1580,7 @@ def _publish(project, src, data, gate, book=None):
         if book is not None:
             import plan_review
             plan_review.write(project, book)
+            page.publication = book["pages"][gate]["version"]
         (rdir / ".current").write_text(gate + "\n", encoding="utf-8")
         _refused_file(project, gate).unlink(missing_ok=True)
     except OSError as e:
