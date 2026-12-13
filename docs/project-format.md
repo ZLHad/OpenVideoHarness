@@ -327,7 +327,7 @@ JSON 的格式：
 
 ### 版本：`bin/vh versions <项目> [--json]`
 
-项目里的视频每经 `bin/vh render`、`bin/vh patch` 出一次，就是这支片子的一版（`tools/versions.py`），记在 `<项目>/out/versions/versions.json`。项目外的视频不记；`OVH_VERSIONS=off` 也不记，这时 render 照旧直接盖掉原来的文件。
+项目里的视频每经 `bin/vh render`、`bin/vh patch` 出一次，就是这支片子的一版（`tools/versions.py`），记在 `<项目>/out/versions/versions.json`。项目外的视频不记；`OVH_VERSIONS=off` 也不记，这时 render 照旧直接盖掉原来的文件，但保留项仍在保护当前版时会拒绝覆盖。
 
 - **旧的片子怎么留**：render 或 `patch --in-place` 要盖掉的那支片子，先整个挪进 `out/versions/<id>/`（连同 `.render.json` 和它的检查记录；只是改名，不复制，不花时间）。路径上原有的文件不是这两条命令出的（`mux` 出的、手放的、有记录之前渲的），先记成一版 `found` 再留。`out/versions/` 里的东西从不被覆盖（编号也跳过那里已有的文件夹），记录跟着字节走：片子一挪就记它的新位置。路径上是一个链接时，换掉的是链接本身，它指向的文件不动（和有版本之前一样，`OVH_VERSIONS=off` 也是）。输出落在 `out/versions/` 里的 render 和 patch 在画之前就拒绝（退出码 2）。`patch --in-place` 只在路径上还是它切开的那支片子时（大小和修改时间）才放进去；中途被换过就不动它，新片放在旁边，退出码 1。新片放不进去时放在旁边一个没人用的名字（`<stem>.new.mp4`、`.new-2.mp4`……）。
 - **默认按磁盘留**：挪走之后磁盘还剩它两倍大小、并且至少 5 GB，才留在项目里；每支片子最多留 `OVH_KEEP_VERSIONS`（默认 3）个旧版，多出来的最旧那个、或者磁盘留不下的，移到废纸篓（`<项目名> v2` 这样一个文件夹），在命令的输出、活动记录和这份记录里都写明；从不直接删。`bin/vh clean` 按它的规矩修剪旧版（先列出，`--yes` 才移到废纸篓，`--keep-versions N` 每支片子留最新的 N 个）。
@@ -357,6 +357,7 @@ JSON 的格式：
 
 `bin/vh versions keep add <项目> <vN> --track picture|sound [--seconds s-e] [--lasts film|round] --said "<原话>" [--by <谁记的>] [--json]`、`keep list <项目> [--all] [--json]`、`keep end <项目> <kN> --how released|round-over --said "<原话>" [--by …] [--json]`：人说要保留的部分，记在 `.ovh/keeps.json`（schema `tools/schemas/keeps.schema.json`）。一条保留项说的是：哪支片子（`film`，版本记录里的路径）、哪条轨（`picture` 要给 `--seconds`；`sound` 不给就是整条）、以 vN 的样子为准、管多久（`film`：直到人说可以动；`round`：这一轮修改，人收下一版或放弃这一轮时由客户端结束）、人的原话（`said`，照抄，谁记的写在 `by`，助手代记也要原话）、什么时候。`end` 记下什么时候、怎么结束的（`released` 人说可以动了，`round-over` 这一轮结束了）和原话；什么都不删，`list --all` 连结束的一起列。`round-over` 只结束管这一轮的保留项：客户端在人收下一版或放弃这一轮后，按这一轮自己建的 id 逐条结束，重复调用无害（已结束的照样返回，退出码 0）；管整支片子的保留项拒绝 `round-over`（退出码 2，`code` 是 `refused`），只有人说可以动了才用 `released` 结束。
 - 保留项管的是一支片子，不只是一个路径：它那一版沿 `from` 前后连起来的各版、加上同一个路径上的各版（render 盖掉的、`patch` 另存成别的文件的、`use` 放回去的，都是这支片子的一版）；另起路径、从头 render 的片子是另一支，不受管。
+- 有保留项时，清理和替换前还会核对原版文件与版本记录。索引缺失、记录残缺、原片时间戳对不上或不能唯一确认原版时，暂停清理，拒绝覆盖。先检查原片和 `out/versions/versions.json`，别用重新渲染覆盖现有记录。渲染器会把已生成的新版另存到原片旁边。
 - 没结束的保留项钉住它那一版：`OVH_KEEP_VERSIONS`、磁盘不够、`bin/vh clean` 都不会把它挪进废纸篓（`bin/vh versions --json` 里这一版带 `held_by`）；它是当前片子时也一样，旁边另有成片（`out/final.mp4`）时 `clean` 也不把它当草稿挪走。`clean` 在挪草稿和旧版之前，在版本锁下再读一遍保留记录；`add` 也要先拿这把锁，所以期间新加的保留项照样算数。
 - `bin/vh patch` 被点名要画的帧落进一条管得着这支片子的画面保留项，就在画之前拒绝（退出码 2），说出是哪一条、怎么结束它。只为对上关键帧多画的那一截碰到它不拒绝：那些帧本来就要原样回来（PSNR 检查管着），`audit` 也会报。整片 `render` 不拦。版本记录读不了、说不准这是哪支片子时，每一条没结束的画面保留项都算数。
 - `versions audit` 拿每一条管得着 B 的保留项和 B 比（上面的 `keeps`）。

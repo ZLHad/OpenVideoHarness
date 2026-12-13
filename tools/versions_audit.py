@@ -775,13 +775,19 @@ def audit(project, a, b, spans, change, level, min_psnr, listing=None, rev=None,
     (fa, ia), (fb, ib) = a[:2], b[:2]
     import keeps as K
     if rev is not None:   # a review copy: tied by the version it was taken of, never by where it lies
-        vids, files = [ib, ia], []
+        vids, files = [ib or ia], []
         unknown = "; ".join(f"the {k} copy: {x[2]}" for k, x in (("after", b), ("before", a)) if len(x) > 2 and x[2]) or None
     else:
-        vids, files, unknown = [ib, ia], [rel(project, f) for f in (fb, fa) if f], None
+        # The question is what holds for B. A supplies provenance only when B
+        # is an untracked export. Two independent films must not inherit each other's keeps.
+        b_path = rel(project, fb)
+        tracked = ib or any(e["film"] == b_path for e in (record or {}).get("versions", []))
+        vids, files, unknown = ([ib], [b_path], None) if tracked else ([ia], [b_path, rel(project, fa)], None)
     try:
-        known, why, open_keeps = K.applying(project, [v for v in vids if v], files, record)
-        anyopen = bool(K.open_keeps(project))
+        active = K.open_keeps(project)
+        K.verify_links(project, active, record, require_files=False)
+        known, why, open_keeps = K.applying(project, [v for v in vids if v], files, record, active=active)
+        anyopen = bool(active)
     except ValueError as e:   # a keeps record that cannot be read: what it holds cannot be told; the cuts are compared all the same
         known, why, open_keeps, anyopen = False, str(e), [], True
     if unknown and anyopen:   # the keeps found by the other copy are held against B, but there may be more

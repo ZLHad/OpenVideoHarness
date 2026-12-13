@@ -158,6 +158,66 @@ shutil.copy2(P / "out" / "film.mp4", P / "out" / "final.mp4")
 a = cleaning()
 expect(f"clean, a final beside the held current film: out/film.mp4 stays, out/film.alt.mp4 goes as a render: {a[-900:]}",
        "out/film.mp4" in held_line(a) and listed(a, "out/film.alt.mp4") and not listed(a, "out/film.mp4"))
+# The baseline is still protected if a sync tool merely touches it, or the index is
+# lost, broken, or partly readable. Replacing it must not adopt it as an unprotected
+# version. Exercise the real commit path and actual cleanup with a private Trash.
+index = P / "out/versions/versions.json"
+original = index.read_bytes()
+film = P / "out/film.mp4"
+stamp = film.stat()
+sidecar = P / "out/film.mp4.render.json"
+sidecar.write_text("{}", encoding="utf-8")
+candidate = P / "new.mp4"
+candidate.write_bytes(b"new render")
+job = json.dumps({"film": str(film), "new": str(candidate), "made_by": "render"})
+
+
+def refuses_replacement(case, mode):
+    result = subprocess.run([sys.executable, str(ROOT / "tools/versions.py"), "_commit"], input=job,
+                            capture_output=True, text=True, env=dict(os.environ, OVH_TRASH_DIR=str(TRASH),
+                                                                   OVH_VERSIONS=mode, OVH_KEEP_VERSIONS="0"))
+    expect(f"{case}: replacement refused, both files intact: {result.stdout} {result.stderr}",
+           result.returncode == 1 and json.loads(result.stdout).get("refused") and candidate.is_file()
+           and film.read_bytes() == (P / "out/final.mp4").read_bytes() and sidecar.is_file())
+
+
+refuses_replacement("OVH_VERSIONS=off", "off")
+for case in ("mtime", "missing", "malformed", "filtered", "duplicate", "wrong film"):
+    record = json.loads(original)
+    if case == "mtime":
+        os.utime(film, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 5_000_000_000))
+    elif case == "missing":
+        index.rename(index.with_suffix(".backup"))
+    elif case == "malformed":
+        index.write_bytes(b"{")
+    else:
+        v2 = next(e for e in record["versions"] if e["id"] == "v2")
+        if case == "filtered":
+            del v2["film"]
+        elif case == "duplicate":
+            record["versions"].append(v2)
+        else:
+            v2["film"] = "out/other.mp4"
+        index.write_text(json.dumps(record), encoding="utf-8")
+    before = index.read_bytes() if index.exists() else None
+    preview, actual = cleaning(), cleaning("--yes")
+    expect(f"{case}: no renders or older versions listed or moved: {preview[-400:]} {actual[-400:]}",
+           "  renders (" not in preview and "  versions (" not in preview and "versions.json" in preview
+           and film.is_file() and (P / "out/film.alt.mp4").is_file() and (P / "out/versions/v3/film.mp4").is_file())
+    refuses_replacement(case, "on")
+    expect(f"{case}: the versions record was not reset", (index.read_bytes() if index.exists() else None) == before)
+    index.write_bytes(original)
+    os.utime(film, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+# A and B can also be independent films. The result then describes only B's obligations.
+record = json.loads(original)
+next(v for v in record["versions"] if v["id"] == "v4").update({"from": None, "made_by": "render"})
+index.write_text(json.dumps(record), encoding="utf-8")
+independent = versions("audit", str(P), "v1", "v4", "--level", "packets")
+expect(f"independent target film: no keeps from A: {statuses(independent)}",
+       independent and independent["keeps"] == {"known": True, "why": None, "items": []})
+index.write_bytes(original)
+
 a = cleaning("--yes")
 st = {e["id"]: V.state(P, e) for e in V.read(P)["versions"]}
 expect(f"clean --yes: the held current film and v1 stay; v3 and the render v4 go to the Trash, their record says so: {st} {a[-600:]}",
@@ -214,6 +274,7 @@ finally:
 for args, code, err in ((("keep", "add", str(P), "v9", "--track", "sound", "--said", "x"), 1, "not_found"),
                         (("keep", "add", str(P), "v1", "--track", "picture", "--said", "x"), 2, "usage"),
                         (("keep", "add", str(P), "v1", "--track", "picture", "--seconds", "5-6", "--said", "x"), 2, "usage"),
+                        (("keep", "add", str(P), "v1", "--track", "picture", "--seconds", "0.0001-0.0002", "--said", "x"), 2, "usage"),
                         (("keep", "add", str(P), "v1", "--track", "video", "--said", "x"), 2, "usage"),
                         (("keep", "add", str(P), "v1", "--track", "sound", "--said", " "), 2, "usage"),
                         (("keep", "add", str(P), "v1", "--track", "sound", "--said", "x", "--how", "released"), 2, "usage"),

@@ -38,7 +38,7 @@ the command's output, its activity note and this record), never deleted. Nothing
 and an output there is refused. A link at the film's path is replaced, never written through. A patch in place goes in
 only over the film it cut (size and time); else it is put beside it. bin/vh clean prunes the kept ones with its own
 rules (a list first; --yes to the Trash; --keep-versions N keeps the newest N of each film). OVH_VERSIONS=off records
-nothing (a render then replaces the film as it did before versions). A video outside a project gets no record.
+nothing and cannot replace a film held by an open keep. A video outside a project gets no record.
 Exit: 0 · 1 a version that is not there or not kept, ffmpeg failed · 2 usage, no project, an unreadable record.
 """
 import contextlib, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -421,7 +421,7 @@ def make_room(project, r, e, said):
     floor = max(FLOOR, 2 * size)
     why = "OVH_KEEP_VERSIONS is 0: no earlier version stays in the project" if n == 0 else \
         f"not kept: {human(free)} free on that disk, under {human(floor)} (twice its size, at least 5 GB)" if free < floor else None
-    hold = held(project, said) if why else {}
+    hold = held(project, said, r) if why else {}
     if why and (hold is None or e.get("id") in hold):   # what a person said to keep stays, whatever the count and the disk
         keep(project, e, said)
         if hold is not None:
@@ -455,12 +455,12 @@ def work(r, vids):
     return seen
 
 
-def held(project, said=None):
+def held(project, said=None, record=None):
     """{version id: [keep ids]}: the versions an open keep holds (tools/keeps.py). None when the keeps record cannot be read:
     then no version may go, and said hears why."""
     import keeps
     try:
-        return keeps.pinned(project)
+        return keeps.pinned(project, record)
     except ValueError as e:
         if said is not None:
             said.append(f"  {e}: no earlier version goes to the Trash until it can")
@@ -470,7 +470,7 @@ def held(project, said=None):
 def prune(project, r, film_rel, said, protect=()):
     """Kept versions of this film beyond OVH_KEEP_VERSIONS, oldest first, to the Trash; never one an open keep holds."""
     n = keep_count()
-    hold = held(project, said)
+    hold = held(project, said, r)
     if hold is None:
         return
     kept = [e for e in r["versions"] if e["film"] == film_rel and e["id"] not in protect and e["id"] not in hold and state(project, e) == "kept"]
@@ -548,13 +548,24 @@ def commit(job, moved=None):
     if job.get("made_by") == "patch" and job.get("expect") and not job.get("source") and not matches(film, job["expect"]):
         raise Refused(f"the film at {rel(project, film) if project else film} is not the one the patch cut from (it changed while the patch "
                       "ran: another render, patch or bin/vh versions use)")
-    if off or project is None:
-        os.replace(new, film)   # a link: the link itself
-        if side:
-            os.replace(side, sidecar_of(film))
-        out["lines"] = [linked] if linked else []
-        return out
-    with Locked(project):
+    # Check before adopt() or load_or_reset() can reassign an id whose original
+    # is still protected. The caller leaves a refused render beside the original.
+    import keeps
+    with Locked(project) if project and (not off or store(project).is_dir()) else contextlib.nullcontext():
+        try:
+            pins = keeps.pinned(project) if project else {}
+        except ValueError as e:
+            raise Refused(str(e)) from e
+        if off or project is None:
+            if pins:
+                current = current_at(project, read(project), rel(project, film))
+                if current and current["id"] in pins:
+                    raise Refused(f"an open keep holds {current['id']}; enable versioning to preserve it before replacing the film")
+            os.replace(new, film)   # a link: the link itself
+            if side:
+                os.replace(side, sidecar_of(film))
+            out["lines"] = [linked] if linked else []
+            return out
         r = load_or_reset(project, said)
         reconcile(project, r)
         film_rel = rel(project, film)
@@ -655,7 +666,7 @@ def entry_view(project, e):
 def listing(project):
     r = read(project)
     vs = [entry_view(project, e) for e in r["versions"]]
-    hold = held(project) or {}
+    hold = held(project, record=r) or {}
     for v in vs:
         if v["id"] in hold:
             v["held_by"] = hold[v["id"]]
@@ -830,11 +841,13 @@ def writer_at(film):
 
 
 def use(project, vid):
+    import keeps
     said = []
     from checkrec import record_path
     with Locked(project):
         r = read(project)
         reconcile(project, r)
+        keeps.pinned(project, r)
         e = next((x for x in r["versions"] if x["id"] == vid), None)
         if e is None:
             raise LookupError(f"no version {vid} (the record has {', '.join(x['id'] for x in r['versions']) or 'none'})")

@@ -302,9 +302,11 @@ def versions_to_go(root, keep_n, keeps):
         L = V.listing(root)
     except ValueError as e:
         return [], f"{e}: out/versions stays as it is"
-    hold = V.held(root)
-    if hold is None:   # what the keeps hold cannot be told: nothing there goes
-        return [], ".ovh/keeps.json cannot be read: out/versions stays as it is"
+    import keeps as K
+    try:
+        hold = K.pinned(root)
+    except ValueError as e:
+        return [], f"{e}: out/versions stays as it is"
     kept = [v for v in L["versions"] if v["state"] == "kept"]
     stay = set(hold)   # a version an open keep holds (bin/vh versions keep) stays
     for film in {v["film"] for v in kept}:
@@ -329,7 +331,7 @@ def held_files(root):
     try:
         hold = K.pinned(root)
     except ValueError as e:
-        return None, f"{e}: no render or earlier version goes until it can"
+        return None, f"{e}: clean leaves this project intact until it can identify each kept version"
     if not hold:
         return [], None
     try:
@@ -459,11 +461,12 @@ def main():
         print("clean: --keep-versions N: a number ≥ 0", file=sys.stderr); sys.exit(2)
     held, hnote = held_files(root)   # what a person said must stay: its film stays wherever it is
     items = candidates(root, film, keeps + film + [r for r, _, _ in sent] + keep_vid + keep_rec + keep_av + own + ledgered + (held or []))
-    if held is None:   # what the keeps hold cannot be placed: no render goes (versions_to_go keeps out/versions too)
-        items = [(k, p) for k, p in items if k != "renders"]
-    vgo, vnote = versions_to_go(root, a.keep_versions, keeps + film + [r for r, _, _ in sent] + (held or []))
     if held is None:
-        vgo = []
+        # A version can even be inside a folder normally cleared as a unit, e.g. out/cache.
+        items = []
+        vgo, vnote = [], None
+    else:
+        vgo, vnote = versions_to_go(root, a.keep_versions, keeps + film + [r for r, _, _ in sent] + held)
     items += [("versions", q) for q in vgo]
     sizes = {p: size(p) for _, p in items}
     total = sum(sizes.values())
@@ -544,10 +547,7 @@ def main():
             failed += 1; print(f"  ✗ {p.relative_to(root)}: {e}")
 
     import contextlib, versions as V
-    for kind, p in items:
-        if kind not in ("renders", "versions"):
-            move(kind, p)
-    # the renders and the earlier versions under the versions lock, what the keeps hold read again first: bin/vh versions
+    # The candidates, including folders which could contain a film, under the versions lock. bin/vh versions
     # keep add takes that lock before its own, so no keep is added while clean decides and moves, and one added since the
     # list was made is kept. With no versions record there is no version a keep could name, and nothing to lock
     with V.Locked(root) if V.store(root).is_dir() else contextlib.nullcontext():
@@ -555,10 +555,8 @@ def main():
         hold = None if again is None else V.held(root)
         now = {low(f) for f in again or []}
         for kind, p in items:
-            if kind not in ("renders", "versions"):
-                continue
             rel = p.relative_to(root)
-            if again is None or hold is None or (kind == "renders" and low(rel) in now) or (kind == "versions" and p.name in hold):
+            if again is None or hold is None or any(f[:len(rel.parts)] == low(rel) for f in now) or (kind == "versions" and p.name in hold):
                 print(f"  · {rel} stays: " + (why or "an open keep holds it now (bin/vh versions keep list)"))
                 continue
             move(kind, p)

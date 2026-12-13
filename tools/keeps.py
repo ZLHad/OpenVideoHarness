@@ -97,8 +97,14 @@ def read(project):
     """The record, or an empty one when there is none. One that cannot be read, or that is not whole (problem()), raises
     ValueError, saying what to mend; the file is left as it is."""
     f = path(project)
-    if not f.is_file():
+    try:
+        f.lstat()
+    except FileNotFoundError:
         return empty()
+    except OSError as e:
+        raise ValueError(f"{RECORD.as_posix()} cannot be read ({e})") from e
+    if not f.is_file():
+        raise ValueError(f"{RECORD.as_posix()} cannot be read: expected a file")
     try:
         r = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
@@ -112,6 +118,9 @@ def read(project):
 
 
 def write(project, r):
+    why = problem(r)
+    if why:
+        raise ValueError(f"cannot update {RECORD.as_posix()}: {why}")
     d = path(project).parent
     d.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".keeps.", dir=d)
@@ -154,24 +163,43 @@ def open_keeps(project, film=None):
     return [k for k in read(project)["keeps"] if is_open(k) and (film is None or k.get("film") == film)]
 
 
-def pinned(project):
-    """{version id: [keep ids]}: the versions an open keep holds, which no pruning may move to the Trash. ValueError when the
-    record cannot be read: a caller then moves nothing."""
+def verify_links(project, ks, record=None, *, require_files=True):
+    """Each open keep needs exactly one recoverable version of its own film. A missing
+    index reads as empty; a damaged entry can disappear from it. Neither releases a keep."""
+    if not ks:
+        return
+    import versions as V
+    vs = (V.read(project) if record is None else record)["versions"]
+    by = {}
+    for v in vs:
+        by.setdefault(v["id"], []).append(v)
+    for k in ks:
+        matches = by.get(k["version"], [])
+        if (len(matches) != 1 or matches[0]["film"] != k["film"]
+                or (require_files and V.entry_view(project, matches[0])["state"] not in ("current", "kept"))):
+            raise ValueError(f"{k['id']} holds {k['version']} of {k['film']}, but that version cannot be verified; "
+                             "check the film and out/versions/versions.json before changing or clearing versions")
+
+
+def pinned(project, record=None):
+    """{version id: [keep ids]} for pruning. If a keep cannot be placed, move nothing."""
+    ks = open_keeps(project)
+    verify_links(project, ks, record)
     out = {}
-    for k in open_keeps(project):
-        if isinstance(k.get("version"), str):
-            out.setdefault(k["version"], []).append(k["id"])
+    for k in ks:
+        out.setdefault(k["version"], []).append(k["id"])
     return out
 
 
-def applying(project, vids, files=(), record=None):
+def applying(project, vids, files=(), record=None, *, active=None):
     """(known, why, keeps): the open keeps that hold for a cut, by the versions it is (vids) and the paths it is at (files,
     relative to the project): those whose version is of the same film (tools/versions.py work, from these versions and
     those recorded at these paths), or whose film is a path the film had. known is False when what ties the cut to a film
     cannot be told: nothing does (no version, no film's path), or the versions record cannot be read (then the keeps at the
     paths given are still returned: they hold, but there may be more). With no open keep, none hold, and that is known.
-    ValueError: a keeps record that cannot be read. record: the versions record, read when not given."""
-    ks = open_keeps(project)
+    ValueError: a keeps record that cannot be read. record and active: the versions record and the open keeps,
+    read when not given. An audit passes the same snapshots it verified."""
+    ks = open_keeps(project) if active is None else active
     if not ks:
         return True, None, []
     import versions as V
@@ -202,13 +230,14 @@ def for_film(project, film):
         return [], None
     import versions as V
     try:
+        verify_links(project, ks)
         L = V.listing(project)
     except ValueError as e:
         return ks, f"which film this is cannot be told, the versions record cannot be read ({e}): every open keep holds"
     here = Path(film).resolve()
     vid = next((v["id"] for v in reversed(L["versions"]) if v.get("file") and v.get("state") in ("current", "kept")
                 and (Path(project) / v["file"]).resolve() == here), None)
-    known, why, hold = applying(project, [vid], [V.rel(project, here)])
+    known, why, hold = applying(project, [vid], [V.rel(project, here)], active=ks)
     if not known and not hold:
         why = f"{V.rel(project, here)} is no version in the record and at no film's path, so no keep is tied to it"
     return hold, None if known else why
@@ -226,9 +255,10 @@ def iso(t=None):
 
 def span(v):
     m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*", v or "")
-    if not m or not float(m[2]) > float(m[1]):
-        raise Usage(f"--seconds {v}: the seconds s-e, e after s (34-35.5)")
-    return [round(float(m[1]), 3), round(float(m[2]), 3)]
+    values = [round(float(x), 3) for x in m.groups()] if m else []
+    if not values or not all(math.isfinite(x) for x in values) or values[0] >= values[1]:
+        raise Usage(f"--seconds {v}: the seconds s-e, e after s at millisecond precision (34-35.5)")
+    return values
 
 
 def tracks_of(f):
@@ -283,6 +313,7 @@ def add(project, vid, track, seconds, lasts, said, by):
              "said": said, "by": by, "at": iso(), "ended": None}
         r["next"] += 1
         r["keeps"].append(k)
+        verify_links(project, [item for item in r["keeps"] if is_open(item)])
         write(project, r)
     return view(project, k, {v["id"]: v for v in listing["versions"]})
 
