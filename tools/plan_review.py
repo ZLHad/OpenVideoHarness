@@ -102,7 +102,11 @@ def media(project, data):
         names.extend(s.get("frame") for s in seg.get("shots") or [])
     for a in data.get("assets") or []:
         names.extend((a.get("path"), a.get("poster")))
-    names.extend(a.get("path") for a in data.get("appendix") or [])
+    # A generated gate includes a link to BRIEF.md. Its outline and delivery spec are
+    # already bound semantically. Hashing the whole working document here would turn
+    # bookkeeping (a budget, title, or director checkpoint) into a new approval.
+    names.extend(a.get("path") for a in data.get("appendix") or []
+                 if Path(R.txt(a.get("path")).strip()) != Path("BRIEF.md"))
     assets = {}
     root = project.resolve()
     for name in {R.txt(x).strip() for x in names}:

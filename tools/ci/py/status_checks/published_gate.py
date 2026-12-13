@@ -20,7 +20,7 @@ def check(p):
     brief.write_text(body, encoding="utf-8")
     frame = out / "sky.svg"
     frame.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
-    page = {"summary": "Choose an opening", "decisions": [
+    page = {"summary": "Choose an opening", "appendix": [{"title": "BRIEF", "path": "BRIEF.md"}], "decisions": [
         {"id": "opening", "question": "First shot?", "options": [{"id": "A", "label": "Moon", "frame": "out/review/sky.svg"},
          {"id": "B", "label": "Sea"}], "recommend": "A"}]}
     answer = ["--said", "Use A as shown", "--choice", "opening=A"]
@@ -50,7 +50,10 @@ def check(p):
     confirm("1", first, "--said", "Yes", rc=2)  # no silent defaults
     confirm("1", first, *answer)
     verify("approved")
+    brief.write_text(body.replace("# BRIEF", "# BRIEF: New title").replace("- Stops:", "- Budget: $5\n- Director: stop=E3\n- Stops:"), encoding="utf-8")
+    verify("approved")
     assert vh("gate", p, "1")["plan_version"] == first
+    brief.write_text(body, encoding="utf-8")
     verify("approved")
     page["decisions"][0]["options"][1]["needs_note"] = True
     write(out / "gate-1b.json", page)
