@@ -177,10 +177,40 @@ def freshness(record, record_stat, film, own):
     return "stale" if changed else "current"
 
 
+def review_freshness(record, stat, project, film, own):
+    """A review can share a flattened record name with another film. Check its project-relative video too."""
+    if film is None:
+        return "unknown"
+    if not own:
+        return "other_film"
+    if number(as_dict(record).get("version")) != 1:
+        return "unknown"
+    # bin/vh av-review records always identify both the film and the revision they sampled.
+    if "tool" in record or "mode" in record:
+        if record.get("tool") != "bin/vh av-review" or record.get("mode") != "review":
+            return "unknown"
+        if not {"video", "size", "mtime_ns"} <= record.keys():
+            return "unknown"
+    if "video" in record:
+        video = record["video"]
+        if not isinstance(video, str) or not video:
+            return "unknown"
+        if project / video != film:
+            return "other_film"
+    # Only legacy records without either field can fall back to the date of the review.
+    if "size" not in record and "mtime_ns" not in record:
+        return freshness(record, stat, film, own)
+    changed = checkrec.film_changed(record, film.stat())
+    if changed is None:
+        return "unknown"
+    return "stale" if changed else "current"
+
+
 def film_records(project):
     """The project's film (as bin/vh check <project> takes it: out/final* when there is one, else the newest), that film's
     check record and av-review, else the newest of each, with whether each is the film's own."""
-    found = {"film": None, "sources": {}, "check": None, "av_review": None, "check_freshness": None}
+    found = {"film": None, "sources": {}, "check": None, "av_review": None,
+             "check_freshness": None, "av_review_freshness": None}
     if project is None:
         return found
     folder = project / "out" / "check"
@@ -201,6 +231,13 @@ def film_records(project):
             if number(as_dict(record).get("version")) != 1:
                 record = {}
             found["check_freshness"] = freshness(record, stat, film, path == own)
+        else:
+            state = review_freshness(record, stat, project, film, path == own)
+            found["av_review_freshness"] = state
+            if state == "other_film":
+                found["sources"][key]["of_film"] = False
+            if state != "current":
+                continue
         found[key] = summarize(record)
     return found
 
@@ -280,7 +317,7 @@ def measure_task(run_dir, task_id):
     meta, project, reason = task_project(run_dir, task_id)
     row = {"id": task_id, "project": project.as_posix() if project is not None else None, "status": "missing",
            "reason": reason, "film": None, "brief": None, "check": None, "check_freshness": None, "av_review": None,
-           "textcheck": None, "readcheck": None, "sources": {}}
+           "av_review_freshness": None, "textcheck": None, "readcheck": None, "sources": {}}
     if project is not None:
         try:
             found = film_records(project)
@@ -293,8 +330,8 @@ def measure_task(run_dir, task_id):
             film = found["film"]
             row.update(status=found["check"]["verdict"] if found["check"] else "unchecked", brief=brief,
                        film=film.as_posix() if film is not None else None, check=found["check"],
-                       check_freshness=found["check_freshness"], av_review=found["av_review"], textcheck=text,
-                       readcheck=reads, sources=found["sources"])
+                       check_freshness=found["check_freshness"], av_review=found["av_review"],
+                       av_review_freshness=found["av_review_freshness"], textcheck=text, readcheck=reads, sources=found["sources"])
     row["slide_deck_risk"] = slide_deck_risk(as_dict(row["check"]).get("motion"))
     row.update({key: number(meta.get(key)) for key in USAGE})
     row.update({key: meta[key] if isinstance(meta.get(key), str) else None for key in ("runner", "model")})

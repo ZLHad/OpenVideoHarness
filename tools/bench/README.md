@@ -23,7 +23,11 @@ python3 tools/bench/bench.py compare ../bench-baseline ../bench-candidate
 python3 tools/bench/bench.py blind-pack ../bench-baseline ../bench-candidate --out ../bench-review --seed 42
 ```
 
-`measure` 写出 `summary.json`。它先按 `bin/vh check <项目>` 的取法确定影片：有 `out/final*` 时取它，否则取最新的影片；再取这部影片自己的检查记录和 `<名字>.av-review.json`。影片没有自己的记录时退回最新的一份，同一时间取文件名按字典序排在最后的，并在 `check_freshness` 记为 `other_film`；影片在检查之后改过记为 `stale`，项目里没有影片时记为 `unknown`。文字检查的数字取自 `out/check/textcheck/textcheck.json`。BRIEF 里仍是花括号、TBD 或空着的字段按缺失计。某道题的文件读不了（例如 `BRIEF.md` 不是 UTF-8）时，这道题记为 `unreadable` 并写明原因，其他题照常测量；找不到项目时记为 `missing`，同样写明原因。底线通过率以有检查记录的任务数为分母，各项均值使用有该项数据的记录。`compare` 计算 B − A，客观汇总取双方都测量过的任务，阅读量按共同视频类型逐列对比。
+`measure` 写出 `summary.json`。它先按 `bin/vh check <项目>` 的取法确定影片：有 `out/final*` 时取它，否则取最新的影片；再取这部影片自己的检查记录和 `<名字>.av-review.json`。影片没有自己的检查记录时退回最新的一份，同一时间取文件名按字典序排在最后的，并在 `check_freshness` 记为 `other_film`；影片在检查之后改过记为 `stale`，项目里没有影片时记为 `unknown`。
+
+声画复审单独记在 `av_review_freshness`。只有当前影片的 `current` 记录才进任务得分、均值和盲评包。其他影片的记录（`other_film`）、重渲染前的记录（`stale`）和无法核实的记录（`unknown`）只在 `sources` 保留出处，缺记录时状态为空。请使用 `av-review` 的默认记录名，自定义 `--out` 路径不会自动关联。工具按影片路径、字节数和修改时间核对。只有不带工具和模式标识的旧式精简记录缺少两项文件属性时，才按文件时间判断。`compare` 读取已保存的汇总，过去的对比需先对两组重新运行 `measure`。
+
+文字检查的数字取自 `out/check/textcheck/textcheck.json`。BRIEF 里仍是花括号、TBD 或空着的字段按缺失计。某道题的文件读不了（例如 `BRIEF.md` 不是 UTF-8）时，这道题记为 `unreadable` 并写明原因，其他题照常测量；找不到项目时记为 `missing`，同样写明原因。底线通过率以有检查记录的任务数为分母，各项均值使用有该项数据的记录。`compare` 计算 B − A，客观汇总取双方都测量过的任务，阅读量按共同视频类型逐列对比。
 
 把 `packet/` 给一位全新上下文的评审。评审在 `packet/` 里把 `scores.template.json` 另存为 `scores.json` 再填写，保留其中的 `manifest` 一行；只评部分任务时，同一任务的两个编号和对比行一起删去。维护者随后解盲。评分只认生成它的那一次盲评包，换种子重建后，旧评分会被拒绝。
 
