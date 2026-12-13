@@ -661,7 +661,7 @@ def cut(project, arg, listing, broken=None):
 
 def version_of(project, listing, info, cache):
     """The version a review copy was taken of → (id, None), or (None, why not). The record's own version (a client writes
-    it from bin/vh versions --json), when its film is the copy's bytes (or, gone from the project, its size); else the one
+    it from bin/vh versions --json), when its film is the copy's bytes; else the one
     version, found where the copy was taken from (its path now, the film it was, or out/versions/<id>/), whose film is the
     copy's bytes."""
     vs = {v["id"]: v for v in (listing or {}).get("versions") or []}
@@ -675,7 +675,7 @@ def version_of(project, listing, info, cache):
             return None, f"the record says it was {named} of {info['film']}, but {named} is of {v.get('film')}"
         if here(v):
             return (named, None) if sha256_of(Path(project) / v["file"], cache) == sha else (None, f"{named}'s film ({v['file']}) is not the copy's bytes")
-        return (named, None) if v.get("size") == info.get("size") else (None, f"{named} is {v.get('state')}, and its size is not the copy's")
+        return None, f"{named} is {v.get('state')}; the original bytes cannot be verified"
     src = str(info.get("source") or "")
     m = re.fullmatch(r"out/versions/(v\d+)/[^/]+", src)
     cands = [v for v in vs.values() if here(v) and v.get("size") == info.get("size") and (src in (v.get("file"), v.get("film")) or (m and v["id"] == m[1]))]

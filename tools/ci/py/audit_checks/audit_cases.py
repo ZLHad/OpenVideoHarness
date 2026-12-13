@@ -202,6 +202,19 @@ publish(named, ("out/versions/v1/film.mp4", "out/film.mp4"), {"before": {"versio
 r = audit("--revision", named)
 if r:
     expect("revision naming its versions: v1 and v2", (r["a"]["version"], r["b"]["version"], r["picture"]["redrawn"]["frames"]) == ("v1", "v2", [[40, 49]]))
+# A named copy is still playable after the original vanishes, but its size cannot prove its lineage.
+source = P / "out/film.mp4"
+apart = source.with_name("temporarily-absent.mp4")
+source.rename(apart)
+try:
+    r = audit("--revision", named)
+    if r:
+        expect("revision naming a missing original: compare copies without inheriting the named version or redraw",
+               (r["a"]["version"], r["b"]["version"], r["picture"]["redrawn"], r["sound"]["exact"]) == ("v1", None, None, True))
+        if "keeps" in r:
+            expect("missing original: unknown keeps", r["keeps"]["known"] is False and r["keeps"]["why"])
+finally:
+    apart.rename(source)
 wrong = "0123456789abcdef01234569"
 publish(wrong, ("out/versions/v1/film.mp4", "out/film.mp4"), {"after": {"version": "v3"}})
 r = audit("--revision", wrong)

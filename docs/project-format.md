@@ -322,7 +322,7 @@ JSON 的格式：
 
 人在客户端里拿一条意见和两版成片对照复审时，客户端写这份记录（`made_by: "app"`，schema 是 `tools/schemas/review-revision.schema.json`），两版成片的完整副本放在 `out/review/revisions/media/`，按内容摘要复用，以后重渲染同名文件，已经发去复审的一对仍能播放。复审通过或要求再改，和其他提交一样进 `out/review/feedback/` 和 `REVIEW.md`。`bin/vh status --json` 的 `review.revisions` 带上每条的答复和文件状态；`bin/vh clean` 保留记录和副本。
 
-`before`、`after` 各是一份副本：`file`（副本，文件名是它的 sha256）、`source`（从哪个文件复制来，相对项目）、`sha256`、`size` 和 `mtime_ns`（副本自己的）、`duration`、`audio`；可选的 `version`（复制时它是哪一版，照 `bin/vh versions --json` 写，如 `v1`）和 `film`（那一版的片子路径）。`bin/vh versions audit --revision` 先核对副本还是记录里那份字节（大小、修改时间，再算 sha256），再认它是哪一版：写了 `version` 就用它，要那一版的片子正是副本这份字节（片子已不在项目里时，看大小）；没写，就在复制来的位置（那里现在的版本、片子路径是它的版本、`out/versions/<id>/` 里的那一版）里找字节相同的唯一一版。认不出就是 `null`。
+`before`、`after` 各是一份副本：`file`（副本，文件名是它的 sha256）、`source`（从哪个文件复制来，相对项目）、`sha256`、`size` 和 `mtime_ns`（副本自己的）、`duration`、`audio`；可选的 `version`（复制时它是哪一版，照 `bin/vh versions --json` 写，如 `v1`）和 `film`（那一版的片子路径）。`bin/vh versions audit --revision` 先核对副本还是记录里那份字节（大小、修改时间，再算 sha256），再认它是哪一版：写了 `version` 就用它，要那一版的片子正是副本这份字节（原版已不在时记为 `null`，继续比较副本，不据文件大小认版）；没写，就在复制来的位置（那里现在的版本、片子路径是它的版本、`out/versions/<id>/` 里的那一版）里找字节相同的唯一一版。认不出就是 `null`。
 
 ### 版本：`bin/vh versions <项目> [--json]`
 
