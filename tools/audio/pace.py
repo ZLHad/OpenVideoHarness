@@ -4,6 +4,7 @@ usage (via bin/vh pace): python tools/audio/pace.py <project> [zh|en] [--ref ID[
                                                  [--strength 0.8] [--clamp 0.92,1.18] [--tolerance 0.05] [--pause 0.26]
                                                  [--comma 0.12] [--stop 0.25] [--extra id=s,…]
                                                  [--align map|gemini|whisper] [--dry-run] [--restore] [--skip-lint]
+       bin/vh pace <project> [zh|en] --listen    local playback of the current take's line boundaries. No re-timing.
 
 A timeline that fails bin/vh timeline (tools/audio/timeline_lint.py) is refused, since each line's pace is measured
 between its word times: --skip-lint goes on, and passes it to the captions it redoes. --restore never stops on one:
@@ -532,6 +533,7 @@ def main():
     ap.add_argument("--extra", help="id=s,… seconds added after a line (negative: taken away)")
     ap.add_argument("--align", default="map", choices=["map", "gemini", "whisper", "local"], help="word times of the new take (local: whisper, as bin/vh tts calls it)")
     ap.add_argument("--dry-run", action="store_true", help="measure and print, write nothing")
+    ap.add_argument("--listen", action="store_true", help="only make out/check/voice-seams.<lang>.html to hear adjacent lines in the current narration")
     ap.add_argument("--restore", action="store_true", help="put the original take and timeline back, remove the .raw files")
     ap.add_argument("--skip-lint", action="store_true", help="go on even when the timeline fails its checks (tools/audio/timeline_lint.py)")
     argv = sys.argv[1:]                                  # "--relative -5%": argparse would take -5% for an option
@@ -539,6 +541,8 @@ def main():
         if argv[k] == "--relative":
             argv[k:k + 2] = [f"--relative={argv[k + 1]}", ""]
     a = ap.parse_intermixed_args([v for v in argv if v != ""])   # the language may come after the flags too
+    if a.listen and any(v.startswith("--") and v != "--listen" for v in argv):
+        ap.error("use --listen on its own, without processing, transcription or restore options")
     if a.align == "local":   # bin/vh tts's name for the same local whisper
         a.align = "whisper"
     if a.restore and a.dry_run:
@@ -572,6 +576,13 @@ def main():
         a.lang = json.loads(latest.read_text(encoding="utf-8")).get("lang") if latest.exists() else None
         a.lang = a.lang or next((l for l in ("zh", "en") if (audio / f"timeline.{l}.json").exists()), "zh")
     wav, tlp = audio / f"voiceover.{a.lang}.wav", audio / f"timeline.{a.lang}.json"
+    if a.listen:
+        from audio import voice_seams
+        try:
+            voice_seams.write(proj, wav, tlp, a.lang, units)
+        except (OSError, ValueError, subprocess.CalledProcessError) as e:
+            sys.exit(f"pace --listen: {e}")
+        return
     raw_wav, raw_tl = audio / f"voiceover.{a.lang}.raw.wav", audio / f"timeline.{a.lang}.raw.json"
     latest = audio / "timeline.json"
     copies = latest.exists() and json.loads(latest.read_text(encoding="utf-8")).get("lang") == a.lang   # tts's copies of this run

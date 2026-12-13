@@ -4,7 +4,7 @@ usage (via bin/vh tts): python tools/audio/tts.py <project_dir> [--provider qwen
                                                  [--gap 0.25] [--instruct "calm, warm"]
                                                  [--beats music.beats.json [--snap beat|half|downbeat]] [--lead 0.0]
                                                  [--align gemini|local [--min-sim 0.85] [--vocab "术语,Term"]]
-                                                 [--join none|block|all [--candidates N]] [--resume]
+                                                 [--join auto|none|block|all [--candidates N]] [--resume]
        (via bin/vh voices): python tools/audio/tts.py voices list [lang] | design "<description>" | delete <voice_id>
                             | audition --provider P --voices a,b,c --text f.txt [--lang zh|en] [--align gemini|local] [--out dir]
 
@@ -75,11 +75,15 @@ Alignment check (--align gemini, any provider): every line is transcribed by gem
        The run's script, provider, voice, --instruct / GEMINI_TTS_STYLE and join mode are recorded in vo/<lang>/_run.json;
        --resume refuses a mismatch and names it (the timing flags may change). A plain run (no --align, no --join) that
        failed midway continues the same way, and a finished plain run gets --align gemini without synthesizing again.
-Joined synthesis (--join block|all): consecutive lines go into one request — `block` = runs of lines between blank
+Joined synthesis: --join auto (default) prefers one take for single-speaker MiniMax or Gemini with an explicit
+       --align local|gemini, splitting long scripts at paragraphs, then lines. It keeps line timing for beat grids
+       and does not start an extra transcription service for narration. --join none forces separate lines.
+       Explicit --join block|all: consecutive lines go into one request — `block` = runs of lines between blank
        lines in script.txt, `all` = the whole script (8,192 input tokens per gemini request). Prosody flows across
        lines, but a line can no longer be re-run or beat-snapped on its own: only each block's start snaps to the grid
        (with its first line's @id:grid), lines inside keep their natural spacing. Line boundaries are recovered from
-       word timestamps, so --join turns --align gemini on; vo/<lang>/NN.wav are then cuts of the block audio.
+       word timestamps, so explicit --join block|all turns on --align gemini unless MiniMax or --align local is used;
+       vo/<lang>/NN.wav are then cuts of the block audio.
        A gemini dialogue defaults to --join block (mode "conversational", ≤ 2 speakers, library voices only);
        designed voice_… ids or a third speaker fall back to one request per turn. When the transcription of a block
        fails, the block is kept whole (vo/<lang>/_blockNN.wav; its lines share the block's span in the timeline, with
@@ -147,8 +151,8 @@ Providers (an API key: the environment's, else the one saved in Studio's setting
               Pause marks <#0.4#> (seconds) inside a line are voiced; captions and the other providers drop them. A mark
               at a line's edge adds to the pause between it and the line next to it (inside a joined request: the
               <#--gap#> mark that links them; between requests: the silence); one before the first line or after the
-              last is dropped. --join all sends the whole script in one request (under 10,000 characters), so the
-              voice cannot drift between blocks; --gap is then part of the text, so --resume keeps it.
+              last is dropped. --join all sends the whole script in one request (up to 10,000 characters), reducing
+              voice changes between takes; --gap is then part of the text, so --resume keeps it.
               "@pronounce 硖合/(xia2)(he2)" lines in script.txt (one entry each, or several without spaces) become
               pronunciation_dict.tone. text_normalization is on: "1953 年" is read 一千九百五十三年, so write years
               as 一九五三年 in the spoken text.
@@ -717,6 +721,73 @@ def split_pauses(text):
     if m:
         trail, text = pause_secs(m.group()), text[:m.start()]
     return lead, PAUSES.sub(lambda r: pause_mark(pause_secs(r.group()), _spaced(r)), text), trail
+
+def minimax_parts(texts, gap, lang):
+    """(pause mark, text, requested gap) for each line. A new request drops its first pause."""
+    carry = 0.0
+    for i, text in enumerate(texts):
+        lead, core, trail = split_pauses(text)
+        pause = carry + gap + lead if i else 0.0
+        yield pause_mark(pause, lang == "en") if i else "", core, pause
+        carry = trail
+
+def narration_ends(a, segs, spoken, reactions):
+    """Exclusive line ends for a fresh single-voice run. Prefer a whole take, then whole paragraphs.
+    A split does not send the pause between requests: the joining code puts that silence in locally."""
+    def separate(reason):
+        print(f"  --join auto: {reason} → one request per line (--join none)")
+        return None
+    if len(segs) < 2:
+        return None
+    if a.beats:
+        return separate("--beats needs each line on the grid")
+    if a.provider == "minimax":
+        if any(s.get("direction") for s in segs):
+            return separate("MiniMax needs separate takes for per-line directions")
+        texts = (strip_tags(spoken(s), reactions, pauses=False) for s in segs)
+        sizes = []
+        for mark, text, pause in minimax_parts(texts, a.gap, a.lang):
+            if abs(pause_secs(mark) - pause) > 1e-6:
+                return separate("MiniMax cannot encode the requested gap in a pause mark")
+            sizes.append((len(mark), len(text)))
+        limit, unit = MINIMAX_MAX_CHARS, "characters including pauses"
+        # Inline Gemini ASR sends base64 audio. Leave headroom for pauses and unhurried delivery.
+        if a.align == "gemini":
+            limit, unit = min(limit, 1000), "characters (estimate for inline Gemini transcription)"
+    elif a.provider.startswith("gemini"):
+        if a.align == "none":
+            return separate("Gemini needs --align local or --align gemini to recover line times")
+        if a.gap != 0.25:
+            return separate("Gemini cannot enforce --gap inside a take")
+        # A conservative sizing heuristic, not a tokenizer. Count the repeated style and leave
+        # space for each turn's metadata. No preflight request to the provider.
+        sizes = []
+        for s in segs:
+            style = "; ".join(x for x in (a.instruct, s.get("direction")) if x) or os.environ.get("GEMINI_TTS_STYLE", "")
+            sizes.append((0, 64 + len((style + spoken(s)).encode("utf-8"))))
+        limit, unit = (3000 if a.align == "gemini" else 7000), "bytes (estimate for Gemini turns and timing)"
+    else:
+        return separate(f"{a.provider} has no automatic block sizing and alignment here")
+    start, ends = 0, []
+    while start < len(segs):
+        end, paragraph, size = start, start, 0
+        while end < len(segs):
+            before, body = sizes[end]
+            size += body + (before if end > start else 0)
+            if size > limit:
+                break
+            end += 1
+            if end == len(segs) or segs[end]["_block"] != segs[end - 1]["_block"]:
+                paragraph = end
+        if end == start:
+            return separate(f"@{segs[start]['id']} alone exceeds {limit:,} {unit}")
+        start = paragraph if paragraph > start else end
+        ends.append(start)
+    if len(ends) == 1:
+        print("  --join auto: single narrator → one take for the whole script (--join all)")
+    else:
+        print(f"  --join auto: script exceeds {limit:,} {unit} → {len(ends)} takes, splitting at paragraphs then lines")
+    return ends
 
 def strip_tags(text: str, reactions=True, pauses=True) -> str:
     """Remove inline performance tags, MiniMax pause marks and (in a dialogue script) |reaction| markers: only gemini
@@ -1338,7 +1409,8 @@ def main():
     ap.add_argument("--min-sim", type=float, default=0.85, help="with --align: flag lines whose ASR similarity is lower")
     ap.add_argument("--vocab", default="", help="with --align: extra terms (comma-separated) for the re-check of flagged lines")
     ap.add_argument("--join", default="auto", choices=["auto", "none", "block", "all"],
-                    help="synthesize consecutive lines in one request (block = lines between blank lines)")
+                    help="auto prefers one narration take for MiniMax or Gemini with --align, splitting long scripts at paragraphs"
+                         " then lines; none = per line, block = between blank lines, all = one request")
     ap.add_argument("--candidates", type=int, default=1, help="with --join block|all: N takes per block, the one closest to the"
                     " narration's median voice kept (N × the synthesis cost)")
     ap.add_argument("--resume", action="store_true",
@@ -1395,7 +1467,25 @@ def main():
     if man and man.get("pronounce", []) != PRONOUNCE:
         sys.exit(f"--resume: the @pronounce entries changed (run: {man.get('pronounce', [])}, now: {PRONOUNCE}); drop --resume to start over")
     dialogue = any(s.get("speaker") for s in segs)
+    spoken = lambda s: (s["zh"] if a.lang == "zh" else s["en"]) or s["zh"] or s["en"]
     join = a.join if a.join != "auto" else (man["join"] if man else ("block" if gemini and dialogue else "none"))
+    ends = man.get("auto_ends") if man else None
+    if not man and a.join == "auto" and not dialogue and a.candidates == 1:
+        ends = narration_ends(a, segs, spoken, reactions)
+        if ends:
+            join = "all" if len(ends) == 1 else "block"
+    if man and ends is not None:
+        if (not isinstance(ends, list) or not ends or any(type(i) is not int for i in ends)
+                or any(i >= j for i, j in zip([0] + ends, ends)) or ends[-1] != len(segs)):
+            sys.exit("--resume: the recorded take boundaries no longer match the script; drop --resume to start over")
+        if gemini and gemini_model(a.provider) != man.get("gemini_model"):
+            sys.exit("--resume: the Gemini TTS model changed; use the original model or drop --resume to start over")
+        if gemini and a.align == "none":
+            sys.exit("--resume: repeat --align local or --align gemini to time this joined narration")
+        if a.beats:
+            sys.exit("--resume: a joined narration cannot snap each line to --beats; start over with --join none")
+        if a.join == "block" and ends != [i for i in range(1, len(segs)) if segs[i]["_block"] != segs[i - 1]["_block"]] + [len(segs)]:
+            sys.exit("--resume: the recorded takes differ from the paragraphs; use --join auto or drop --resume to start over")
     if join != "none" and dialogue and not gemini:
         print("  note: a dialogue needs one voice per request outside gemini → one request per line (--join none)")
         join = "none"
@@ -1424,19 +1514,17 @@ def main():
     if man and a.provider == "minimax" and join != "none" and man.get("gap") != a.gap:
         sys.exit(f"--resume: --gap was {man.get('gap')} for the run, now {a.gap}; in a joined minimax request it is part of the"
                  f" text: pass --gap {man.get('gap')}, or drop --resume to start over")
-    spoken = lambda s: (s["zh"] if a.lang == "zh" else s["en"]) or s["zh"] or s["en"]
     def linked(texts):    # one minimax request: the lines linked by a pause mark of --gap s, plus any mark at their edges
-        text, carry = "", 0.0
-        for k, x in enumerate(texts):
-            lead, core, trail = split_pauses(x)
-            text += (pause_mark(carry + a.gap + lead, a.lang == "en") if k else "") + core; carry = trail
-        return text
+        return "".join(mark + text for mark, text, _ in minimax_parts(texts, a.gap, a.lang))
     blocks = []
-    for s in segs:
-        if blocks and join != "none" and (join == "all" or blocks[-1][-1]["_block"] == s["_block"]):
-            blocks[-1].append(s)
-        else:
-            blocks.append([s])
+    if ends:
+        blocks = [segs[i:j] for i, j in zip([0] + ends, ends)]
+    else:
+        for s in segs:
+            if blocks and join != "none" and (join == "all" or blocks[-1][-1]["_block"] == s["_block"]):
+                blocks[-1].append(s)
+            else:
+                blocks.append([s])
     wavs = [f"{i+1:02d}.wav" for i in range(len(segs))] if join == "none" else [f"_block{i+1:02d}.wav" for i in range(len(blocks))]
     voiced = a.resume and all((vo / f).exists() and ((vo / f).with_suffix(".words.json").exists() or not timed) for f in wavs)   # the synthesis loops' own test
     if not voiced and a.provider in ("elevenlabs", "dashscope", "gemini", "gemini-lite") and not keys.get(KEY_OF[a.provider][0]):
@@ -1534,6 +1622,8 @@ def main():
     else:
         (vo / "_run.json").write_text(json.dumps({"provider": a.provider, "voice": a.voice, "speakers": speakers, "lang": a.lang, "join": join,
                                                   "keep_edges": a.keep_edges, "instruct": a.instruct, "style_env": os.environ.get("GEMINI_TTS_STYLE"),
+                                                  **({"auto_ends": ends} if ends else {}),
+                                                  **({"gemini_model": gemini_model(a.provider)} if ends and gemini else {}),
                                                   **({"env": penv, "pronounce": PRONOUNCE, **({"gap": a.gap} if join != "none" else {})}
                                                      if a.provider == "minimax" else {}),
                                                   "lines": lines}, ensure_ascii=False, indent=1), encoding="utf-8")

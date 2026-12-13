@@ -11,7 +11,7 @@ The project is the nearest folder, from the one given upwards, that holds BRIEF.
 project's own page is checked: the project folder itself, or a page directly in it (film.html, index.html); a page in a
 folder under it (a concept sketch in out/review/, a look-dev variant) is not. The effort is the BRIEF's "- Effort:"
 line, else a 默认努力程度 / Effort line in the harness's LOCAL.md, else standard. A quick project, and one without
-REVIEW.md (made before the templates had one), is not checked. A standard or studio project is on record when
+REVIEW.md (made before the templates had one), is not checked. Published versions require explicit confirmation against the current receipt. Without one, a legacy project is on record when
 REVIEW.md has, in a gate ① section ("## 关卡 ① …", "## Gate 1 …", the desk's "## 审阅台反馈 · 关卡 1 · …"; not
     "## 关卡 ① 之前…"), the person's words (a "原话：" / "Verbatim:" line with them, the desk's quoted block under it, or
     quoted words in the section) and a decision: a "定了：…" / "决定：" / "Decided: …" line (bold, numbered or nested too)
@@ -20,7 +20,7 @@ REVIEW.md has, in a gate ① section ("## 关卡 ① …", "## Gate 1 …", the 
 or when REVIEW.md records the user's own words waiving the gates: "用户授权跳过（YYYY-MM-DD）。原话："…"" ("Waived by the
 user (YYYY-MM-DD). Verbatim: "…"") with the words in it, outside code blocks, the reference sections and the 关卡 ② or ③
 sections, and without a "范围：" / "Scope:" line right under it that names only gate ② or ③.
-The record is REVIEW.md's alone: DECISIONS.md's concept row is not asked for (bin/vh status reads the concept from REVIEW.md;
+For legacy projects the record is REVIEW.md alone: DECISIONS.md's concept row is not asked for (bin/vh status reads the concept from REVIEW.md;
 concept_decided() still reads an older project's row, for status). Until 2026-11 the row was asked for too.
 Where a film stops is its own (CLAUDE.md, 停在哪): plan_of() reads it for bin/vh status, gate, artifacts and this check.
   - A BRIEF with no "- Stops:" line (a project from before the templates had one): gates ① ② ③, and only gate ① is checked.
@@ -585,16 +585,29 @@ def asks_gate2(path, seconds=None, planned=None):
     return not (seconds and planned and seconds < planned / 2)
 
 
+def current_plan(project, review, records=None):
+    """A published version supersedes legacy free-form decisions, except for an explicit waiver."""
+    if waiver(review):
+        return None
+    import plan_review
+    return plan_review.state(Path(project), records, review)
+
+
 def not_on_record(project, before):
     """The gates of this film's plan before a stop ("3": gate ①, and gate ② when the plan has it) that are not behind it yet:
     [gate]. [] for a quick film and a project with no REVIEW.md. Gate ① by main()'s own rule (the person's words and a decision,
     or the user's waiver), with or without a Stops line; gate ② only with one (a BRIEF from before the line is held to gate ① alone)."""
     project = Path(project)
     plan = plan_of(project)
-    if plan["quick"] or not (project / "REVIEW.md").is_file():
+    if plan["quick"]:
         return []
-    review = strip_comments(read(project / "REVIEW.md"))
-    out = [] if before <= "1" or stop_on_record(review, "1") else ["1"]
+    exists = (project / "REVIEW.md").is_file()
+    review = strip_comments(read(project / "REVIEW.md")) if exists else ""
+    active = current_plan(project, review)
+    if not exists and not active:
+        return []
+    settled = (exists and active["state"] == "approved") if active else stop_on_record(review, "1")
+    out = [] if before <= "1" or settled else ["1"]
     if plan["line"] is not None:
         out += [g for g in plan["gates"] if "1" < g < before and not stop_on_record(review, g)]
     return out
@@ -651,12 +664,16 @@ def main():
     review_f = proj / "REVIEW.md"
     if effort == "quick":
         done(0, "no gates", f"gate record: Effort quick ({src}): no gates to record", effort=effort)
+    review = strip_comments(read(review_f)) if review_f.is_file() else ""
+    active = current_plan(proj, review)
+    if active and (active["state"] != "approved" or not review_f.is_file()):
+        message = f"gate record: the current plan (round {active['round']}) needs explicit confirmation in Studio or with bin/vh gate --confirm before making the whole film"
+        done(1, "missing", message, effort=effort, missing=[message])
     if not review_f.is_file():
         done(0, "not checked", "gate record: no REVIEW.md (a project from before the templates had one): not checked", effort=effort)
-    review = strip_comments(read(review_f))
     w = waiver(review)
     missing = []
-    if not w:
+    if not w and not active:
         decided, said = gate1(review)
         if not said:
             missing.append('REVIEW.md: under "## 关卡 ① 立意和大纲", the person\'s words: "- 原话：“…”" (verbatim, as they wrote them)')
@@ -691,6 +708,8 @@ def main():
                  effort=effort, missing=miss, stops=stops)
         if w:
             done(0, "waived", f"gate record: {effort} ({src}), the gates waived in the user's own words ({w}, REVIEW.md)", effort=effort, waived=w, stops=stops)
+        if active:
+            done(0, "on record", f"gate record: plan {active['round']} confirmed in Studio", effort=effort, stops=stops)
         done(0, "on record", f"gate record: {effort} ({src}), gate ① decided in the person's words (REVIEW.md)", effort=effort, stops=stops)
     done(1, "missing", "\n".join([f"gate record: a {effort} project ({src}) with no record of gate ① — the person decides the concept before the film is made whole:"]
                                   + [f"    {m}" for m in missing]

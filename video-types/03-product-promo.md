@@ -6,6 +6,8 @@
 
 几分钟、有旁白、一步步讲怎么装怎么用的教程，读 `12-product-tutorial.md`；那里的操作镜头（真截图回放、拼音打字、光标）发布片里也能用。
 
+几分钟讲清创作工具能帮谁解决什么问题，可以选[跟着一次改稿认识产品](../recipes/sequences/product-revision.md)。先用带时间的稿子和粗剪试讲一次，再做昂贵镜头。
+
 ## 引擎
 
 - **首选**：HyperFrames，`bin/vh new promo <slug>` 会自动初始化。

@@ -535,8 +535,13 @@ def _rounds(project, warnings):
             d = R.merge_includes(project, d)
         except ValueError as e:
             warnings.append(f"out/review/{g.name}: {e}")
-        out.append({"id": rid, "gate": (re.match(r"^(E\d|\d)", rid) or [None, rid])[1], "data": _normalize_round(d),
+        out.append({"id": rid, "gate": (re.match(r"^(E\d|\d)", rid) or [None, rid])[1], "data": d,
                     "page": _rel(project, g.with_suffix(".html")) if g.with_suffix(".html").exists() else ""})
+    if any(r["id"].startswith("1") for r in out):
+        import plan_review
+        plan_review.attach(project, out)
+    for r in out:
+        r["data"] = _normalize_round(r["data"])
     return out
 
 
@@ -638,6 +643,7 @@ def _feedback(project, warnings):
         j = _json(f, warnings)
         if isinstance(j, dict):
             out.append({"file": _rel(project, f), "round": str(j.get("round", "")), "submitted_at": str(j.get("submitted_at", "")),
+                        **({"plan": j["plan"]} if isinstance(j.get("plan"), dict) else {}),
                         "decisions": j.get("decisions") if isinstance(j.get("decisions"), dict) else {},
                         "items": [i for i in j.get("items") or [] if isinstance(i, dict)], "general": str(j.get("general", ""))})
     return out

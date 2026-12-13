@@ -44,8 +44,8 @@ gate ③ is passed or skipped (or that keeps no REVIEW.md), went out when its LE
 playbook's last step), on the latest date a line of NOTES.md or REVIEW.md gives it (定稿, 最终版 …). The delivery station says the day it went out and the film (delivered.date, .films).
 A stop decided in the person's own words is done, also when a later waiver covers the stops after it.
 waiting_on: person (a stop waits for them, or REVIEW.md says the project is paused), agent (one waits for the agent,
-the agent works towards one, or a command is running), nobody (delivered, whatever an older stop still says), or unknown
-(no REVIEW.md).
+the agent works towards one, or a command is running), nobody (delivered), or unknown (no REVIEW.md). Except when
+paused, a submission still awaiting a recorded decision takes priority even after hand-over or delivery.
 Also: the versions of the project's films (out/versions/versions.json, bin/vh versions; out/versions and out/proxy are not
 listed as renders), the latest renders with what their sidecars say (.render.json, .deliver.json, the check record), the review items
 still open (a desk submission's change and ask items whose REVIEW.md section has no 定了 / 改了 yet), the facts NOTES.md
@@ -146,13 +146,7 @@ def feedback_records(project):
     return sorted(F._records(project), key=lambda x: F._order(*x))
 
 
-def review_section_for(review, fb_path):
-    """The REVIEW.md section the desk wrote for one submission (it names the submission's JSON), as (title, lines)."""
-    name = f"out/review/feedback/{fb_path.name}"
-    return next(((t, ls) for t, ls in G.sections(review)[1:] if any(name in x for x, c in ls if not c)), None)
-
-
-def stops(project, review_text, review_mtime, effort, asked, lang, no_review=False):
+def stops(project, review_text, review_mtime, effort, asked, lang, no_review=False, *, subs=None, consumed=None, decisions=None):
     """The stops and their states (but in_progress / not_started, which need the order): ([dict], this round).
     no_review: a standard or studio project without REVIEW.md, every stop no_record."""
     pages = R.gate_pages(project)                       # in review order, this round last
@@ -173,8 +167,12 @@ def stops(project, review_text, review_mtime, effort, asked, lang, no_review=Fal
         secs = G.stop_sections(review_text, s)
         return bool(secs) if s not in ("1", "2", "3") else any(any(G.record(ls)) for _, ls in secs) or bool(G.waived_stop(review_text, s))
     present = [s for s in ORDER if s in gates or s in by_stop or s in asked or on_file(s)]
-    consumed = F.consumed(project)
-    subs = feedback_records(project)
+    if consumed is None:
+        consumed = F.consumed(project)
+    if decisions is None:
+        decisions = F.answered(project, review_text)
+    if subs is None:
+        subs = feedback_records(project)
     out = []
     for key in present + [p.stem[5:] for p in extra]:
         is_stop = key in ORDER
@@ -228,7 +226,8 @@ def stops(project, review_text, review_mtime, effort, asked, lang, no_review=Fal
                 missing = ["the person's words (原话) in REVIEW.md"]
         # the desk's submissions for this stop's latest page, after it was written
         mine = [(f, j) for f, j in subs if pid and j.get("round") == pid and f.stat().st_mtime >= latest.stat().st_mtime]
-        pend = [f for f, _ in mine if f.name not in consumed]
+        # A decision written directly in REVIEW.md also settles a submission that never went through .consumed.
+        pend = [f for f, _ in mine if f.name not in consumed and f.name not in decisions]
         handed = [f for f, _ in mine if f.name in consumed]
         if mine:
             st["feedback"] = {"submitted": len(mine), "handed": len(handed), "pending": len(pend),
@@ -601,20 +600,31 @@ def unread_covered(st, unread):
     """The notes no agent has taken are all the stop-at-hand's own new submission, which its waiting_agent line already
     says how to read: nothing more to say about them."""
     s = next((x for x in st if x["state"] in ("waiting_agent", "in_progress")), None)
-    if not unread or any(x["state"] == "waiting_person" for x in st) or s is None or not (s.get("feedback") or {}).get("pending"):
-        return not unread
+    if not unread:
+        return True
+    # A delivered film has no ordinary next stop. A previously unfinished checkpoint can still get a submission.
+    if any(x["state"] == "waiting_person" or (x["id"] == "deliver" and x["state"] == "done") for x in st):
+        return False
+    if s is None or not (s.get("feedback") or {}).get("pending"):
+        return False
     pid = Path(s["page"]).stem[5:] if s["page"] else s["id"]
     return all(x["round"] == pid and not x["late"] for x in unread)
 
 
-def next_step(project, proj, st, paused, no_record, working, by_video, unread=()):
+def open_choices(st, unsettled):
+    """Things the director keeps that have neither a decision in DECISIONS.md nor a completed or waived stop."""
+    closed = {s["id"] for s in st if s["state"] in ("done", "skipped")}
+    return {key: stop for key, stop in unsettled.items() if stop not in closed}
+
+
+def next_step(project, proj, st, paused, no_record, working, by_video, unread=(), unrecorded="", *, own=None, proposal=None):
     """{who, do, commands, read, unfilled}: who has the next move at the stop the project is at, and how to take it.
     unread: the person's notes no agent has taken yet (feedback.unread): unless they are just the stop's own new submission,
     reading them comes before anything else, a stop that waits for the person included."""
     p = shown(project)
     left = unfilled(project)
-    state = {x["id"]: x["state"] for x in st}
-    own = {k: v for k, v in own_unsettled(project, proj).items() if state.get(v) not in ("done", "skipped")}   # what the person keeps, still open
+    if own is None:
+        own = open_choices(st, own_unsettled(project, proj))
     quick = proj["effort"] == "quick"
     kind = proj["_type"]
     doc = kind.get("reference")
@@ -632,11 +642,23 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
     busy = f"{working[0]['cmd']} is running (bin/vh activity {p}); when it ends: " if working else ""
     if paused:
         return out("person", "paused (REVIEW.md): the person resumes it")
+    if proposal and proposal.get("reason") == "reply":
+        import plan_review
+        return out("agent", busy + plan_review.stale_note(proposal), read=[R_RECORD])
+    if proposal and proposal["state"] == "revise" and all(x["round"] == proposal["round"] for x in unread) and not unrecorded:
+        note = next(s["note"] for s in st if s["id"] == "1")
+        return out("agent", busy + ("read the saved change request, then " if unread else "") + note, read=[R_RECORD, R_PAGE])
+    if proposal and proposal["state"] == "approved" and unread and all(x["round"] == proposal["round"] for x in unread):
+        return out("agent", busy + "pick up the saved reply in Studio; confirmation is already on record for this plan", read=[R_RECORD])
     if not unread_covered(st, unread):   # notes the person sent that nobody took: before anything else, and never left behind
         return out("agent", busy + f"read the saved feedback for round {unread_line(unread)} and record the decisions in REVIEW.md",
                    read=[R_RECORD])
+    if unrecorded:
+        return out("agent", busy + unrecorded, read=[R_RECORD])
     wait = next((s for s in st if s["state"] == "waiting_person"), None)
     if wait:
+        if wait["id"] == "1" and proposal:
+            return out("person", "stop here and wait for the person to confirm this published version in Studio or in chat (bin/vh gate --confirm)")
         where = wait["page"] or "the chat"
         return out("person", f"the person reviews {wait['name']} on {where}: stop here, and write their words into REVIEW.md when they answer")
     if st and st[-1]["state"] == "done":   # it went out: what is left of the stops before it no longer waits for anyone
@@ -660,6 +682,8 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
     key = s["id"]
     pid = Path(s["page"]).stem[5:] if s["page"] else key
     if s["state"] == "waiting_agent":
+        if key == "1" and proposal and s["note"]:
+            return out("agent", busy + s["note"], read=[R_PAGE, R_RECORD])
         fb = s["feedback"] or {}
         if fb.get("pending"):
             return out("agent", busy + f"read the saved submission for {s['name']} and record the decision in REVIEW.md", read=[R_RECORD])
@@ -696,7 +720,7 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
             return ("write the cut as edit.json" if footage_edit(proj) else "write the photos and clips in their order as edit.json") + " (engines/EDIT.md), look at its frames, then render a draft" + chrome
         return "write the scenes, look at their frames, then render a draft" + chrome
 
-    two_stop = "2" not in state and not quick   # no storyboard stop: the storyboard is written all the same, and shown on gate ③'s page
+    two_stop = not quick and not any(x["id"] == "2" for x in st)   # no storyboard stop: show it on gate ③'s page
 
     def template_left():
         """The film's files that are still the engine's template (tools/templatecheck.py: the example unchanged, or its
@@ -860,8 +884,34 @@ def collect(project, now=None, light=False):
     review_mtime = rv.stat().st_mtime if rv.is_file() else 0
     no_record = not rv.is_file() and proj["effort"] != "quick"   # made before the templates had one: nothing to read
     paused = reader._history(review_text)[1] if review_text else False
-    asked = director_stops(proj["director"]) | {v for v in own_unsettled(project, proj).values() if v}
-    st, cur = stops(project, review_text, review_mtime, proj["effort"], asked, proj["lang"], no_record)
+    unsettled = own_unsettled(project, proj)
+    asked = director_stops(proj["director"]) | {v for v in unsettled.values() if v}
+    # Use one snapshot for the stations, open items, next move and the client's now line. A hand-over can
+    # happen during status, and only a decision naming that submission settles it, not a later round.
+    subs, took, decisions = feedback_records(project), F.taken(project), F.answered(project, review_text)
+    pending, rounds = F.pending(subs, took, decisions)
+    proposal = G.current_plan(project, review_text, subs) if proj["effort"] != "quick" else None
+    st, cur = stops(project, review_text, review_mtime, proj["effort"], asked, proj["lang"], no_record,
+                    subs=subs, consumed=took, decisions=decisions)
+    if proposal:
+        import plan_review
+        first = next(s for s in st if s["id"] == "1")
+        state = proposal["state"]
+        approved = state == "approved" and rv.is_file()
+        if not approved:
+            for s in st:
+                if s is not first and s["state"] == "waiting_person":
+                    s["state"] = "not_started"
+        first["record"].update(decided=approved, said=approved, concept_on_record=approved,
+                               concept_from="REVIEW.md" if approved else None, concept=None)
+        first["state"] = "done" if approved else "waiting_person" if state == "waiting" else "waiting_agent"
+        first["note"] = {
+            "revise": "revise the plan, note the response under Handled: (已处理：) on this submission in REVIEW.md, then publish a new plan round and wait for approval",
+            "stale": plan_review.stale_note(proposal) if state == "stale" else None,
+            "draft": "finish the plan and publish it with bin/vh gate --page",
+        }.get(state)
+        if state == "stale" and R.refusal(project, proposal["round"]) is not None:
+            first.update(state="in_progress", note="bin/vh gate refused this page; fix it and send it again")
     # in_progress: the first stop with nothing yet after the last one that has something (a skipped stop has nothing of
     # its own), once every stop before it is done or skipped; the ones passed over, and those after a stop that still
     # waits, stay not_started
@@ -929,9 +979,8 @@ def collect(project, now=None, light=False):
     cur_stop = next((s for s in st if s["current"]), None)
     # open review items: a submission's change / ask items whose REVIEW.md section has no decision yet
     open_items = []
-    for f, j in feedback_records(project):
-        sec = review_section_for(review_text, f)
-        if sec and G.record(sec[1])[0]:
+    for f, j in subs:
+        if f.name in decisions:
             continue
         for it in j.get("items") if isinstance(j.get("items"), list) else []:
             if isinstance(it, dict) and it.get("status") in ("change", "ask") and isinstance(it.get("target"), str):
@@ -944,14 +993,15 @@ def collect(project, now=None, light=False):
     warnings = []
     _, todo = reader._facts(reader.strip_comments(reader._read(project / "NOTES.md", warnings)), warnings)
     facts = [x["text"] for x in todo if not x["done"] and not x["text"].startswith("{")]   # not the template's {claim} line
-    # the person's notes no agent has taken yet, of any round (tools/review_feedback.py's unread): never left behind
-    try:
-        took = F.taken(project)
-        unread = [{"round": text(j.get("round")), "file": rel(project, f), "late": late, "submitted_at": text(j.get("submitted_at")),
-                   "items": len(j.get("items") or []) if isinstance(j.get("items"), list) else 0, "decisions": len(j.get("decisions") or {}) if isinstance(j.get("decisions"), dict) else 0}
-                  for f, j, late in F.unread(project)]
-    except Exception:
-        took, unread = {}, []
+    unread = [{"round": j["round"], "file": rel(project, f), "late": late, "submitted_at": j["submitted_at"],
+               "items": len(j["items"]) if isinstance(j.get("items"), list) else 0,
+               "decisions": len(j["decisions"]) if isinstance(j.get("decisions"), dict) else 0}
+              for f, j, late in pending]
+    unrecorded = ""
+    if rounds and not unread:
+        unrecorded = f"review the feedback already handed over for round {', '.join(rounds)} and record each outstanding decision in REVIEW.md"
+    if proposal and proposal["state"] == "revise" and rounds == [proposal["round"]]:
+        unrecorded = first["note"]
     # who is waited on, and the next step in one line
     waiting = [s for s in st if s["state"] == "waiting_person"]
     agent = [s for s in st if s["state"] in ("waiting_agent", "in_progress")]
@@ -959,6 +1009,8 @@ def collect(project, now=None, light=False):
         waiting_on, nxt = "person", "paused (REVIEW.md): the person resumes it"
     elif not unread_covered(st, unread):
         waiting_on, nxt = "agent", f"the agent: read the person's notes no agent has taken yet (round {unread_line(unread)})"
+    elif unrecorded:
+        waiting_on, nxt = "agent", f"the agent: {unrecorded}"
     elif waiting:
         s = waiting[0]
         waiting_on, nxt = "person", f"the person: review {s['name']} on " + (s["page"] or "the chat")
@@ -1021,7 +1073,7 @@ def collect(project, now=None, light=False):
     out = {"version": 1, "project": {key: val for key, val in proj.items() if key != "_type"}, "paused": paused, "waiting_on": waiting_on, "next": nxt, "stations": st,
            "stops": {"gates": plan["gates"], "checkpoints": plan["checkpoints"], "line": plan["line"], "costly": [c["say"] for c in plan["costly"]],
                      "kept": plan["kept"], "note": G.plan_note(plan)},
-           "review": {"current": cur, "page": cur_stop["page"] if cur_stop else None, "desk": None, "unread": unread,
+           "review": {"current": cur, "plan": proposal, "page": cur_stop["page"] if cur_stop else None, "desk": None, "unread": unread,
                       "taken": {k: {"t": v.get("t"), "program": v.get("program"), "by": v.get("by")} for k, v in took.items()},
                       "revisions": F.listing(project)},   # a few small records: the space's card says when a change waits for review
            "open": {"review_items": open_items, "facts_to_verify": facts},
@@ -1035,17 +1087,20 @@ def collect(project, now=None, light=False):
         out["media"] = media(project)
     except Exception as e:
         out["media"] = {"film": None, "version": None, "from": None, "proxy": None, "thumbs": None, "peaks": None, "stale": [], "error": f"{type(e).__name__}: {e}"}
+    # Use the same outstanding decisions in the person's plan and the agent's instructions.
+    own = open_choices(st, unsettled)
     try:   # not the command that asks (bin/vh new); what cannot be worked out is said, never a failure of status
-        out["next_step"] = next_step(project, proj, st, paused, no_record, [r for r in working if r.get("run") != os.environ.get("OVH_ACTIVITY_RUN")], by_video, unread)
+        out["next_step"] = next_step(project, proj, st, paused, no_record, [r for r in working if r.get("run") != os.environ.get("OVH_ACTIVITY_RUN")],
+                                     by_video, unread, unrecorded, own=own, proposal=proposal)
     except Exception as e:
         out["next_step"] = {"who": "unknown", "do": f"the next step could not be worked out ({e})", "commands": [], "read": [], "unfilled": {}}
     try:   # where it stands for the person, in a sentence (tools/standing.py): what Studio says too
-        out["now"] = standing.of(project, out, now)
+        out["now"] = standing.of(project, out, now, pending, rounds if unrecorded else ())
     except Exception as e:
         out["now"] = {"code": "unknown", "who": "unknown", "say": standing.both("unknown"), "more": {"zh": str(e), "en": str(e)},
                       "short": standing.both("unknown.short"), "act": {"kind": "none"}, "facts": {"paths": []}}
     try:
-        out["plan"] = standing.plan_line(out)
+        out["plan"] = standing.plan_line(out, own)
     except Exception:
         out["plan"] = None
     try:   # who is open on the film, by name, and whether outside Studio's window: who picks the person's notes up

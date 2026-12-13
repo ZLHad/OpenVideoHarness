@@ -103,6 +103,8 @@ WORDS = {
     "notes_sent.short": ("意见发出去了", "notes sent"),
     "notes_taken": ("AI 拿到了你的意见，正在改。", "The AI has your notes and is working on them."),
     "notes_taken.short": ("在照你的意见改", "working on your notes"),
+    "notes_unrecorded": ("AI 已取走意见（{rounds}），还没写明决定。", "The AI picked up your notes ({rounds}) and has yet to record a decision."),
+    "notes_unrecorded.short": ("意见已取，决定待补", "notes picked up, decision pending"),
     "now_doing": ("正在{x}。", "{X}."), "in_studio": ("在 Studio 的对话里。", "In the Studio chat."),
     "running": ("正在{x}。", "{X}."), "running.short": ("正在{x}", "{x}"),
     "working": ("AI 正在做。", "The AI is working."), "working.short": ("AI 在做", "the AI is working"),
@@ -186,6 +188,10 @@ WORDS = {
     "stop.1": ("立意", "the concept"), "stop.2": ("分镜", "the storyboard"), "stop.3": ("初版", "the first draft"), "stop.E0": ("画风样张", "the style frames"),
     "stop.E1": ("文案", "the script"), "stop.E2": ("配乐安排", "the sound plan"), "stop.E3": ("定声音", "the final sound"), "stop.E4": ("第一章样片", "the first chapter"),
     "stop.E5": ("定画面", "the picture lock"),
+    "own.concept": ("立意", "the concept"), "own.spec": ("视频规格", "the video format"), "own.outline": ("大纲", "the outline"),
+    "own.style": ("画面风格", "the visual style"), "own.hook": ("开场", "the opening"), "own.character": ("主角", "the main subject"),
+    "own.theme": ("主旋律", "the musical theme"), "own.voice": ("配音", "the voice"), "own.script": ("文案", "the script"),
+    "own.storyboard": ("分镜", "the storyboard"), "own.rhythm": ("剪辑节奏", "the pacing"), "own.packaging": ("标题和封面", "the title and cover"),
 }
 # a film's own documents by what they are, in what the person reads (core.js FILE_WORDS says the same)
 FILE_WORDS = {"REVIEW.md": ("审阅记录", "the review record"), "BRIEF.md": ("简报", "the brief"), "DECISIONS.md": ("决定记录", "the decision record"),
@@ -194,7 +200,6 @@ FILE_WORDS = {"REVIEW.md": ("审阅记录", "the review record"), "BRIEF.md": ("
 MOD = {"1": "idea", "E0": "idea", "E1": "outline", "2": "board", "E2": "sound", "E3": "sound", "3": "cut", "E4": "cut", "E5": "cut", "deliver": "ship"}   # core.js's GATE_MOD
 PLURAL = {"1", "E0"}     # the concept cards, the style frames
 LISTEN = {"E3"}          # the final sound: listened to (the sound plan, E2, is a cue sheet: looked at)
-ORDER = ["1", "E0", "E1", "2", "E2", "E3", "3", "E4", "E5"]
 
 
 def w(key, i, **x):
@@ -292,15 +297,6 @@ def conversation(project):
     stop = "error" if last.get("error") else str(last.get("stop") or "end_turn")
     ended = "cancelled" if stop == "cancelled" else "error" if stop in ("error", "refusal") else "end_turn"
     return {"ended": ended, "turn_t": last.get("t"), "t": t}
-
-
-def unread(project):
-    """Saved feedback that still needs a decision."""
-    try:
-        import review_feedback
-        return review_feedback.unread(project)
-    except (OSError, ValueError):
-        return []
 
 
 def program_of(agent):
@@ -589,7 +585,7 @@ def act_tell(label, text, confirm=False, secondary=False):
     return {"kind": "tell", "label": label, "text": text, "confirm": bool(confirm), "secondary": bool(secondary)}
 
 
-def of(project, o, now=None):
+def of(project, o, now=None, un=None, unrecorded=()):
     """The record's `now` (see the module's doc). o: bin/vh status's record of this project."""
     now = time.time() if now is None else now
     project = Path(project)
@@ -607,15 +603,24 @@ def of(project, o, now=None):
     if nxt:
         n, k = seen(nxt), "next.notes" if nxt["state"] == "waiting_agent" and fb.get("submitted") else "next"
         later = two(w(k, 0, s=n["zh"]), w(k, 1, s=n["en"]))
+    if unrecorded:
+        later = both("notes_unrecorded", rounds=", ".join(unrecorded))
 
     if o.get("paused"):
         return say("paused", who, "decide", both("paused"), act=act_tell(both("act.carry"), both("say.resume")))
+    plan = (o.get("review") or {}).get("plan")
+    if plan and plan["state"] == "stale":
+        import plan_review
+        head = two(plan_review.stale_note(plan, zh=True), plan_review.stale_note(plan))
+        return say("notes_left", "agent", "nudge", head, [], head)
     revs = [r for r in (o.get("review") or {}).get("revisions") or [] if r.get("state") == "pending" and r.get("available")]
     if revs:
         return say("revision_ready", who, "decide", both("revision_ready"), [both("revision_ready.more")],
                    act=act_open("cut", both("act.revision"), "revisions"), revisions=len(revs))
     wait = next((s for s in st if s["state"] == "waiting_person"), None)
-    un = unread(project)
+    if un is None:
+        import review_feedback
+        un = review_feedback.unread(project)
     cur_pid = page_of(nxt) if nxt else None
     covered = not un or (wait is None and nxt is not None and fb.get("pending") and all(j.get("round") == cur_pid and not late for _, j, late in un))
     if wait:   # what the waiting page asks about: a gate ① page without cards is the outline, E1 is the script (its tab)
@@ -650,6 +655,11 @@ def of(project, o, now=None):
             (None if outside else act_tell(both("act.fetch"), both("say.fetch")))
         return say(code, "agent", "nudge", head, [who_line, also], both(code + ".short"), act,
                    tone="you", unread=len(un), late=len(late), live=False, outside=outside, program=prog)
+    if wait and wait["id"] == "1" and plan and plan["state"] == "waiting" and not unrecorded:
+        head = two("方案已送达，等你确认。", "Your plan is ready to review.")
+        return say("waiting_you", who, "decide", head,
+                   [two("可以先提修改意见，再确认新版。", "You can ask for changes before confirming a new version.")],
+                   head, act_open("idea", two("看方案", "Review plan")), stop="1", listening=False)
     if wait:
         h0 = open_agent(o, project, None, now)
         p0 = program_of(h0[1]) if h0 and h0[0] == "here" else None
@@ -657,7 +667,7 @@ def of(project, o, now=None):
         wb = [" " + wa[0] + " ", wa[1]] if p0 and f"prog.{p0}" in WORDS else [w("who.film", 0), w("who.film", 1)]
         return say("waiting_you", who, "decide",
                    two(w("waiting_you", 0, s=n["zh"], v=v[0]), w("waiting_you", 1, S=cap(n["en"]), be="are" if many else "is", wait="wait" if many else "waits")),
-                   [two(w("waiting_you.alone", 0, a=wb[0]), w("waiting_you.alone", 1, a=wb[1]))],
+                   [later if unrecorded else None, two(w("waiting_you.alone", 0, a=wb[0]), w("waiting_you.alone", 1, a=wb[1]))],
                    two(w("waiting_you.short", 0, s=n["zh"], v=v[0]), w("waiting_you.short", 1, s=n["en"])),
                    act_open(mod, two(w("act.look", 0, v=v[0], s=n["zh"]), w("act.look", 1, V=cap(v[1]), s=n["en"])), tab),
                    stop=wait["id"], listening=False)
@@ -692,7 +702,7 @@ def of(project, o, now=None):
         return say("running", who, "none", two(w("running", 0, x=x[0]), w("running", 1, X=cap(x[1]))),
                    short=two(w("running.short", 0, x=x[0]), w("running.short", 1, x=x[1])), tone="busy", cmd=working[0].get("cmd"))
     deliver = next((s for s in st if s["id"] == "deliver"), None)
-    if deliver and deliver["state"] == "done":
+    if deliver and deliver["state"] == "done" and not unrecorded:
         d = deliver.get("delivered") or {}
         dl = sorted(o.get("deliveries") or [], key=lambda x: x.get("time") or "")
         films = [dl[-1]["output"]] if dl else d.get("films") or [f for f in [(o.get("media") or {}).get("film")] if f]
@@ -762,6 +772,9 @@ def of(project, o, now=None):
         a = prog_words(program_of(agent[1]))
         return say("agent_open", who, "offer", two(w("agent_open", 0, a=a[0]), w("agent_open", 1, a=a[1])), [lastw, read, later],
                    act=act_tell(both("act.carry_open"), both("say.carry"), confirm=True, secondary=True), paths=paths)
+    if unrecorded:
+        other = lastw if last and last[2] != "handed" else None
+        return say("idle", who, "offer", both("idle"), [later, other, has, away], both("notes_unrecorded.short"), carry, paths=paths)
     if nxt is not None and nxt["id"] == "deliver" and nxt["state"] == "in_progress":
         chk = o.get("check") or {}
         g = "cut" if "not decided" in ((deliver or {}).get("note") or "") else "check" if chk.get("verdict") == "fail" and not chk.get("stale") else "final"
@@ -804,11 +817,11 @@ def _narration(lang_line):
     return [w(k, 0), w(k, 1)]
 
 
-def plan_line(o):
+def plan_line(o, own=None):
     """{zh, en}: what the film is planned to be and where it stops for the person, from the BRIEF's lines and the film's own
-    stops (bin/vh status's stops: gates and checkpoints, never the effort level); None when the project says nothing of it
-    yet. What cannot be read with certainty is left out."""
-    spec = (o.get("project") or {}).get("spec") or {}
+    stops, including decisions the director kept. What cannot be read with certainty is left out."""
+    project = o.get("project") or {}
+    spec = project.get("spec") or {}
     out = spec.get("Output") or ""
     parts, size = [], ["", ""]
     s = _seconds(out)
@@ -831,15 +844,30 @@ def plan_line(o):
     if v:
         parts.append(v)
     stops = o.get("stops") or {}
-    every = [x for x in ORDER if x in set(stops.get("gates") or []) | set(stops.get("checkpoints") or [])]
-    if not every:
+    # Follow the actual station order. A voice choice can be the only reason to stop at E1, or it can
+    # join a script review there. A script choice in that same review need only be named once.
+    if own is None:
+        from gatecheck import director_own
+        own = director_own(project.get("director"))
+    regular = set(stops.get("gates") or []) | set(stops.get("checkpoints") or [])
+    names = []
+    for station in o.get("stations") or []:
+        sid = station["id"]
+        if station["state"] == "skipped":
+            continue
+        if sid in regular:
+            names.append(f"stop.{sid}")
+        for key, stop in own.items():
+            if stop == sid and (sid not in regular or key not in ("concept", "script", "storyboard")):
+                names.append(f"own.{key}")
+    if not names:
         parts.append([w("plan.none", 0), w("plan.none", 1)])
-    elif every == ["1", "2", "3"]:
+    elif names == ["stop.1", "stop.2", "stop.3"]:
         parts.append([w("plan.123", 0), w("plan.123", 1)])
-    elif every == ["1", "3"]:
+    elif names == ["stop.1", "stop.3"]:
         parts.append([w("plan.13", 0), w("plan.13", 1)])
     else:
-        parts.append([w("plan.at", i, x=w("plan.list", i).join(w(f"stop.{x}", i) if f"stop.{x}" in WORDS else x for x in every)) for i in (0, 1)])
+        parts.append([w("plan.at", i, x=w("plan.list", i).join(w(key, i) for key in names)) for i in (0, 1)])
     if not parts:
         return None
     return two(w("plan.sep", 0).join(p[0] for p in parts), cap(w("plan.sep", 1).join(p[1] for p in parts)))

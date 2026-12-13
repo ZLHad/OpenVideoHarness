@@ -189,6 +189,11 @@
      "id": {"type": "string"},
      "gate": {"type": "string"},
      "data": {"type": "object", "required": ["decisions", "least_sure", "decided", "delegated", "assets", "appendix", "listen"]},
+     "plan_version": {"type": "string"},
+     "plan_outline": {"type": "array"},
+     "plan_title": {"type": "string"},
+     "plan_concept": {"type": "string"},
+     "plan_output": {"type": "string"},
      "page": {"type": "string"}
     }
    }
@@ -202,6 +207,7 @@
      "file": {"type": "string"},
      "round": {"type": "string"},
      "submitted_at": {"type": "string"},
+     "plan": {"type": "object"},
      "decisions": {"type": "object"},
      "items": {"type": "array", "items": {"type": "object"}},
      "general": {"type": "string"}

@@ -649,6 +649,23 @@
    "doc": "playbook/01-pipeline.md#审阅页"
   },
   {
+   "id": "plan-review",
+   "path": "out/review/.plan.json",
+   "kind": "file",
+   "format": "json",
+   "stages": ["1"],
+   "purpose": "逐版确认方案时记录各轮发布的摘要和当时的大纲",
+   "made_by": "tool",
+   "writers": ["gate", "review"],
+   "readers": ["status", "gate", "review", "artifacts", "render", "check"],
+   "required": null,
+   "version_key": "version",
+   "schema": null,
+   "stale": null,
+   "clean": "stays",
+   "doc": "tools/plan_review.py"
+  },
+  {
    "id": "gate-refused",
    "path": "out/review/.gate-<n>.refused.json",
    "kind": "file",
@@ -1268,6 +1285,7 @@
   {
    "id": "consumed-lock",
    "path": "out/review/feedback/.consumed.lock",
+   "also": ["out/review/feedback/.submit.lock"],
    "kind": "file",
    "format": "lock",
    "stages": ["any"],
@@ -1955,6 +1973,25 @@
    "stale": {"from": ["render", "film-final"], "by": "size_mtime", "recorded_in": "out/check/*.check.json"},
    "clean": "stays",
    "doc": "playbook/02-verification.md"
+  },
+  {
+   "id": "voice-seams",
+   "path": "out/check/voice-seams.<lang>.html",
+   "kind": "file",
+   "format": "html",
+   "stages": ["4"],
+   "purpose": "逐句连听旁白的接缝，指出值得人耳复听的位置",
+   "made_by": "tool",
+   "writers": ["pace"],
+   "readers": [],
+   "required": null,
+   "version_key": null,
+   "schema": null,
+   "stale": null,
+   "made_from": ["voiceover", "timeline"],
+   "clean": "rebuilt",
+   "doc": "playbook/04-audio.md",
+   "note": "Links to the local master. Regenerate after changing the narration or timing."
   },
   {
    "id": "av-review-record",

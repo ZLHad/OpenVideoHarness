@@ -11,6 +11,12 @@ pace_checks() {
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); p="$t/p"
   python3 "$ROOT/tools/ci/py/pace_checks/pace_take.py" "$p/audio" </dev/null
   cp -R "$p/audio" "$t/orig"
+  if python3 "$ROOT/tools/ci/py/pace_checks/voice_joins.py" "$t/joins" </dev/null \
+    && cp -R "$t/joins/audio" "$t/j-orig" && vh pace "$t/joins" en --listen >/dev/null \
+    && python3 "$ROOT/tools/ci/py/pace_checks/voice_joins.py" "$t/joins" check </dev/null \
+    && ! vh pace "$t/joins" --listen --restore >/dev/null 2>&1 && diff -r "$t/joins/audio" "$t/j-orig" >/dev/null
+  then ok "pace --listen: same voice id with changed colour, level and pace, a recording in a gap, a pause, and an intentional cast change; the take stays untouched"
+  else bad "pace --listen: narration joins"; fi
   # the onsets of the syllables in a take (10 ms frames above −40 dBFS) and the quiet before each: what every check below counts
   cp "$ROOT/tools/ci/py/pace_checks/syllable_onsets.py" "$t/onsets.py"
   vh pace "$p" --dry-run >/dev/null && diff -r "$p/audio" "$t/orig" >/dev/null && ok "pace --dry-run writes nothing" || bad "pace --dry-run changed the project"

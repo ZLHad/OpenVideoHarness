@@ -1,12 +1,14 @@
 """bin/vh gate: validate the stop, build its local review page and print the message for the chat.
 
 usage: bin/vh gate <project> [<n>] [--page | --chat] [--json]
-       bin/vh gate <project> <n> --init [--json]
+       bin/vh gate <project> <n> --init [--plan] [--json]
+       bin/vh gate <project> <n> --confirm VERSION --said WORDS [--choice id=option ...]
   <n>       1 | 2 | 3 | E0–E5 | 2b …, or the current round when left out.
   --page    review the local HTML page (the default). The person replies in the chat.
   --chat    review in the chat. The same local HTML page is available as a reference.
             LOCAL.md's 审阅方式 (审阅页 | 对话, page | chat) sets the default for this machine.
   --init    write out/review/gate-<n>.json as a skeleton. Existing files are preserved.
+  --plan    with --init at gate ①: ask for an explicit reply to this publication in Studio.
   --json    the result on stdout and the human-readable output on stderr.
 
 At gate ① the message also says where the film stops. Gate ③ checks that the planned earlier stops
@@ -108,7 +110,7 @@ def skeleton(gate, lang, plan=None, packaging=False):
     return d
 
 
-def init_page(project, gate_arg, shown, as_json=False):
+def init_page(project, gate_arg, shown, as_json=False, *, confirm=False):
     """bin/vh gate <project> <n> --init: the skeleton, written once. → the exit status."""
     g = re.sub(r"\.json$", "", re.sub(r"^gate-", "", (gate_arg or "").strip()))
     if not review.GATE_ID.fullmatch(g):
@@ -116,16 +118,28 @@ def init_page(project, gate_arg, shown, as_json=False):
     path = project / "out" / "review" / f"gate-{g}.json"
     lang = review.review_lang(project) or "zh"
     kind = video_types.from_brief(project, legacy_mention=True)
+    page = skeleton(g, lang, gatecheck.plan_of(project), bool(kind and kind["concept_card_packaging"]))
+    if confirm:
+        if stop_of(g) != "1" or effort_of(project)[0] == "quick":
+            return jsonerr.fail("usage", "--plan is for gate 1 (1b, …) of a standard or studio film")
+        page.update(plan_review=True, references=[], cost_note="", revision_note="")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "x", encoding="utf-8") as out:   # "x": never over a page someone wrote
-            out.write(json.dumps(skeleton(g, lang, gatecheck.plan_of(project), bool(kind and kind["concept_card_packaging"])), ensure_ascii=False, indent=2) + "\n")
+            out.write(json.dumps(page, ensure_ascii=False, indent=2) + "\n")
+        if confirm:
+            import plan_review
+            plan_review.start(project, g)
     except FileExistsError:
         return jsonerr.fail("exists", f"gate: {path} is already there, and --init does not overwrite: edit it, then bin/vh gate {shown} {g}")
-    except OSError as e:
-        return jsonerr.fail("failed", f"gate: can't write {path}: {e.strerror or e}")
+    except (OSError, ValueError) as e:
+        return jsonerr.fail("failed", f"gate: can't write {path}: {e}")
     say = sys.stderr if as_json else sys.stdout
     print(f"✓ {path}: a skeleton for {review.gate_title(g, lang)}", file=say)
+    if confirm:
+        print("  Keep plan_review: true. Fill the Outline table in BRIEF.md. Use decisions: [] for a single proposal. "
+              "Say how each reference guides the film in references[], the cost in cost_note and what changed in revision_note. "
+              "Publish with --page. Only the person's confirmation of that version in Studio approves it.", file=say)
     if effort_of(project)[0] == "quick":
         print("  a quick project has no gates: this page is for a stop the person asked for", file=say)
     elif stop_of(g) == "2" and "2" not in gatecheck.plan_of(project)["gates"]:
@@ -171,21 +185,43 @@ def main(argv):
     for channel in ("page", "chat"):
         how.add_argument(f"--{channel}", dest="channel", action="store_const", const=channel, help=f"review in the {channel} this time")
     ap.add_argument("--init", action="store_true", help="write out/review/gate-<n>.json as a skeleton to fill in, and stop")
+    ap.add_argument("--plan", action="store_true", help="with --init: review this version of the concept and outline in Studio")
+    ap.add_argument("--confirm", metavar="VERSION", help="record the person's approval of the version sent to them")
+    ap.add_argument("--said", help="the person's verbatim approval, with --confirm")
+    ap.add_argument("--choice", action="append", default=[], metavar="ID=OPTION", help="one explicit answer per decision")
     ap.add_argument("--json", action="store_true", help="the record on stdout, the lines a person reads on stderr")
     a = ap.parse_args(argv)
     project = review.find_project(a.project)
     if not project:
         jsonerr.mark("no_project")
         return 2
+    if a.confirm is not None:
+        if a.init or a.channel or a.plan or a.json:
+            return jsonerr.fail("usage", "use --confirm with the round, --said and explicit --choice answers only")
+        import gate_confirmation, plan_review
+        try:
+            gate_confirmation.confirm(project, a.gate, a.confirm, a.said, a.choice)
+        except plan_review.INVALID as e:
+            return jsonerr.fail("refused", f"gate: {e}")
+        print(f"Confirmed gate {a.gate} · {a.confirm[:12]}")
+        return 0
+    if a.said is not None or a.choice:
+        return jsonerr.fail("usage", "--said and --choice require --confirm VERSION")
     if a.init:
         if a.channel:
             return jsonerr.fail("usage", "gate: --init only writes the skeleton: choose --page or --chat when you send it")
-        return init_page(project, a.gate, a.project, a.json)
+        return init_page(project, a.gate, a.project, a.json, confirm=a.plan)
+    if a.plan:
+        return jsonerr.fail("usage", "use --plan with --init to start an explicitly reviewed plan")
     channel, channel_source = channel_of(project, a.channel)
     asked = stop_of(re.sub(r"\.json$", "", re.sub(r"^gate-", "", (a.gate or review.current_page(project) or "").strip())))
     if asked == "3":   # gate ① before it (standard, studio: as render and check ask it), and gate ② when this film's plan has it (a BRIEF with a Stops line)
         lacking = gatecheck.not_on_record(project, asked)
         if lacking:
+            import plan_review
+            if "1" in lacking and plan_review.state(project):
+                return jsonerr.fail("refused", "gate: wait for confirmation of the current plan in Studio before sending gate ③",
+                                    f"bin/vh status {a.project} shows the current plan")
             names = " and ".join(review.gate_title(g, "en") for g in lacking)
             plan = gatecheck.plan_of(project)
             why = f" ({'; '.join(c['say'] for c in plan['costly'])})" if "2" in lacking and plan["costly"] else ""
@@ -198,13 +234,22 @@ def main(argv):
     if rc:   # bin/vh review said what is wrong; nothing goes to the person
         jsonerr.mark("refused" if rc == 1 else "invalid", f"bin/vh gate {a.project} --init writes a skeleton; bin/vh know --show \"playbook/01-pipeline.md#审阅页\" has the fields" if rc != 1 else None)
         return rc
+    if page.d.get("plan_review") is True:
+        channel, channel_source = "page", "Studio plan"
+        print("  Wait for the person's reply to this version in Studio. For changes, record Handled: (已处理：) "
+              "under that feedback in REVIEW.md, then publish a new plan round. Never infer approval from a note.", file=sys.stderr)
+    publication = getattr(page, "publication", None)
+    if publication:
+        print(f"  Published version: {publication}\n  Only after the person explicitly confirms this version: "
+              f"bin/vh gate {a.project} {page.gate} --confirm {publication} --said '<their words>' "
+              "[--choice id=option …]. Changes require a fresh review.", file=sys.stderr)
     lines = [page.chat(page_path)]
     if stop_of(page.gate) == "1" and effort_of(project)[0] != "quick":   # the first stop says where the film stops
         lines.append(gatecheck.plan_words(gatecheck.plan_of(project), page.lang, lambda g: review.gate_name(g, page.lang)))   # the person reads it: names, no codes
     print(f"  this stop is reviewed on the {channel} ({channel_source})", file=sys.stderr)
     if a.json:
         print(json.dumps({"version": 1, "tool": "bin/vh gate", "project": str(project), "gate": page.gate, "page": str(page_path), "channel": channel, "url": None,
-                          "message": "\n".join(lines)}, ensure_ascii=False), flush=True)
+                          "message": "\n".join(lines), **({"plan_version": publication} if publication else {})}, ensure_ascii=False), flush=True)
     else:
         print("\n".join(lines), flush=True)
     activity.note(f"{review.gate_title(page.gate, 'en')}: {len(page.d['decisions'])} decision(s) on the {channel}", [page_path])

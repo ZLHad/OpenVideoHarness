@@ -107,6 +107,15 @@
     "current": {"type": ["string", "null"]},
     "page": {"type": ["string", "null"]},
     "desk": {},
+    "plan": {
+     "type": ["object", "null"], "required": ["round", "version", "state"],
+     "properties": {
+      "round": {"type": "string"},
+      "version": {"type": ["string", "null"]},
+      "state": {"enum": ["draft", "waiting", "revise", "approved", "stale"]},
+      "reason": {"enum": ["outline", "spec", "media", "page", "receipt", "reply"]}
+     }
+    },
     "unread": {
      "type": "array",
      "description": "The person's submissions no agent has taken yet, of any round (tools/review_feedback.py), oldest first; late: written after that round had been handed over.",
