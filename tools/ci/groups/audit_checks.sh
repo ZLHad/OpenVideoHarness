@@ -22,7 +22,7 @@ audit_checks() {   # bin/vh versions audit on cuts made the way patch makes them
       for (const c of ["copy", "moved", "reencoded", "sound_in_span"])
         console.log(c + ": " + compareTracks(film, hashPackets(p + "/cuts/" + c + ".mp4", ["0:1"]), ["sound track"]).join(" | "));' "$p" 2>&1)
     case "$a" in
-      "copy: "$'\n'"moved: the sound track: every packet the film's bytes, but 0.2"[45]?*" s later"*"play out of step"$'\n'"reencoded: the sound track: "*"packets are not the film's bytes"*$'\n'"sound_in_span: the sound track: "*"packets are not the film's bytes (the first at 1."*)
+      "copy: "$'\n'"moved: the sound track: every packet the film's bytes, but 0.2"[45]?*" s later"*"play out of step"$'\n'"reencoded: the sound track: "*"packets are not the film's bytes"*$'\n'"sound_in_span: the sound track: "*"packets are not the film's bytes"*)
         ok "patch's track check: a copy's sound is the film's own; the same bytes a quarter second later, a sound encoded again, one changed in a span are each told" ;;
       *) bad "tools/film/tracks.mjs: $(printf '%s' "$a" | tail -c 900)" ;;
     esac

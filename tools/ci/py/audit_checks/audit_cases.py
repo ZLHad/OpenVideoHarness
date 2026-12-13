@@ -43,8 +43,10 @@ if r:
     expect("patch: the GOPs before and after proven by packets",
            {"frames": [0, 39], "how": "packets"}.items() <= next((c for c in pic["checked"] if c["frames"][0] == 0), {}).items()
            and any(c["how"] == "packets" and c["frames"][1] == 119 for c in pic["checked"]))
-    expect("patch: sound unchanged, packet for packet; not asked to change", snd["verdict"] == "unchanged" and snd["exact"] is True and snd["asked"] is None
-           and snd["checked"] == [{"seconds": [0.0, 4.0], "how": "packets"}])
+    c = snd["checked"]   # to the sound's own end: an AAC track can end a frame past the picture (4.011 s), as ffmpeg pads it
+    expect(f"patch: sound unchanged, packet for packet; not asked to change ({snd['verdict']}, exact {snd['exact']}, asked {snd['asked']}, checked {c})",
+           snd["verdict"] == "unchanged" and snd["exact"] is True and snd["asked"] is None
+           and len(c) == 1 and c[0]["how"] == "packets" and c[0]["seconds"][0] == 0 and 3.99 <= c[0]["seconds"][1] <= 4.05)
     expect("patch: where to look", [(s["t"], s["track"], s["where"]) for s in r["seek"]] == [(1.333, "picture", "beside"), (1.6, "picture", "beside")])
     expect("patch: A and B by version", (r["a"]["version"], r["b"]["version"], r["b"]["made_by"]) == ("v1", "v2", "patch") and r["timeline"]["same"])
 
