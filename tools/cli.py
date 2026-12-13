@@ -1098,7 +1098,8 @@ def cmd_new(args, act):
         print(f"{NO} created {_rel(proj)}, but its engine's scaffold did not finish; this finishes it: {todo}", file=out)
     else:
         print(f"{OK} created {_rel(proj)}", file=out)
-    print(f"   type doc : {doc}", file=out)
+    first = "" if engine == "page" else video_types.opening_hint(doc, eff == "quick")
+    print(f"   type doc : {doc}{first}", file=out)
     if wh:
         fdesc = spec["frame_desc"]
         print(f"   frame    : {wh}{f' ({fdesc})' if fdesc else ''}", file=out)

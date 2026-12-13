@@ -170,6 +170,7 @@ next_step_checks() {
   a=$(ns "$t/no-such" 'True'); case "$a" in *"could not check"*) ok "status next: a check that crashes says so, so it fails" ;; *) bad "status next: a crash in the check passes: '$a'" ;; esac
   a=$(python3 "$ROOT/tools/ci/py/status_checks/next_step_sections.py" </dev/null)
   [ -z "$a" ] && ok "status: every section the next step sends an agent to is there for bin/vh know --show" || bad "status, sections to read that are not there: $a"
+  if a=$(VH_BASH="$VH_BASH" python3 "$ROOT/tools/ci/py/status_checks/creative_route.py" 2>&1 </dev/null); then ok "$a"; else bad "$a"; fi
   # a new standard project: BRIEF's placeholders counted, the gate ① commands; the skeleton's own count; the page out is the person's
   OVH_PROJECTS="$t" vh new math ns >/dev/null 2>&1; p=$(ls -d "$t"/*-ns); stops_line "$p" "1, 2, 3"
   a=$(ns "$p" 'n["who"] == "agent"' 'n["unfilled"]["BRIEF.md"] > 10' '"BRIEF.md (" in n["do"] and "{…} left" in n["do"]' '"--init" in c and c.endswith(" 1") and c.startswith("bin/vh effort standard")' \

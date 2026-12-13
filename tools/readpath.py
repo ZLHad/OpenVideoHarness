@@ -7,11 +7,11 @@ an agent actually opened. Every level counts the same base: CLAUDE.md, §4 of pl
 every level), templates/TASTE_CHECKLIST.md (hard rule 4) and the engine docs (below). On top of it:
   quick     playbook/quick.md and what its steps name: the type doc's 工作流, 禁止 and Prompt 增量块 sections,
             playbook/12 §3 and §7, playbook/02's 手机测试 section, and what bin/vh effort quick prints
-  start     what a standard film reads before it starts (CLAUDE.md steps 1, 2 and 4): the type doc, playbook/01's 总表 and
+  start     what a standard film reads to get started: the type doc (03: opening sections only), playbook/01's 总表 and
             规格 (its start up to 努力程度), what bin/vh effort standard prints (its column of 01's effort table, the review
             caps and the floors), and playbook/12. The rest, playbook/02 included, comes at the stop that needs it
             (bin/vh status, next:). Not playbook/04-audio.md: a film with sound reads that before it starts too (+sound counts it)
-  standard  all of that with every section of playbook/01 and 02 a stop's next: can name (tools/status.py's READS, each
+  standard  all of that, the rest of 03, and each section of playbook/01 and 02 a stop can name (tools/status.py's READS, each
             once): what is read by the first draft, as an upper bound, since some of those are read only by a long film or
             a studio one. Sections no stop names are not counted: 01's effort table as a whole (bin/vh effort prints the
             one column), its project layout, 人工关卡's lead, the unattended mode (read only when the user waives the stops)
@@ -169,10 +169,13 @@ def table():
         if kind["scaffold"] == "edit-list":
             engine += len(text("engines/EDIT.md" if video_types.canvas_edit(kind) else "engines/editing.md"))
         quick = base + engine + len(effort("quick")) + sum(len(x) for x in (
-            text("playbook/quick.md"), sections(rel, "工作流", "禁止", "Prompt 增量块", required=core),
+            text("playbook/quick.md"), sections(rel, *video_types.opening_sections(rel, True), "Prompt 增量块", required=core),
             sections("playbook/12-ideation.md", "3.", "7."), sections("playbook/02-verification.md", "手机测试")))
-        start = base + engine + len(body(rel)) + len(text("playbook/12-ideation.md")) + len(upto("playbook/01-pipeline.md", "## 努力程度")) + std_effort
-        standard = start + later
+        opening = video_types.opening_sections(rel, False)
+        full = body(rel)
+        first = sections(rel, *opening) if opening else full
+        start = base + engine + len(first) + len(text("playbook/12-ideation.md")) + len(upto("playbook/01-pipeline.md", "## 努力程度")) + std_effort
+        standard = start + (len(full) - len(first)) + later
         sound = standard + len(text("playbook/04-audio.md"))
         top = sound + sum(len(text(f"playbook/{f}")) for f in ("09-narrative.md", "10-hooks-and-packaging.md", "11-composition.md"))
         rows.append({"type": Path(rel).stem if core else kind["full_name"], "quick": quick, "start": start, "standard": standard, "sound": sound, "max": top, "engine": engine})

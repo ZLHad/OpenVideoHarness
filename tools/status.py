@@ -628,6 +628,8 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
     quick = proj["effort"] == "quick"
     kind = proj["_type"]
     doc = kind.get("reference")
+    opening = video_types.opening_sections(doc, quick)
+    type_reads = [f"{doc}#{section}" for section in opening] if doc and opening else [doc]
     long_film = kind.get("long_form", False)
     m = re.search(r"(\d+)\s*s\b", proj["spec"].get("Output") or "")
     if m and int(m.group(1)) > 180:
@@ -740,6 +742,7 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
         if n:
             return f"fill out/review/gate-{key}.json ({n} placeholders left), then send it", [send]
         return (f"send the page for {s['name']}", [send]) if f.is_file() else (f"then the page for {s['name']}", [f"bin/vh gate {p} {key} --init", send])
+    ideas = "if the direction is open, write your own ideas from the material in NOTES.md, then check bin/vh strategy near before choosing"
     effort = f"bin/vh effort {proj['effort']}"   # what this level does, item by item: run before the first stop's work (CLAUDE.md step 2)
     if key == "1":
         say, cmds = page()
@@ -748,12 +751,13 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
         if later:
             cmds, say = [*cmds, later], f"{say}; the engine is not installed yet: {later} (it needs the network) before the scenes"
         own_only = quick and mine and "concept" not in own   # quick's concept is the agent's: a page only for what the person kept
-        return out("agent", busy + "; ".join(x for x in (fill(["BRIEF.md"]), f"NOTES.md's material first, your own concept (a quick film's), then options for {mine} with a frame each" if own_only
-                                                         else "NOTES.md's material first, then concept cards that really differ, a frame each, and the outline (the user's own words already settle the concept: no cards, "
+        return out("agent", busy + "; ".join(x for x in (fill(["BRIEF.md"]), ideas, f"your own concept (a quick film's), then options for {mine} with a frame each" if own_only
+                                                         else "concept cards that really differ, a frame each, and the outline (one viable direction: show one card and a line per alternative set aside; "
+                                                         "the user's own words already settle the concept: no cards, "
                                                          "their words and 定了 under 关卡 ① in REVIEW.md, one message that says what you will make and where it stops, and carry on); "
                                                          "bin/vh gate's message tells the person where this film stops", say) if x),
                    cmds, ([R_OWN_PAGE, R_TYPE, None if quick else R_CARDS] if own_page else
-                          [R_QUICK, f"{doc}#工作流" if doc else None, f"{doc}#禁止" if doc else None] * quick + [None if quick else doc, R_TYPE, R_IDEAS, R_CARDS])
+                          [R_QUICK if quick else None, *type_reads, R_TYPE, R_IDEAS, R_CARDS])
                    + [None if quick else R_STOPS, None if quick else R_DIRECTOR, R_PAGE, None if own_page else R_FRAMES])
     if key == "2":
         say, cmds = page()
@@ -783,10 +787,10 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
         unset = f"the engine is not installed yet: {later} (it needs the network) before the scenes" if later else None
         left_t = template_left()
         final = f"{left_t} is still the engine's template: {first_scenes()}, before the final" if left_t else "render the final"
-        return out("agent", busy + "; ".join(x for x in (fill(["BRIEF.md"]), f"a short storyboard table, then {first_scenes()}" if quick else final, unset) if x),
+        return out("agent", busy + "; ".join(x for x in (fill(["BRIEF.md"]), f"{ideas}; a short storyboard table, then {first_scenes()}" if quick else final, unset) if x),
                    [effort if quick else None, engine_setup(project, proj) or later, frame_cmd(project, proj) if left_t and not quick else None,
                     render_cmd(project, proj, not quick and not left_t)],
-                   ([*engine_docs(project, proj), R_TYPE, R_PHONE] if own_page else [R_QUICK, f"{doc}#工作流" if doc else None, f"{doc}#禁止" if doc else None, R_TYPE, *engine_docs(project, proj), R_PHONE]) if quick
+                   ([*engine_docs(project, proj), R_TYPE, R_PHONE] if own_page else [R_QUICK, *type_reads, R_TYPE, *engine_docs(project, proj), R_PHONE]) if quick
                    else [*engine_docs(project, proj), None if own_page else R_FRAMES, *writing])
     if fstate in ("unchecked", "stale"):
         return out("agent", busy + f"check {named}" + (" and look at its contact sheet" if not is_final(film) else ""),

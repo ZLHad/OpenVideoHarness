@@ -107,6 +107,20 @@ def _core():
     return items
 
 
+def opening_sections(doc, quick):
+    """Type sections for the first pass, or an empty tuple for the usual full document."""
+    if quick:
+        return ("工作流", "禁止")
+    if doc == "video-types/03-product-promo.md":
+        return ("引擎", "工作流", "禁止")
+    return ()
+
+
+def opening_hint(doc, quick):
+    names = opening_sections(doc, quick)
+    return " (first read " + ", ".join("#" + name for name in names) + ")" if names else ""
+
+
 def core_types():
     return tuple(_core().values())
 
@@ -367,7 +381,8 @@ def main():
                 raise SpecError(f"unknown engine: {args.engine}")
             rec = new_spec(rec, engine_option(rec, args.engine), args.aspect, args.watch, args.resolution, args.from_frame)
         elif args.shell:
-            rec = dict(rec, engine_option=engine_option(rec, ""))
+            rec = dict(rec, engine_option=engine_option(rec, ""),
+                       opening=opening_hint(rec["reference"], False), quick_opening=opening_hint(rec["reference"], True))
         if args.shell:
             _shell(rec)
         else:
