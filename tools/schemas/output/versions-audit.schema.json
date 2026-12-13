@@ -15,6 +15,7 @@
   "timeline",
   "picture",
   "sound",
+  "keeps",
   "seek"
  ],
  "properties": {
@@ -167,6 +168,126 @@
      },
      "kind": {
       "type": "string"
+     }
+    }
+   }
+  },
+  "keeps": {
+   "type": "array",
+   "description": "Each open keep of the film (tools/keeps.py) held against B: its version's track over its span.",
+   "items": {
+    "type": "object",
+    "required": [
+     "id",
+     "film",
+     "track",
+     "seconds",
+     "version",
+     "lasts",
+     "said",
+     "status",
+     "regions",
+     "why"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "film": {
+      "type": "string"
+     },
+     "track": {
+      "enum": [
+       "picture",
+       "sound"
+      ]
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "number"
+        }
+       }
+      ]
+     },
+     "version": {
+      "type": "string"
+     },
+     "lasts": {
+      "enum": [
+       "film",
+       "round"
+      ]
+     },
+     "said": {
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "held",
+       "held_close",
+       "broken",
+       "unverified"
+      ]
+     },
+     "regions": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "kind"
+       ],
+       "properties": {
+        "seconds": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "number"
+         }
+        },
+        "frames": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "integer"
+         }
+        },
+        "kind": {
+         "enum": [
+          "close",
+          "changed",
+          "unchecked",
+          "gone",
+          "added",
+          "moved"
+         ]
+        },
+        "psnr": {
+         "type": [
+          "number",
+          "string"
+         ]
+        },
+        "snr": {
+         "type": "number"
+        }
+       }
+      }
+     },
+     "why": {
+      "type": [
+       "string",
+       "null"
+      ]
      }
     }
    }

@@ -10,8 +10,9 @@ Without --yes it only lists (a dry run; --dry-run says so, and wins over --yes).
             folders (.<film>.patch),
             node_modules (npm ci brings it back), __pycache__, .venv and venv folders
   versions  the earlier versions of the films kept in out/versions/<id>/ (bin/vh versions), all but the newest
-            --keep-versions N of each film (default 0), and folders there no version keeps; the record says where they
-            went. The current films are not in there. Whether or not a film is found: the record tells them apart
+            --keep-versions N of each film (default 0) and those an open keep holds (bin/vh versions keep), and folders
+            there no version keeps; the record says where they went. The current films are not in there. Whether or not a
+            film is found: the record tells them apart
   renders   video files under out/ that are not the film: drafts, video-only renders, segments, patches (*.mp4 *.mov *.webm
             *.mkv *.m4v *.avi), with their .render.json, .mux.json and .lock beside them. Only once a film is found (below)
   sound     sound files directly in audio/ that are not the narration in use (voiceover.wav, voiceover.<lang>.wav and its
@@ -297,8 +298,11 @@ def versions_to_go(root, keep_n, keeps):
         L = V.listing(root)
     except ValueError as e:
         return [], f"{e}: out/versions stays as it is"
+    hold = V.held(root)
+    if hold is None:   # what the keeps hold cannot be told: nothing there goes
+        return [], ".ovh/keeps.json cannot be read: out/versions stays as it is"
     kept = [v for v in L["versions"] if v["state"] == "kept"]
-    stay = set()
+    stay = set(hold)   # a version an open keep holds (bin/vh versions keep) stays
     for film in {v["film"] for v in kept}:
         stay |= {v["id"] for v in [x for x in kept if x["film"] == film][::-1][:keep_n]}
     keep_set = {low(k) for k in keeps}

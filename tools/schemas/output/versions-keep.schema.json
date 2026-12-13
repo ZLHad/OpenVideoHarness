@@ -1,0 +1,156 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/versions-keep.schema.json",
+ "title": "bin/vh versions keep add|end <project> … --json",
+ "description": "Keeps as .ovh/keeps.json holds them (tools/schemas/keeps.schema.json), each with state (open or ended), version_state (the version's state in the versions record, or unknown) and version_file (where its film is now) (tools/keeps.py).",
+ "type": "object",
+ "required": [
+  "version",
+  "project",
+  "record",
+  "keep"
+ ],
+ "properties": {
+  "version": {
+   "enum": [
+    1
+   ]
+  },
+  "project": {
+   "type": "string"
+  },
+  "record": {
+   "type": "string"
+  },
+  "keep": {
+   "$ref": "#/$defs/keep"
+  }
+ },
+ "$defs": {
+  "keep": {
+   "type": "object",
+   "required": [
+    "id",
+    "film",
+    "track",
+    "version",
+    "lasts",
+    "said",
+    "at",
+    "state",
+    "version_state",
+    "version_file",
+    "ended",
+    "by",
+    "seconds"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^k[0-9]+$"
+    },
+    "film": {
+     "type": "string",
+     "description": "The film's path in the project, as the versions record names it (out/film.mp4)."
+    },
+    "track": {
+     "enum": [
+      "picture",
+      "sound"
+     ]
+    },
+    "seconds": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      }
+     ],
+     "description": "[s, e] on the film's timeline; null: the whole track (sound only)."
+    },
+    "version": {
+     "type": "string",
+     "pattern": "^v[0-9]+$",
+     "description": "The version whose content is kept; while the keep is open it stays in the project."
+    },
+    "lasts": {
+     "enum": [
+      "film",
+      "round"
+     ]
+    },
+    "said": {
+     "type": "string",
+     "minLength": 1,
+     "description": "The person's words, as they said them."
+    },
+    "by": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "Who wrote it down (studio, an agent, the person)."
+    },
+    "at": {
+     "type": "string"
+    },
+    "ended": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "required": [
+        "at",
+        "how",
+        "said"
+       ],
+       "properties": {
+        "at": {
+         "type": "string"
+        },
+        "how": {
+         "enum": [
+          "released",
+          "round-over"
+         ]
+        },
+        "said": {
+         "type": "string",
+         "minLength": 1
+        },
+        "by": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      }
+     ]
+    },
+    "state": {
+     "enum": [
+      "open",
+      "ended"
+     ]
+    },
+    "version_state": {
+     "type": "string"
+    },
+    "version_file": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  }
+ }
+}

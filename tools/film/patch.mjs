@@ -242,6 +242,21 @@ for (const [a, b] of asked) {
 }
 const span = (x, y) => `${x}–${y}`, list = (xs) => xs.map(([x, y]) => span(x, y)).join(", ");
 const askedList = list(asked), winList = wins.map((w) => span(w.A, w.B - 1)).join(", "), nDrawn = wins.reduce((s, w) => s + w.B - w.A, 0);
+// what a person said must stay (bin/vh versions keep, .ovh/keeps.json): frames asked for inside an open picture keep of this
+// film are refused before anything is drawn. Frames drawn again only to reach the keyframes may cross one: they must come
+// back as they were (the PSNR check below), and bin/vh versions audit says whether the keep held
+if (project && fs.existsSync(path.join(project, ".ovh", "keeps.json"))) {
+  let rec = null;
+  try { rec = JSON.parse(fs.readFileSync(path.join(project, ".ovh", "keeps.json"), "utf8")); } catch (e) { rec = { error: e.message }; }
+  if (!rec || rec.error || rec.version !== 1 || !Array.isArray(rec.keeps))
+    die(`.ovh/keeps.json ${rec && rec.error ? `cannot be read (${rec.error})` : "is not a keeps record (version 1)"}: whether these frames were said to stay cannot be told. Mend it, or move it aside`, 2);
+  const filmRel = path.relative(project, path.join(fs.realpathSync(path.dirname(film)), path.basename(film))).split(path.sep).join("/");
+  const hits = rec.keeps.filter((k) => k && !k.ended && k.track === "picture" && k.film === filmRel && Array.isArray(k.seconds) && k.seconds.length === 2
+    && asked.some(([a, b]) => a / fps < k.seconds[1] - 1e-9 && (b + 1) / fps > k.seconds[0] + 1e-9));
+  if (hits.length)
+    die(`frames ${askedList} reach into what was said to stay: ${hits.map((k) => `${k.id}, ${k.seconds[0]}–${k.seconds[1]} s of ${k.version}'s picture (“${k.said}”)`).join("; ")}. ` +
+      `Name other frames; or, once the person says it may change, end it first: bin/vh versions keep end <project> ${hits[0].id} --how released --said "<their words>"`, 2);
+}
 // an edit list's film: every frame the edit list now draws otherwise than the film's was drawn falls inside the windows
 const drawnAbs = (f) => wins.some((w) => f >= w.A + ff0 && f < w.B + ff0);
 if (editRoot) {

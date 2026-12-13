@@ -5,6 +5,7 @@ usage: bin/vh versions <project> [--json]
        bin/vh versions compare <project> <vA> <vB> --t <seconds> [--wipe [0.5]] [--out f.png] [--json]
        bin/vh versions use <project> <vN>
        bin/vh versions audit <project> <A> <B> [--span s-e]… [--change picture|sound|both] [--level packets|full] [--json]
+       bin/vh versions keep add|list|end <project> …   (bin/vh versions keep -h)
 <project> is a folder (or a file inside it), or a name under $OVH_PROJECTS / projects/ (the date prefix optional).
 
 The record is <project>/out/versions/versions.json. Each render or patch of a video inside a project adds a version: an id
@@ -27,6 +28,8 @@ shots and chapters they cross), an optional --note, and the check record of that
   audit     what changed between two versions or two films, picture and sound apart: where, against the seconds a person
             asked to change (--span), what was drawn again with the keyframes, and what could not be told; packets
             first, decoding only where they differ (tools/versions_audit.py; bin/vh versions audit -h)
+  keep      what a person said must stay: a span of a film's picture, or its sound, as one version has it (.ovh/keeps.json):
+            its version stays in the project, patch refuses frames in it, audit says whether B holds it (tools/keeps.py)
 Earlier films are kept by moving them (no copy, no time): when a render or a patch replaces a film, the one it replaces
 goes to out/versions/<id>/ with its .render.json and its check record. A disk-aware default: the replaced film is kept
 while the disk keeps at least twice its size and 5 GB free after it, and up to OVH_KEEP_VERSIONS (default 3) earlier
@@ -418,6 +421,13 @@ def make_room(project, r, e, said):
     floor = max(FLOOR, 2 * size)
     why = "OVH_KEEP_VERSIONS is 0: no earlier version stays in the project" if n == 0 else \
         f"not kept: {human(free)} free on that disk, under {human(floor)} (twice its size, at least 5 GB)" if free < floor else None
+    hold = held(project, said) if why else {}
+    if why and (hold is None or e.get("id") in hold):   # what a person said to keep stays, whatever the count and the disk
+        keep(project, e, said)
+        if hold is not None:
+            said.append(f"  {e['id']} stays in the project although {why.split(': ')[0] if n == 0 else 'the disk is low'}: "
+                        f"{', '.join(hold[e['id']])} keep{'s' if len(hold[e['id']]) == 1 else ''} it (bin/vh versions keep list)")
+        return
     if why is None:
         keep(project, e, said)
         return
@@ -428,10 +438,25 @@ def make_room(project, r, e, said):
     trash(project, e, why, said)
 
 
+def held(project, said=None):
+    """{version id: [keep ids]}: the versions an open keep holds (tools/keeps.py). None when the keeps record cannot be read:
+    then no version may go, and said hears why."""
+    import keeps
+    try:
+        return keeps.pinned(project)
+    except ValueError as e:
+        if said is not None:
+            said.append(f"  {e}: no earlier version goes to the Trash until it can")
+        return None
+
+
 def prune(project, r, film_rel, said, protect=()):
-    """Kept versions of this film beyond OVH_KEEP_VERSIONS, oldest first, to the Trash."""
+    """Kept versions of this film beyond OVH_KEEP_VERSIONS, oldest first, to the Trash; never one an open keep holds."""
     n = keep_count()
-    kept = [e for e in r["versions"] if e["film"] == film_rel and e["id"] not in protect and state(project, e) == "kept"]
+    hold = held(project, said)
+    if hold is None:
+        return
+    kept = [e for e in r["versions"] if e["film"] == film_rel and e["id"] not in protect and e["id"] not in hold and state(project, e) == "kept"]
     for e in kept[:max(0, len(kept) - n)]:
         trash(project, e, f"more than {n} earlier version{'s' if n != 1 else ''} of {film_rel} (OVH_KEEP_VERSIONS)", said)
 
@@ -613,6 +638,10 @@ def entry_view(project, e):
 def listing(project):
     r = read(project)
     vs = [entry_view(project, e) for e in r["versions"]]
+    hold = held(project) or {}
+    for v in vs:
+        if v["id"] in hold:
+            v["held_by"] = hold[v["id"]]
     cur = {v["film"]: v["id"] for v in vs if v["state"] == "current"}
     kept = sum(v.get("size") or 0 for v in vs if v["state"] == "kept")
     return {"version": 1, "project": str(project), "record": rel(project, store(project) / RECORD), "keep": keep_count(),
@@ -892,6 +921,12 @@ def main(argv):
         try:
             return versions_audit.main(argv[1:])
         except versions_audit.Usage as e:
+            raise Usage(str(e)) from None
+    if argv and argv[0] == "keep":   # its own options and help (tools/keeps.py)
+        import keeps
+        try:
+            return keeps.main(argv[1:])
+        except keeps.Usage as e:
             raise Usage(str(e)) from None
     if not argv or "-h" in argv or "--help" in argv:
         print(__doc__.strip())

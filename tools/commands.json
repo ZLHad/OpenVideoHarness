@@ -2484,7 +2484,8 @@
       "stages": ["8"],
       "reads": [
         "<film.mp4> and its .render.json",
-        "<project>/shots.json, or the page's shots and chapters (an edit list's film: edit.json, its entries and its pages' shots)"
+        "<project>/shots.json, or the page's shots and chapters (an edit list's film: edit.json, its entries and its pages' shots)",
+        "<project>/.ovh/keeps.json (frames asked for in an open picture keep are refused)"
       ],
       "writes": [
         "<project>/out/<name>.mp4 (or --out; in place) and <name>.mp4.render.json",
@@ -2509,16 +2510,18 @@
     },
     {
       "name": "versions",
-      "summary": "Every film render and patch made in a project, one version each; compare two at a time t, audit what changed between two, or make an earlier one current again.",
-      "when": "comparing a fix with the film before it, checking a fix changed only what was asked, or going back",
+      "summary": "Every film render and patch made in a project, one version each; compare two at a time t, audit what changed between two, keep what a person said must stay, or make an earlier one current again.",
+      "when": "comparing a fix with the film before it, checking a fix changed only what was asked, keeping a part as it is, or going back",
       "stages": ["8", "7"],
       "reads": [
         "<project>/out/versions/versions.json",
-        "<project>/out/review/revisions/<id>.json and its two copies (audit --revision)"
+        "<project>/out/review/revisions/<id>.json and its two copies (audit --revision)",
+        "<project>/.ovh/keeps.json (keep, audit)"
       ],
       "writes": [
         "<project>/out/check/versions/<vA>-<vB>-t<s>.png (compare)",
-        "<project>/out/<name>.mp4 and <name>.mp4.render.json, the film's path (use: the version put back) and <project>/out/versions/"
+        "<project>/out/<name>.mp4 and <name>.mp4.render.json, the film's path (use: the version put back) and <project>/out/versions/",
+        "<project>/.ovh/keeps.json (keep add, keep end)"
       ],
       "usage": [
         {
@@ -2536,7 +2539,17 @@
             "what changed between two cuts (versions or video files), picture and sound apart: where, against",
             "the seconds asked to change (--span, or a review revision's), what was drawn again only to reach",
             "the keyframes, sound moved or encoded again, and what could not be told; the packets first, then",
-            "decoding where they differ; read only, exit 0 whatever it found (tools/versions_audit.py)"
+            "decoding where they differ; each open keep of the film held against B; read only, exit 0",
+            "whatever it found (tools/versions_audit.py)"
+          ]
+        },
+        {
+          "synopsis": "versions keep add <project> <vN> --track picture|sound [--seconds s-e] [--lasts film|round] --said \"<their words>\" [--by <who>] [--json] | versions keep list <project> [--all] [--json] | versions keep end <project> <kN> --how released|round-over --said \"<their words>\" [--json]",
+          "text": [
+            "what a person said must stay: a span of a film's picture, or its sound, as version vN has it, for",
+            "the film or this round of changes, with their words (.ovh/keeps.json); while it is open its version",
+            "stays in the project, patch refuses frames asked for in it, audit says whether B holds it; end",
+            "records when, how and their words, nothing is deleted (tools/keeps.py)"
           ]
         }
       ],
@@ -2548,6 +2561,10 @@
         {
           "name": "audit",
           "summary": "what changed between two cuts, picture and sound apart, against what was asked"
+        },
+        {
+          "name": "keep",
+          "summary": "what a person said must stay (a span of picture, or the sound) as one version has it: add, list, end"
         },
         {
           "name": "use",

@@ -1,0 +1,6 @@
+{"version": 1, "next": 4, "keeps": [
+ {"id": "k1", "film": "out/film.mp4", "track": "picture", "seconds": [34.0, 35.0], "version": "v3", "lasts": "film", "said": "这一段很好，以后不要动", "by": "studio", "at": "2026-12-13T21:30:00+0800", "ended": null},
+ {"id": "k2", "film": "out/film.mp4", "track": "sound", "seconds": null, "version": "v3", "lasts": "round", "said": "老师的声音别动", "by": null, "at": "2026-12-13T21:31:00+0800",
+  "ended": {"at": "2026-12-13T22:05:00+0800", "how": "round-over", "said": "这一版收下", "by": "studio"}},
+ {"id": "k3", "film": "out/film.mp4", "track": "sound", "seconds": [10.0, 12.5], "version": "v4", "lasts": "film", "said": "这一句别动", "at": "2026-12-13T22:10:00+0800"}
+]}

@@ -1,0 +1,2 @@
+{"version": 1, "keeps": [{"id": "k1", "film": "out/film.mp4", "track": "sound", "version": "v3", "lasts": "round", "said": "别动", "at": "2026-12-13T21:30:00+0800",
+  "ended": {"at": "2026-12-13T22:00:00+0800", "how": "deleted", "said": "删掉"}}]}

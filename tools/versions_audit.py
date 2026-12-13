@@ -31,6 +31,8 @@ when inside a span on a track that was to stay). A track's verdict reads what is
 sound moved, a track came or went), unverified (none changed, but a part was not checked, or there is no common timeline),
 unchanged (exact: the same bytes or samples throughout; else a part was encoded again, close). asked.changed: whether
 anything changed where asked (false: it came back looking the same; null: not checked).
+Each open keep of the film (bin/vh versions keep) is held against B: its version's track over its span (held, held_close,
+broken or unverified), whatever was asked.
 --json: docs/project-format.md (版本) has every field. Exit: 0 audited, whatever it found · 1 a version or file that is not
 there, ffmpeg failed · 2 usage, no project, an unreadable record.
 """
@@ -195,7 +197,13 @@ def psnr_run(fa, va, fb, vb, t0, n, tmp):
     return out[:n]
 
 
-def picture(fa, pa, fb, pb, PA, PB, spans, allow, story, level, min_psnr, tmp):
+def meets(only, t0, t1):
+    """Does the time t0–t1 meet one of only's spans (None: everything)?"""
+    return only is None or any(Fraction(s).limit_denominator(10**6) < t1 and t0 < Fraction(e).limit_denominator(10**6) for s, e in only)
+
+
+def picture(fa, pa, fb, pb, PA, PB, spans, allow, story, level, min_psnr, tmp, only=None):
+    """only: the spans (seconds) to compare, the rest left out (a keep's span); None, the whole film."""
     va, vb = pa["video"], pb["video"]
     res = {"verdict": None, "exact": False, "asked": None, "redrawn": None, "regions": [], "checked": [], "unverified": []}
     if va is None or vb is None:
@@ -259,9 +267,9 @@ def picture(fa, pa, fb, pb, PA, PB, spans, allow, story, level, min_psnr, tmp):
 
     kind, db = [None] * n, [None] * n
     for k in range(n):
-        if proven[k]:
-            kind[k] = "same"
-    todo = [k for k in range(n) if not proven[k]]
+        if proven[k] or not meets(only, Fraction(k) / fps, Fraction(k + 1) / fps):
+            kind[k] = "same" if proven[k] else "out"
+    todo = [k for k in range(n) if kind[k] is None]
     decoded = [False] * n
     if todo and level == "full":
         passes, cur = [], None
@@ -276,7 +284,7 @@ def picture(fa, pa, fb, pb, PA, PB, spans, allow, story, level, min_psnr, tmp):
             got = psnr_run(fa, va, fb, vb, float(times[a] - Fraction(1, 2) / fps), b - a + 1, tmp)
             for i, v in enumerate(got):
                 k = a + i
-                if proven[k]:
+                if kind[k] is not None:   # proven, or left out
                     continue
                 decoded[k] = True
                 db[k] = v
@@ -285,14 +293,14 @@ def picture(fa, pa, fb, pb, PA, PB, spans, allow, story, level, min_psnr, tmp):
         if kind[k] is None:
             kind[k] = "unchecked"
     # regions: the frames that are not the same, by kind and where
-    marks = [None if kind[k] == "same" else (kind[k],) + where(k) for k in range(n)]
+    marks = [None if kind[k] in ("same", "out") else (kind[k],) + where(k) for k in range(n)]
     for a, b, (kd, wh, sp) in runs(marks):
         r = {"seconds": [secs(Fraction(a) / fps), secs(Fraction(b + 1) / fps)], "frames": [a, b], "where": wh, "kind": kd, "in_span": sp}
         vals = [db[k] for k in range(a, b + 1) if db[k] is not None]
         if vals:
             r["psnr"] = "inf" if min(vals) == math.inf else round(min(vals), 2)
         res["regions"].append(r)
-    how = ["packets" if proven[k] else "decoded" if decoded[k] else None for k in range(n)]
+    how = [None if kind[k] == "out" else "packets" if proven[k] else "decoded" if decoded[k] else None for k in range(n)]
     res["checked"] = [{"seconds": [secs(Fraction(a) / fps), secs(Fraction(b + 1) / fps)], "frames": [a, b], "how": h} for a, b, h in runs(how)]
     whys = {"differ": "the packets differ here; not decoded (--level packets)",
             "after": "the same packets, after frames that changed (they may lean on them); not decoded (--level packets)",
@@ -335,7 +343,8 @@ def levels(fa, aa, fb, ab, tmp):
     return read("a.txt"), read("b.txt"), read("r.txt")
 
 
-def sound(fa, pa, fb, pb, PA, PB, spans, allow, level, tmp):
+def sound(fa, pa, fb, pb, PA, PB, spans, allow, level, tmp, only=None):
+    """only: as picture's."""
     aa, ab = pa["audio"], pb["audio"]
     if aa is None and ab is None:
         return None
@@ -400,12 +409,12 @@ def sound(fa, pa, fb, pb, PA, PB, spans, allow, level, tmp):
 
     kind, snr, decoded = [None] * nw, [None] * nw, [False] * nw
     for k in range(nw):
-        if win_proven[k]:
-            kind[k] = "same"
-    if level == "full" and not all(win_proven):
+        if win_proven[k] or not meets(only, k * WINDOW, (k + 1) * WINDOW):
+            kind[k] = "same" if win_proven[k] else "out"
+    if level == "full" and any(x is None for x in kind):
         la, lb, lr = levels(fa, aa, fb, ab, tmp)
         for k in range(nw):
-            if win_proven[k]:
+            if kind[k] is not None:   # proven, or left out
                 continue
             if k < min(len(la), len(lb), len(lr)):
                 a, b, r = la[k], lb[k], lr[k]
@@ -423,14 +432,14 @@ def sound(fa, pa, fb, pb, PA, PB, spans, allow, level, tmp):
     for k in range(nw):
         if kind[k] is None:
             kind[k] = "unchecked"
-    marks = [None if kind[k] == "same" else (kind[k],) + where(k) for k in range(nw)]
+    marks = [None if kind[k] in ("same", "out") else (kind[k],) + where(k) for k in range(nw)]
     for a, b, (kd, wh, sp) in runs(marks):
         r = {"seconds": [secs(a * WINDOW), secs(min((b + 1) * WINDOW, length))], "where": wh, "kind": kd, "in_span": sp}
         vals = [snr[k] for k in range(a, b + 1) if snr[k] is not None]
         if vals:
             r["snr"] = min(vals)
         res["regions"].append(r)
-    how = ["packets" if win_proven[k] else "decoded" if decoded[k] else None for k in range(nw)]
+    how = [None if kind[k] == "out" else "packets" if win_proven[k] else "decoded" if decoded[k] else None for k in range(nw)]
     res["checked"] = [{"seconds": [secs(a * WINDOW), secs(min((b + 1) * WINDOW, length))], "how": h} for a, b, h in runs(how)]
     why = "the packets differ here; not decoded (--level packets)" if level == "packets" else "this sound could not be decoded to compare"
     res["unverified"] = [{"seconds": [secs(a * WINDOW), secs(min((b + 1) * WINDOW, length))], "why": why}
@@ -511,6 +520,34 @@ def revision(project, rid, listing):
     return j, [tuple(span)], sides, problems
 
 
+def keep_check(project, k, by, fb, pb, kb, cache, level, min_psnr, tmp):
+    """Does B hold keep k (tools/keeps.py)? Its version's track over its span, against B's: held, held_close, broken or
+    unverified, the regions that are not the same and why. cache: {file: (probe, packets)}, A's and B's in it already."""
+    base = {f: k.get(f) for f in ("id", "film", "track", "seconds", "version", "lasts", "said")}
+    v = by.get(k.get("version")) or {}
+    if v.get("state") not in ("current", "kept") or not v.get("file"):
+        return dict(base, status="unverified", regions=[],
+                    why=f"{k.get('version')}, the version kept, is not in the project ({v.get('state') or 'not in the versions record'})")
+    fk = (Path(project) / v["file"]).resolve()
+    if fk == Path(fb).resolve():
+        return dict(base, status="held", regions=[], why=None)
+    if fk not in cache:
+        pk = probe(fk)
+        cache[fk] = (pk, packets(fk, [pk["video"], pk["audio"]]))
+    pk, kk = cache[fk]
+    of = lambda kx, p, kind: kx.get((p[kind] or {}).get("index"), [])   # noqa: E731
+    only = [tuple(k["seconds"])] if k.get("seconds") else None
+    if k.get("track") == "picture":
+        res, _ = picture(fk, pk, fb, pb, of(kk, pk, "video"), of(kb, pb, "video"), [], set(), None, level, min_psnr, tmp, only=only)
+    else:
+        res = sound(fk, pk, fb, pb, of(kk, pk, "audio"), of(kb, pb, "audio"), [], set(), level, tmp, only=only)
+    if res is None:
+        return dict(base, status="unverified", regions=[], why=f"neither {k.get('version')} nor B has sound")
+    status = {"differs": "broken", "unverified": "unverified"}.get(res["verdict"]) or ("held" if res["exact"] else "held_close")
+    return dict(base, status=status, regions=[{x: g[x] for x in ("seconds", "frames", "kind", "psnr", "snr") if x in g} for g in res["regions"]],
+                why="; ".join(u["why"] for u in res["unverified"] if u.get("why")) or None)
+
+
 def audit(project, a, b, spans, change, level, min_psnr, listing=None, rev=None, problems=()):
     import versions as V
     allow = {"picture", "sound"} if change == "both" else {change}
@@ -521,7 +558,7 @@ def audit(project, a, b, spans, change, level, min_psnr, listing=None, rev=None,
     out = {"version": 1, "project": str(project), "level": level, "a": None, "b": None,
            "revision": None if rev is None else {"id": rev.get("id"), "said": rev.get("text"), "target": rev.get("target")},
            "asked": {"seconds": [[secs(s), secs(e)] for s, e in spans], "change": sorted(allow), "said": None if rev is None else rev.get("text")},
-           "timeline": {"same": True, "notes": []}, "picture": None, "sound": None, "seek": []}
+           "timeline": {"same": True, "notes": []}, "picture": None, "sound": None, "keeps": [], "seek": []}
     (fa, ia), (fb, ib) = a, b
     if problems:   # a review copy that is gone or changed: nothing here can be said of the cuts the person saw
         why = "; ".join(problems)
@@ -536,9 +573,14 @@ def audit(project, a, b, spans, change, level, min_psnr, listing=None, rev=None,
     story = chain(record, ia, ib)
     ka, kb = packets(fa, [pa["video"], pa["audio"]]), packets(fb, [pb["video"], pb["audio"]])
     of = lambda k, p, kind: k.get((p[kind] or {}).get("index"), [])   # noqa: E731
+    import keeps as K
+    film = (by.get(ib) or by.get(ia) or {}).get("film")
+    open_keeps = K.open_keeps(project, film) if film else []   # ValueError: a keeps record that cannot be read
     with tempfile.TemporaryDirectory(prefix="vh-audit-") as tmp:
         pic, frames = picture(fa, pa, fb, pb, of(ka, pa, "video"), of(kb, pb, "video"), spans, allow, story, level, min_psnr, tmp)
         snd = sound(fa, pa, fb, pb, of(ka, pa, "audio"), of(kb, pb, "audio"), spans, allow, level, tmp)
+        cache = {Path(fa).resolve(): (pa, ka), Path(fb).resolve(): (pb, kb)}
+        out["keeps"] = [keep_check(project, k, by, fb, pb, kb, cache, level, min_psnr, tmp) for k in open_keeps]
     for k, f, i, p in (("a", fa, ia, pa), ("b", fb, ib, pb)):
         v, s = p["video"], p["audio"]
         out[k] = {"file": rel(project, f), "version": i, "made_by": (by.get(i) or {}).get("made_by"), "duration": None if p["duration"] is None else secs(p["duration"]),
@@ -596,6 +638,11 @@ def say(res):
             bits.append(f"not told: {u['why']}")
         verdict = t["verdict"] + (" (exact)" if t["verdict"] == "unchanged" and t["exact"] else " (encoded again in parts)" if t["verdict"] == "unchanged" else "")
         lines.append(f"  {name}: {verdict}" + (": " + "; ".join(bits) if bits else ", the same throughout"))
+    for k in res.get("keeps") or []:
+        what = f"{k['version']}'s {k['track']}" + (f" {k['seconds'][0]:.2f}–{k['seconds'][1]:.2f} s" if k.get("seconds") else "")
+        bits = [f"{r['seconds'][0]:.2f}–{r['seconds'][1]:.2f} s {r['kind']}" for r in k["regions"] if r.get("seconds")]
+        lines.append(f"  keep {k['id']} ({what}, “{k['said']}”): {k['status'].replace('_', ', ')}" + (": " + "; ".join(bits) if bits else "")
+                     + (f" ({k['why']})" if k.get("why") else ""))
     if res["seek"]:
         lines.append("  to look at: " + ", ".join(f"{s['t']:.2f} s ({s['track']})" for s in res["seek"][:8]) + (" …" if len(res["seek"]) > 8 else ""))
     return lines
