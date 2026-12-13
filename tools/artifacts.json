@@ -778,7 +778,7 @@
    "purpose": "把一条反馈、要复审的时间范围和两版成片绑在一起",
    "made_by": "app",
    "writers": [],
-   "readers": ["status"],
+   "readers": ["status", "versions"],
    "required": null,
    "version_key": "version",
    "schema": "tools/schemas/review-revision.schema.json",

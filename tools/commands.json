@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 11,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, gate --confirm, status.review.plan versioned plan rounds in artifacts read, and pace --listen. 11: new --samples lists built-in showcases and new --sample starts a project with editable shots.",
+  "interface": 12,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, gate --confirm, status.review.plan versioned plan rounds in artifacts read, and pace --listen. 11: new --samples lists built-in showcases and new --sample starts a project with editable shots. 12: versions audit compares two cuts and binds review copies to the verified source bytes.",
   "stages": [
     {
       "id": "env",
@@ -2548,11 +2548,12 @@
     },
     {
       "name": "versions",
-      "summary": "Every film render and patch made in a project, one version each; compare two at a time t, or make an earlier one current again.",
-      "when": "comparing a fix with the film before it, or going back",
+      "summary": "Every film render and patch made in a project, one version each; compare two at a time t, audit what changed between two, or make an earlier one current again.",
+      "when": "comparing a fix with the film before it, checking a fix changed only what was asked, or going back",
       "stages": ["8", "7"],
       "reads": [
-        "<project>/out/versions/versions.json"
+        "<project>/out/versions/versions.json",
+        "<project>/out/review/revisions/<id>.json and its two copies (audit --revision)"
       ],
       "writes": [
         "<project>/out/check/versions/<vA>-<vB>-t<s>.png (compare)",
@@ -2567,12 +2568,25 @@
             "frame at --t of two versions side by side or as a wipe PNG, with the PSNR (from the encoded films);",
             "use: an earlier version is the current film again, the one there now kept (tools/versions.py)"
           ]
+        },
+        {
+          "synopsis": "versions audit <project> <A> <B> [--span s-e]... [--change picture|sound|both] [--level packets|full] [--min-psnr 40] [--json] | versions audit <project> --revision <id> [--change ...] [--level ...] [--json]",
+          "text": [
+            "what changed between two cuts (versions or video files), picture and sound apart: where, against",
+            "the seconds asked to change (--span, or a review revision's), what was drawn again only to reach",
+            "the keyframes, sound moved or encoded again, and what could not be told; the packets first, then",
+            "decoding where they differ; read only, exit 0 whatever it found (tools/versions_audit.py)"
+          ]
         }
       ],
       "subcommands": [
         {
           "name": "compare",
           "summary": "two versions' frame at t, side by side or as a wipe, with the PSNR"
+        },
+        {
+          "name": "audit",
+          "summary": "what changed between two cuts, picture and sound apart, against what was asked"
         },
         {
           "name": "use",

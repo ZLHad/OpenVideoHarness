@@ -67,6 +67,7 @@ import { commit, moveBeside, there } from "./versions.mjs";   // the project's v
 import { findTable, readTable, tidyShots } from "./shot_source.mjs";   // the project's shot table (tools/shot_source.py's mirror)
 import { frameFrom } from "./timegrid.mjs";                           // seconds to frames (tools/timegrid.py)
 import { concatChunks } from "./join.mjs";                            // the pieces joined, one DTS step a frame
+import { compareTracks, hashPackets } from "./tracks.mjs";             // the other tracks against the film's, packet by packet
 import { allFacts, build as buildEdit, chaptersOf, differences, editProject, shotsOf } from "./edit.mjs";   // edit lists (engines/EDIT.md)
 
 process.stdout.on("error", (e) => { if (e.code !== "EPIPE") throw e; });
@@ -434,6 +435,17 @@ for (let i = 0; i < N && i < newP.length; i++) {
   if (oldP[i][5] === newP[i][5] && oldP[i][1] === newP[i][1] && oldP[i][2] === newP[i][2]) same++; else moved++;
 }
 if (moved) failures.push(`${moved} packet(s) outside frames ${winList} are not the film's own (bytes or times)`);
+// the sound and subtitle tracks put back: the film's own packets at the film's own times (the same bytes later would play
+// out of step with the picture, and a check of the bytes alone would not see it)
+const trackNames = others.map((s, i) => { const kind = { audio: "sound", subtitle: "subtitle" }[s.codec_type] || s.codec_type || "other";
+  const n = others.filter((x, j) => j <= i && x.codec_type === s.codec_type).length;
+  return `${kind} track${others.filter((x) => x.codec_type === s.codec_type).length > 1 ? ` ${n}` : ""}`; });
+let trackProblems = [];
+if (others.length) {
+  try { trackProblems = compareTracks(hashPackets(film, others.map((s) => `0:${s.index}`)), hashPackets(joined, others.map((_, i) => `0:${i + 1}`)), trackNames); }
+  catch (e) { trackProblems = [`the ${trackNames.join(" and ")} could not be compared with the film's: ${e.message}`]; }
+  failures.push(...trackProblems);
+}
 // decoded, one GOP either side of each window: the same pixels outside them, no decode errors
 const around = [];
 for (const w of wins) { const w0 = Math.max(0, w.A - gop), w1 = Math.min(N, w.B + gop), l = around[around.length - 1]; if (l && w0 <= l[1]) l[1] = Math.max(l[1], w1); else around.push([w0, w1]); }
@@ -488,6 +500,7 @@ if (o.verify === "full") {
 const secs2 = (Date.now() - T0) / 1000;
 console.log(`  frames: ${after.length} (the film: ${N})${after.length === N ? " ✓" : " ✗"}`);
 console.log(`  packets outside ${winList}: ${same} the film's own${moved ? `, ${moved} not ✗` : " ✓"}; decoded ${around.map(([x, y]) => span(x, y - 1)).join(", ")} around the joins: ${pixDiff ? `${pixDiff} frames differ ✗` : "the same pixels outside the new frames (PSNR ∞) ✓"}${decErr ? " · decode errors ✗" : ", no decode errors ✓"}`);
+if (others.length) console.log(`  ${trackNames.join(", ")}: ${trackProblems.length ? "not the film's own ✗" : "the film's own packets at the film's own times ✓"}`);
 if (!psnrErr.length) console.log(`  against the film: frames ${askedList} ${askedP.length ? `${fmt(Math.min(...askedP))}–${fmt(Math.max(...askedP))} dB` : "—"} (what changed)` +
   (kept.length ? `; frames drawn again only to reach the keyframes at least ${fmt(minKept)} dB${minKept >= o.minPsnr ? " ✓" : " ✗"}` : ""));
 if (o.verify === "full") console.log(`  the whole new film decodes${failures.some((f) => f.startsWith("decoding the whole")) ? " with errors ✗" : " without an error ✓"}`);
