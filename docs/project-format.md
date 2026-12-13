@@ -118,8 +118,8 @@ OpenVideoHarness 做出来的每支片子是一个文件夹，这个文件夹就
 仅在用户要先看方案、客户端支持逐版确认时，对常规制作和精制影片使用 `bin/vh gate <项目> 1 --init --plan`。已有普通关卡、快速制作、已明确的用户豁免照原规则。发布和读状态都由 Core 负责。客户端以 `bin/vh version --json` 的 `interface >= 10` 判断能力，旧版可继续普通审阅，遇到逐版页应提示更新。
 
 - 先填 BRIEF 的大纲和规格。方案页保留 `plan_review: true`。可用 `references` 字符串数组说明分别借鉴了什么，`cost_note` 说明费用和缺项，`revision_note` 说明本版修改。只有一个提案时用 `decisions: []`。有选项时，每项决定及选项都应有独立的字符串 id。
-- `bin/vh gate <项目> 1 --page` 检查通过才发布。Core 在 `out/review/.plan.json` 记下本轮、各版的大纲、相关规格和校验值。校验值包含发布随机数、轮次、展开 include 后的方案、所示大纲与本片内关键帧的文件摘要。原稿或图片替换后旧确认不能代替新稿确认。同一轮同样内容重新发布不会清空人的选择。改稿请用 1b、1c 等新轮次，保留旧文件和原图方便回看。
-- `bin/vh status <项目> --json` 和 `--light` 的 `review.plan` 无逐版确认时为空，否则带 `round`、`version`（64 位十六进制串，未发布或失效时可为空）和 `state`。状态依次可能是 `draft`（未发布）、`waiting`（等本人）、`revise`（要求修改）、`approved`（确认）或 `stale`（内容或版本失效）。只有当前已发布、尚待本人确认的页接受新决定，暂停时除外。
+- `bin/vh gate <项目> 1 --page` 检查通过才发布。Core 在 `out/review/.plan.json` 记下本轮、各版的大纲、相关规格和校验值。校验值绑定发布随机数、轮次、展开 include 后的方案、所示大纲和规格，以及本片内的选项帧、分镜帧、素材与封面、样片和附件的文件内容。外部 HTTP(S) 链接只核对网址，不下载。更改大纲时间、输出规格、画幅或观看场景需重审。改片名、补记预算或选定的立意不影响确认，原页保留发布时的标题和立意。同一轮同样内容重新发布不会清空人的选择。改稿请用 1b、1c 等新轮次，保留旧文件和原图方便回看。
+- `bin/vh status <项目> --json` 和 `--light` 的 `review.plan` 无逐版确认时为空，否则带 `round`、`version`（64 位十六进制串，未发布或失效时可为空）和 `state`。状态依次可能是 `draft`（未发布）、`waiting`（等本人）、`revise`（要求修改）、`approved`（确认）或 `stale`（内容或版本失效）。失效原因 `reason` 区分大纲（`outline`）、规格（`spec`）、本地素材（`media`）、页面（`page`）、发布记录（`receipt`）和确认记录不完整（`reply`）。确认记录缺失时先从对应反馈原件恢复本人原话和决定，重复发同一页不能恢复记录。只有当前已发布、尚待本人确认的页接受新决定，暂停时除外。
 - `bin/vh artifacts read <项目> --json` 的 `rounds[]` 在内容可核对时附上 `plan_version`、`plan_outline`、`plan_title`、`plan_output` 和 `plan_concept`。显示的页与状态必须同轮同版本。反馈带 `plan` 时也保留这个对象。历史版本只供回看。没有签名服务，本地文件由有写权限的程序维护，版本号用于防止陈旧提交和误认版本。
 
 沿用下节三份反馈文件和原件路径。客户端和发布命令共用 `out/review/feedback/.submit.lock` 排他锁。提交时核对影片身份、轮次和版本，重试相同请求应返回原件。新式反馈额外带 `"plan": {"version": "<本版标识>", "action": "revise"}` 或 `"action": "approve"`，`defaulted` 一律为空。

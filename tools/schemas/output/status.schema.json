@@ -112,7 +112,8 @@
      "properties": {
       "round": {"type": "string"},
       "version": {"type": ["string", "null"]},
-      "state": {"enum": ["draft", "waiting", "revise", "approved", "stale"]}
+      "state": {"enum": ["draft", "waiting", "revise", "approved", "stale"]},
+      "reason": {"enum": ["outline", "spec", "media", "page", "receipt", "reply"]}
      }
     },
     "unread": {

@@ -43,12 +43,14 @@ def check(p):
             "references": ["Borrow the pacing"], "cost_note": "No new assets"}
     write(out / "gate-3.json", {"summary": "The film", "decisions": []})
 
-    def verify(state, waiting, *, render=1):
+    def verify(state, waiting, *, render=1, reason=None):
         results = []
         for opts in [[], ["--light"]]:
             s = vh("status", p, *opts)
             assert s["waiting_on"] == s["next_step"]["who"] == s["now"]["who"] == waiting, (state, s["now"], s["next_step"], s["next"])
             assert s["review"]["plan"]["state"] == state, (state, s["review"], s["stations"])
+            if reason:
+                assert s["review"]["plan"]["reason"] == reason, s["review"]["plan"]
             if state == "revise":
                 assert "Handled:" in s["next_step"]["do"], s["next_step"]
             results.append(s["review"]["plan"])
@@ -121,23 +123,57 @@ def check(p):
         verify("waiting", "agent")
         (notes / name).unlink()
     frame.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="42" height="36"/>', encoding="utf-8")
-    verify("stale", "agent")
+    verify("stale", "agent", reason="media")
     assert "plan_version" not in vh("artifacts", "read", p)["rounds"][-1]
     vh("gate", p, "1b", "--page")
     changed = verify("waiting", "person")
     assert changed != latest
     write(out / "revised.json", dict(card, title="A new direction"))
-    verify("stale", "agent")
+    verify("stale", "agent", reason="page")
+    # Every local file on the page is part of the decision. External URLs are never fetched.
+    files = [p / name for name in ("pitch.mp4", "poster.jpg", "music.wav", "still.png", "notes.pdf", "cut.mov", "board.webm")]
+    for path in files:
+        path.write_bytes(b"first")
+    assets = [{"path": "pitch.mp4", "poster": "poster.jpg"}, {"path": "music.wav"}, {"path": " still.png "},
+              {"path": "https://example.invalid/reference.jpg"}]
+    write(out / "revised.json", dict(card, title="A new direction", film="cut.mov", animatic="board.webm",
+                                     assets=assets, appendix=[{"path": "notes.pdf"}]))
     vh("gate", p, "1b", "--page")
     accepted = verify("waiting", "person")
     name = reply("1b", accepted, "approve", {"opening": "B"})
-    verify("stale", "agent")
+    verify("stale", "agent", reason="reply")
+    review.write_text(old + f"## Gate 1b\n- See out/review/feedback/{name}\n- Verbatim: B\n- Decided: B\n", encoding="utf-8")
+    verify("stale", "agent", reason="reply")
     review.write_text(old + f"## Review desk feedback · Gate 1b · now\n- Page: out/review/feedback/{name}\n"
                       "- Verbatim: B\n- Decided: Approved this plan.\n", encoding="utf-8")
     verify("approved", "agent", render=0)
     assert vh("status", p)["review"]["unread"][0]["file"].endswith(name)
     write(notes / ".consumed", {"files": [note, name]})
     assert not vh("status", p)["review"]["unread"]
+    for path in files:
+        st = path.stat()
+        path.write_bytes(b"other")
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+        result = vh("status", p, "--light")["review"]["plan"]
+        assert (result["state"], result.get("reason")) == ("stale", "media"), (path, result)
+        path.write_bytes(b"first")
+    files[1].unlink()
+    verify("stale", "agent", reason="media")
+    files[1].write_bytes(b"first")
+    # Administrative edits never retroactively change the title/concept on the signed-off page.
+    updated = (body.replace("Moon", "Pier").replace("A tide", "By the pier").replace("## Spec", "## Spec\n- Budget: $5")
+               + "\n## Content\n- Concept: The choice we just made\n")
+    br.write_text(updated, encoding="utf-8")
+    assert verify("approved", "agent", render=0) == accepted
+    vh("gate", p, "1b", "--page")
+    assert verify("approved", "agent", render=0) == accepted
+    snapshot = next(r for r in vh("artifacts", "read", p)["rounds"] if r["id"] == "1b")
+    assert snapshot["plan_title"] == "A tide" and snapshot["plan_concept"] == "", snapshot
+    for changed, reason in [(updated.replace("0–4 s", "0–5 s"), "outline"),
+                            (updated.replace("## Spec", "## Spec\n- Output: portrait"), "spec")]:
+        br.write_text(changed, encoding="utf-8")
+        verify("stale", "agent", reason=reason)
+    br.write_text(body.replace("Moon", "Pier"), encoding="utf-8")
     vh("gate", p, "3", "--page")
     verify("approved", "person", render=0)
     br.write_text(body, encoding="utf-8")

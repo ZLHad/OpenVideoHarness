@@ -76,6 +76,11 @@ def taken(project):
     return {n: (info.get(n) if isinstance(info.get(n), dict) else {}) for n in consumed(project, d)}
 
 
+def per_submission(item):
+    """Older clients let the assistant write a single decision in the gate's own section."""
+    return item.get("decision_scope") == "submission" or isinstance(item.get("plan"), dict)
+
+
 def answered(project, review_text=None, *, require_words=False):
     """Names of the submissions whose REVIEW.md section (the one naming the .json) has a 定了: an agent read it
     and wrote what was decided, however it read it."""
@@ -85,30 +90,38 @@ def answered(project, review_text=None, *, require_words=False):
             review_text = G.strip_comments(G.read(Path(project) / "REVIEW.md"))
         except OSError:
             return set()
-    out, handled = set(), set()
+    out, handled, legacy = set(), set(), set()
     for _title, lines in G.sections(review_text)[1:]:
         # A decision can mention a different submission. Only the page/original line identifies the one it settles.
-        refs, legacy = set(), set()
+        refs, mentions = set(), set()
         for line, code in lines:
             if code or "out/review/feedback/" not in line:
                 continue
             names = re.findall(r"out/review/feedback/([^`\s)]+\.json)", line)
             if re.match(r"^\s*(?:[-*+]\s*)?(?:页面|Page|反馈原件|the original)(?:[：:]|\s)", line, re.I):
                 refs.update(names)
-            elif not re.match(r"^\s*(?:[-*+]\s*)?(?:定了|Decided|原话|Verbatim|改了|Changed)\s*[：:]", line, re.I):
-                legacy.update(names)
-        if not (refs or legacy):
+            else:
+                mentions.update(names)
+        if not (refs or mentions):
             continue
         decided, said = G.record(lines)
         if decided and (said or not require_words):
-            out.update(refs or legacy)
+            # A plan approval needs the explicit original-file field, not a passing
+            # mention of its name. Older ordinary clients did not always emit it.
+            if len(refs) == 1:
+                out.update(refs)
+            if not require_words:
+                legacy.update((mentions | refs) - out)
         elif not require_words and refs and any(not code and (m := re.match(r"^\s*[-*+]\s+(?:已处理|Handled)\s*[：:]\s*(.+)", line, re.I))
                           and G.says(m.group(1)) for line, code in lines):
             # A response to a change closes just this note. It never decides gate ①.
             handled.update(refs)
-    if handled:
-        out.update(f.name for f, item in _records(project) if f.name in handled
-                   and isinstance(item.get("plan"), dict) and item["plan"].get("action") == "revise")
+    if handled or legacy:
+        for f, item in _records(project):
+            if f.name in handled and isinstance(item.get("plan"), dict) and item["plan"].get("action") == "revise":
+                out.add(f.name)
+            if f.name in legacy and not per_submission(item):
+                out.add(f.name)
     return out
 
 
@@ -123,7 +136,7 @@ def pending(records, took, decisions):
         if f.name in took:
             if took[f.name].get("t"):
                 handed.add(rid)
-            if f.name not in decisions:
+            if f.name not in decisions and per_submission(j):
                 unrecorded.append(rid)
         elif f.name not in decisions or (isinstance(j.get("plan"), dict) and j["plan"].get("action") == "approve"):
             # A version approval is recorded with the person's reply. A listening assistant still needs it once.
