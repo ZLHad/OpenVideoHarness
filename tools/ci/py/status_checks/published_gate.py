@@ -1,5 +1,4 @@
 """Ordinary gate 1 uses the same version and approval on both status routes, check and render."""
-import json
 import os
 from pathlib import Path
 import sys
