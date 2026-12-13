@@ -4,7 +4,8 @@ audit_checks() {   # bin/vh versions audit on cuts made the way patch makes them
   # again to the keyframes, the rest, also when B was saved as another file; sound the same packet for packet, encoded again,
   # moved, gone, changed in or beside a span, channels swapped, 40 ms short, another track played first; a picture shown
   # turned, tagged otherwise, at uneven times; a timeline that differs; revisions made as a client makes them, and ones that
-  # name a version, that changed, that say they are another; the packets alone; the failures; and the lines a person reads
+  # name a version, that changed, that say they are another; the packets alone; the failures; and the lines a person reads.
+  # Then bin/vh versions keep on the same cuts
   local t p a rc
   if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then skip "bin/vh versions audit" "needs ffmpeg and ffprobe"; return; fi
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX"); t=$(cd "$t" && pwd)
@@ -35,5 +36,10 @@ audit_checks() {   # bin/vh versions audit on cuts made the way patch makes them
       ok "versions audit: bin/vh says what changed, where, and where to look" ;;
     *) bad "bin/vh versions audit (exit $rc): $(printf '%s' "$a" | tail -c 600)" ;;
   esac
+  # bin/vh versions keep (last: it ends with a keeps record that cannot be read): added, listed, held against each cut, the
+  # versions they hold kept from pruning, a full disk and bin/vh clean, ended, and the failures
+  a=$(python3 "$ROOT/tools/ci/py/audit_checks/keeps_cases.py" "$p" </dev/null 2>&1)
+  [ "$a" = ok ] && ok "versions keep: a span of picture or the sound as one version has it, with the person's words; audit holds each open keep of the film against B (held, held_close, broken where it changed, unverified when it cannot tell), a patch saved as another file and a review's copies too, and says when which keeps hold cannot be told; the version a keep holds stays through OVH_KEEP_VERSIONS=0 and bin/vh clean, the current film beside another final too; round-over does not end a keep for the film; ended keeps stay in the record and hold nothing; a record that is not whole stops add, end, patch, pruning and clean, and audit says it cannot tell" \
+    || bad "versions keep: $(printf '%s' "$a" | tail -c 1500)"
   rm -rf "$t"
 }

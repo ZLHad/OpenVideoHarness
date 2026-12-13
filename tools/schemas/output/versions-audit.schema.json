@@ -15,6 +15,7 @@
   "timeline",
   "picture",
   "sound",
+  "keeps",
   "seek"
  ],
  "properties": {
@@ -167,6 +168,152 @@
      },
      "kind": {
       "type": "string"
+     }
+    }
+   }
+  },
+  "keeps": {
+   "type": "object",
+   "description": "The open keeps (bin/vh versions keep) that hold for the film B is a cut of: by from, either way, and a path the film had.",
+   "required": [
+    "known",
+    "why",
+    "items"
+   ],
+   "properties": {
+    "known": {
+     "type": "boolean",
+     "description": "Whether which keeps hold for B could be told. false: neither cut is tied to a film, a review copy's version cannot be told, or a keeps or versions record cannot be read; items may then be short, and empty is not none."
+    },
+    "why": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "Why known is false; null when it is true."
+    },
+    "items": {
+     "type": "array",
+     "description": "Each open keep of the film B is a cut of (tools/keeps.py) held against B: its version's track over its span.",
+     "items": {
+      "type": "object",
+      "required": [
+       "id",
+       "film",
+       "track",
+       "seconds",
+       "version",
+       "lasts",
+       "said",
+       "status",
+       "regions",
+       "why"
+      ],
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "film": {
+        "type": "string"
+       },
+       "track": {
+        "enum": [
+         "picture",
+         "sound"
+        ]
+       },
+       "seconds": {
+        "anyOf": [
+         {
+          "type": "null"
+         },
+         {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         }
+        ]
+       },
+       "version": {
+        "type": "string"
+       },
+       "lasts": {
+        "enum": [
+         "film",
+         "round"
+        ]
+       },
+       "said": {
+        "type": "string"
+       },
+       "status": {
+        "enum": [
+         "held",
+         "held_close",
+         "broken",
+         "unverified"
+        ],
+        "description": "held: the same packets, samples or pixels; held_close: a small difference by PSNR or level (look or listen); broken: changed, regions say where; unverified: why says why."
+       },
+       "regions": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": [
+          "kind"
+         ],
+         "properties": {
+          "seconds": {
+           "type": [
+            "array",
+            "null"
+           ],
+           "items": {
+            "type": "number"
+           }
+          },
+          "frames": {
+           "type": [
+            "array",
+            "null"
+           ],
+           "items": {
+            "type": "integer"
+           }
+          },
+          "kind": {
+           "enum": [
+            "close",
+            "changed",
+            "unchecked",
+            "gone",
+            "added",
+            "moved"
+           ]
+          },
+          "psnr": {
+           "type": [
+            "number",
+            "string"
+           ]
+          },
+          "snr": {
+           "type": "number"
+          },
+          "why": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "why": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
      }
     }
    }

@@ -1145,7 +1145,8 @@ def writes_problems(t, commands):
 TREE_PATHS = {"deliver-record": ["out/x.upload.mp4.deliver.json"]}
 TREE_BODIES = {"out/x.upload.mp4.deliver.json": '{"output": "x.upload.mp4", "master": "finalx.mp4"}\n',
                "out/versions/versions.json": '{"version": 1, "next": 1, "versions": [], "events": []}\n',
-               "assets/ledger.json": '{"v": 1, "assets": [], "events": []}\n'}
+               "assets/ledger.json": '{"v": 1, "assets": [], "events": []}\n',
+               ".ovh/keeps.json": '{"version": 1, "next": 1, "keeps": []}\n'}   # unreadable, clean would keep every earlier version
 ALONE = "out/final/"   # tools/clean.py takes out/final*.<video> as the film only when out/final/ has none: these go in a tree of their own
 
 

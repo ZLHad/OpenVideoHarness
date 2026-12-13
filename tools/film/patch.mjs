@@ -242,6 +242,26 @@ for (const [a, b] of asked) {
 }
 const span = (x, y) => `${x}–${y}`, list = (xs) => xs.map(([x, y]) => span(x, y)).join(", ");
 const askedList = list(asked), winList = wins.map((w) => span(w.A, w.B - 1)).join(", "), nDrawn = wins.reduce((s, w) => s + w.B - w.A, 0);
+// what a person said must stay (bin/vh versions keep, .ovh/keeps.json): frames asked for inside an open picture keep of this
+// film are refused before anything is drawn. The film is every version this one ties to (tools/keeps.py for_film: by from,
+// either way, and a path they share), so a patch saved as another file is still held. Frames drawn again only to reach the
+// keyframes may cross one: they must come back as they were (the PSNR check below), and bin/vh versions audit says whether
+// the keep held. A keeps record that cannot be read stops the patch: whether these frames were said to stay cannot be told
+if (project && fs.existsSync(path.join(project, ".ovh", "keeps.json"))) {
+  const PYTHON = process.env.OVH_PYTHON || (process.platform === "win32" ? "python" : "python3");
+  const r = spawnSync(PYTHON, [path.join(HERE, "..", "keeps.py"), "_for", project, film], {
+    encoding: "utf8", maxBuffer: 1 << 24, windowsHide: true, env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" } });
+  let got = null;
+  try { got = r.status === 0 ? JSON.parse((r.stdout || "").trim().split("\n").pop()) : null; } catch { got = null; }
+  if (!got || !Array.isArray(got.keeps))
+    die(`${((r.stderr || "").trim().split("\n").pop() || (r.error && r.error.message) || `tools/keeps.py exit ${r.status}`)}: whether these frames were said to stay cannot be told; patch stops`, 2);
+  const hits = got.keeps.filter((k) => k.track === "picture" && Array.isArray(k.seconds) && k.seconds.length === 2
+    && asked.some(([a, b]) => a / fps < k.seconds[1] - 1e-9 && (b + 1) / fps > k.seconds[0] + 1e-9));
+  if (hits.length)
+    die(`frames ${askedList} reach into what was said to stay: ${hits.map((k) => `${k.id}, ${k.seconds[0]}–${k.seconds[1]} s of ${k.version}'s picture (“${k.said}”)`).join("; ")}` +
+      `${got.why ? ` (${got.why})` : ""}. Name other frames; or, once the person says it may change, end it first: bin/vh versions keep end <project> ${hits[0].id} --how released --said "<their words>"`, 2);
+  if (got.why) console.log(`patch: keeps: ${got.why}; none of the open keeps meets frames ${askedList}`);   // said, not taken for none
+}
 // an edit list's film: every frame the edit list now draws otherwise than the film's was drawn falls inside the windows
 const drawnAbs = (f) => wins.some((w) => f >= w.A + ff0 && f < w.B + ff0);
 if (editRoot) {

@@ -427,7 +427,8 @@ act_project() { # act_project <command> <args…>: into ACT_PROJ, the project th
   local cmd=$1 a d m n base
   ACT_PROJ=""; shift
   case "$cmd:${1:-}" in   # a subcommand is no folder and no project's name (bin/vh history save real, with a project called save)
-    history:save|history:restore|assets:add|assets:remove|assets:credits|versions:compare|versions:use|footage:get|footage:sync|footage:frames|image:gen|image:cutout|bgm:pick|sound:add|sfx:lib|sfx:place|sfx:audition|sfx:pick|scout:topic|scout:channel|scout:post|scout:hot|scout:add|ref:add|web:fetch|web:shot|concept:board|looks:add|strategy:add|cast:add|cast:frames|hf:add|components:add|style:apply|style:check|style:compare|style:gallery|style:register|style:readme|style:list) shift ;;
+    history:save|history:restore|assets:add|assets:remove|assets:credits|versions:compare|versions:use|versions:audit|footage:get|footage:sync|footage:frames|image:gen|image:cutout|bgm:pick|sound:add|sfx:lib|sfx:place|sfx:audition|sfx:pick|scout:topic|scout:channel|scout:post|scout:hot|scout:add|ref:add|web:fetch|web:shot|concept:board|looks:add|strategy:add|cast:add|cast:frames|hf:add|components:add|style:apply|style:check|style:compare|style:gallery|style:register|style:readme|style:list) shift ;;
+    versions:keep) shift; case "${1:-}" in add|list|end) shift ;; esac ;;   # two words before the project
   esac
   for a in "$@"; do
     case $a in -*=*|[A-Za-z_]*=*) a=${a#*=} ;; -*) continue ;; esac
@@ -1375,7 +1376,7 @@ esac
 case "${1:-}" in   # the activity log: every command that works on a project (act_start finds it) but the read-only views
   ""|help|-h|--help|setup|install-skill|settings|pack|sync-agents|types|effort|recipes|doctor|commands|status|activity|know|artifacts|projects|new|words|studio|version) ;;   # new logs once the project is made; studio hands the film to Studio, which logs its own
   components) [ "${2:-}" != add ] || act_start "$@" || true ;;   # list, check and sample touch no project
-  versions) case "${2:-}" in compare|use) act_start "$@" || true ;; esac ;;   # the list is a read-only view
+  versions) case "${2:-}:${3:-}" in compare:*|use:*|keep:add|keep:end) act_start "$@" || true ;; esac ;;   # the list, audit and keep list only read
   sfx) [ "${2:-}" = search ] || act_start "$@" || true ;;   # search only reads
   bgm|sound) case "${2:-}" in pick|add) act_start "$@" || true ;; esac ;;   # search and list only read
   footage) case "${2:-}" in get|sync|frames) act_start "$@" || true ;; esac ;;   # search, files and list only read

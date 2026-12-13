@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 12,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, gate --confirm, status.review.plan versioned plan rounds in artifacts read, and pace --listen. 11: new --samples lists built-in showcases and new --sample starts a project with editable shots. 12: versions audit compares two cuts and binds review copies to the verified source bytes.",
+  "interface": 13,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, gate --confirm, status.review.plan versioned plan rounds in artifacts read, and pace --listen. 11: new --samples lists built-in showcases and new --sample starts a project with editable shots. 12: versions audit compares two cuts and binds review copies to the verified source bytes. 13: versions keep records protected picture ranges or sound, and versions audit reports keeps.",
   "stages": [
     {
       "id": "env",
@@ -2523,7 +2523,8 @@
       "stages": ["8"],
       "reads": [
         "<film.mp4> and its .render.json",
-        "<project>/shots.json, or the page's shots and chapters (an edit list's film: edit.json, its entries and its pages' shots)"
+        "<project>/shots.json, or the page's shots and chapters (an edit list's film: edit.json, its entries and its pages' shots)",
+        "<project>/.ovh/keeps.json (frames asked for in an open picture keep are refused)"
       ],
       "writes": [
         "<project>/out/<name>.mp4 (or --out; in place) and <name>.mp4.render.json",
@@ -2548,16 +2549,18 @@
     },
     {
       "name": "versions",
-      "summary": "Every film render and patch made in a project, one version each; compare two at a time t, audit what changed between two, or make an earlier one current again.",
-      "when": "comparing a fix with the film before it, checking a fix changed only what was asked, or going back",
+      "summary": "Every film render and patch made in a project, one version each; compare two at a time t, audit what changed between two, keep what a person said must stay, or make an earlier one current again.",
+      "when": "comparing a fix with the film before it, checking a fix changed only what was asked, keeping a part as it is, or going back",
       "stages": ["8", "7"],
       "reads": [
         "<project>/out/versions/versions.json",
-        "<project>/out/review/revisions/<id>.json and its two copies (audit --revision)"
+        "<project>/out/review/revisions/<id>.json and its two copies (audit --revision)",
+        "<project>/.ovh/keeps.json (keep, audit)"
       ],
       "writes": [
         "<project>/out/check/versions/<vA>-<vB>-t<s>.png (compare)",
-        "<project>/out/<name>.mp4 and <name>.mp4.render.json, the film's path (use: the version put back) and <project>/out/versions/"
+        "<project>/out/<name>.mp4 and <name>.mp4.render.json, the film's path (use: the version put back) and <project>/out/versions/",
+        "<project>/.ovh/keeps.json (keep add, keep end)"
       ],
       "usage": [
         {
@@ -2575,7 +2578,17 @@
             "what changed between two cuts (versions or video files), picture and sound apart: where, against",
             "the seconds asked to change (--span, or a review revision's), what was drawn again only to reach",
             "the keyframes, sound moved or encoded again, and what could not be told; the packets first, then",
-            "decoding where they differ; read only, exit 0 whatever it found (tools/versions_audit.py)"
+            "decoding where they differ; each open keep of the film held against B; read only, exit 0",
+            "whatever it found (tools/versions_audit.py)"
+          ]
+        },
+        {
+          "synopsis": "versions keep add <project> <vN> --track picture|sound [--seconds s-e] [--lasts film|round] --said \"<their words>\" [--by <who>] [--json] | versions keep list <project> [--all] [--json] | versions keep end <project> <kN> --how released|round-over --said \"<their words>\" [--json]",
+          "text": [
+            "what a person said must stay: a span of a film's picture, or its sound, as version vN has it, for",
+            "the film or this round of changes, with their words (.ovh/keeps.json); while it is open its version",
+            "stays in the project, patch refuses frames asked for in it, audit says whether B holds it; end",
+            "records when, how and their words, nothing is deleted (tools/keeps.py)"
           ]
         }
       ],
@@ -2587,6 +2600,10 @@
         {
           "name": "audit",
           "summary": "what changed between two cuts, picture and sound apart, against what was asked"
+        },
+        {
+          "name": "keep",
+          "summary": "what a person said must stay (a span of picture, or the sound) as one version has it: add, list, end"
         },
         {
           "name": "use",

@@ -5,6 +5,7 @@ usage: bin/vh versions <project> [--json]
        bin/vh versions compare <project> <vA> <vB> --t <seconds> [--wipe [0.5]] [--out f.png] [--json]
        bin/vh versions use <project> <vN>
        bin/vh versions audit <project> <A> <B> [--span s-e]… [--change picture|sound|both] [--level packets|full] [--json]
+       bin/vh versions keep add|list|end <project> …   (bin/vh versions keep -h)
 <project> is a folder (or a file inside it), or a name under $OVH_PROJECTS / projects/ (the date prefix optional).
 
 The record is <project>/out/versions/versions.json. Each render or patch of a video inside a project adds a version: an id
@@ -27,6 +28,8 @@ shots and chapters they cross), an optional --note, and the check record of that
   audit     what changed between two versions or two films, picture and sound apart: where, against the seconds a person
             asked to change (--span), what was drawn again with the keyframes, and what could not be told; packets
             first, decoding only where they differ (tools/versions_audit.py; bin/vh versions audit -h)
+  keep      what a person said must stay: a span of a film's picture, or its sound, as one version has it (.ovh/keeps.json):
+            its version stays in the project, patch refuses frames in it, audit says whether B holds it (tools/keeps.py)
 Earlier films are kept by moving them (no copy, no time): when a render or a patch replaces a film, the one it replaces
 goes to out/versions/<id>/ with its .render.json and its check record. A disk-aware default: the replaced film is kept
 while the disk keeps at least twice its size and 5 GB free after it, and up to OVH_KEEP_VERSIONS (default 3) earlier
@@ -35,10 +38,10 @@ the command's output, its activity note and this record), never deleted. Nothing
 and an output there is refused. A link at the film's path is replaced, never written through. A patch in place goes in
 only over the film it cut (size and time); else it is put beside it. bin/vh clean prunes the kept ones with its own
 rules (a list first; --yes to the Trash; --keep-versions N keeps the newest N of each film). OVH_VERSIONS=off records
-nothing (a render then replaces the film as it did before versions). A video outside a project gets no record.
+nothing and cannot replace a film held by an open keep. A video outside a project gets no record.
 Exit: 0 · 1 a version that is not there or not kept, ffmpeg failed · 2 usage, no project, an unreadable record.
 """
-import json, os, re, shutil, subprocess, sys, tempfile, time
+import contextlib, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 import ovh_filelock, procutil
 
@@ -216,11 +219,40 @@ def state(project, e):
     return "current" if f == e["film"] else "kept"
 
 
-def current_at(project, r, film_rel):
-    """The version whose bytes are at this path now, or None."""
+def same_place(a, b):
+    """Same path, including alternate spellings on a case- or normalization-insensitive disk.
+    Fold only as a filter. On a sensitive disk the two files may be independent. Do not follow a final link."""
+    import unicodedata
+    a, b = os.fspath(a), os.fspath(b)
+    if a == b:
+        return True
+    if unicodedata.normalize("NFD", a).casefold() != unicodedata.normalize("NFD", b).casefold():
+        return False
+    try:
+        return os.path.samestat(os.lstat(a), os.lstat(b))
+    except FileNotFoundError:
+        return False
+
+
+def film_name(project, r, film_rel):
+    """Preserve a film's path even if an external edit changed the bytes at a different spelling of that path."""
+    p = absolute(project, film_rel)
+    return next((e["film"] for e in reversed(r["versions"]) if same_place(absolute(project, e["film"]), p)), film_rel)
+
+
+def current_at(project, r, film_rel, *, kept=False):
+    """The version at this path now, or None. A patch can also read an earlier version in the store."""
+    p = absolute(project, film_rel)
     for e in reversed(r["versions"]):
-        if e.get("file") == film_rel and state(project, e) == "current":
-            return e
+        if e.get("file") and same_place(absolute(project, e["file"]), p):
+            st = state(project, e)
+            if st == "current" or (kept and st == "kept"):
+                return e
+    if kept and inside_store(project, p):   # the record may not yet reflect a move interrupted before write()
+        for e in r["versions"]:
+            if (e.get("file") == e["film"] and same_place(store(project) / e["id"] / Path(e["film"]).name, p)
+                    and state(project, e) in ("gone", "changed") and _kept_fallback(project, e)):
+                return e
     return None
 
 
@@ -328,6 +360,7 @@ def describe_file(project, e):
 
 def adopt(project, r, film_rel, said):
     """A film already at the path with no version of its own: recorded as found, so it is kept like any."""
+    film_rel = film_name(project, r, film_rel)
     for e in r["versions"]:   # an entry that says it is here, but the bytes here are others: those bytes are gone
         if e.get("file") == film_rel and state(project, e) == "changed":
             e["state"], e["file"], e["gone"] = "gone", None, {"at": iso(time.time()), "why": "replaced outside bin/vh render and patch"}
@@ -418,6 +451,13 @@ def make_room(project, r, e, said):
     floor = max(FLOOR, 2 * size)
     why = "OVH_KEEP_VERSIONS is 0: no earlier version stays in the project" if n == 0 else \
         f"not kept: {human(free)} free on that disk, under {human(floor)} (twice its size, at least 5 GB)" if free < floor else None
+    hold = held(project, said, r) if why else {}
+    if why and (hold is None or e.get("id") in hold):   # what a person said to keep stays, whatever the count and the disk
+        keep(project, e, said)
+        if hold is not None:
+            said.append(f"  {e['id']} stays in the project although {why.split(': ')[0] if n == 0 else 'the disk is low'}: "
+                        f"{', '.join(hold[e['id']])} keep{'s' if len(hold[e['id']]) == 1 else ''} it (bin/vh versions keep list)")
+        return
     if why is None:
         keep(project, e, said)
         return
@@ -428,10 +468,71 @@ def make_room(project, r, e, said):
     trash(project, e, why, said)
 
 
+def work(r, vids, held=()):
+    """The ids of every version of the film these versions are cuts of: tied by from, either way, and by a path they share
+    (a render over the film, a patch saved as another file, a film put back are all cuts of it; a film rendered at a path
+    of its own, from nothing, is another). Validate the parents of held cuts too: a missing link can hide an ancestor
+    of a later keep. ValueError on a broken chain. → set of ids (empty when none of vids is in the record)."""
+    by, children, films = {}, {}, {}
+    for e in r.get("versions") or []:
+        by.setdefault(e["id"], []).append(e)
+        films.setdefault(e["film"], []).append(e["id"])
+        if isinstance(e.get("from"), str):
+            children.setdefault(e["from"], []).append(e["id"])
+
+    def entry(i):
+        if len(by[i]) != 1:
+            raise ValueError(f"versions.json: more than one entry for {i}")
+        e = by[i][0]
+        parent = e.get("from")
+        if parent is not None and (not isinstance(parent, str) or parent not in by):
+            raise ValueError(f"versions.json: {i} refers to a missing or invalid version ({parent})")
+        return e
+
+    # Follow only this film's component. Older records may omit from. A trashed cut still joins its neighbours.
+    seen, todo = set(), [v for v in vids if v in by]
+    while todo:
+        i = todo.pop()
+        if i in seen:
+            continue
+        seen.add(i)
+        e = entry(i)
+        if e.get("from") is not None:
+            todo.append(e["from"])
+        todo.extend(children.get(i, []))
+        todo.extend(films.pop(e["film"], []))
+    # The directed parent links cannot loop even when two cuts share the same film path.
+    checked = set()
+    for i in seen | {h for h in held if h in by}:
+        path = set()
+        while i is not None and i not in checked:
+            if i in path:
+                raise ValueError(f"versions.json: circular version history at {i}")
+            path.add(i)
+            i = entry(i).get("from")
+        checked.update(path)
+    return seen
+
+
+def held(project, said=None, record=None):
+    """{version id: [keep ids]}: the versions an open keep holds (tools/keeps.py). None when the keeps record cannot be read:
+    then no version may go, and said hears why."""
+    import keeps
+    try:
+        return keeps.pinned(project, record)
+    except ValueError as e:
+        if said is not None:
+            said.append(f"  {e}: no earlier version goes to the Trash until it can")
+        return None
+
+
 def prune(project, r, film_rel, said, protect=()):
-    """Kept versions of this film beyond OVH_KEEP_VERSIONS, oldest first, to the Trash."""
+    """Kept versions of this film beyond OVH_KEEP_VERSIONS, oldest first, to the Trash; never one an open keep holds."""
     n = keep_count()
-    kept = [e for e in r["versions"] if e["film"] == film_rel and e["id"] not in protect and state(project, e) == "kept"]
+    hold = held(project, said, r)
+    if hold is None:
+        return
+    kept = [e for e in r["versions"] if e["film"] == film_rel and e["id"] not in protect and e["id"] not in hold and state(project, e) == "kept"]
     for e in kept[:max(0, len(kept) - n)]:
         trash(project, e, f"more than {n} earlier version{'s' if n != 1 else ''} of {film_rel} (OVH_KEEP_VERSIONS)", said)
 
@@ -441,7 +542,10 @@ class Refused(Exception):
 
 
 def inside_store(project, p):
-    return project is not None and (place(p).parent == store(project).resolve() or store(project).resolve() in place(p).parents)
+    if project is None:
+        return False
+    versions = store(project).resolve()
+    return any(same_place(d, versions) for d in place(p).parents)
 
 
 def matches(p, expect):
@@ -451,12 +555,35 @@ def matches(p, expect):
     return i is not None and i[0] == expect.get("size") and abs(i[1] - float(expect.get("mtime") or 0)) < 0.002
 
 
-def by_identity(project, r, expect):
-    """The version whose bytes expect describes, wherever they are now (current or kept), or None."""
-    for e in reversed(r["versions"]):
-        if e.get("size") == expect.get("size") and abs((e.get("mtime") or 0) - float(expect.get("mtime") or 0)) < 0.002 \
-                and state(project, e) in ("current", "kept"):
-            return e
+def patch_source(project, r, source, expect, said, pins):
+    """Name the version read by a save-as patch. Other films can share both size and timestamp."""
+    p = Path(source).resolve()
+    owner = project_of(p.parent)
+    if not owner or not same_place(owner, project):
+        return None
+    srel = rel(project, p)
+    if not expect or matches(p, expect):
+        src = current_at(project, r, srel, kept=True)
+        if src or not p.is_file() or inside_store(project, p):
+            return src
+        return adopt(project, r, srel, said)
+    # The source moved while the patch ran. A unique entry at that path, including one since trashed,
+    # still names its lineage. A version restored with "versions use" may have left its store path.
+    stored = inside_store(project, p)
+    origins = [e for e in r["versions"] if same_place(absolute(project, e["film"]), p)
+               or (stored and same_place(store(project) / e["id"] / Path(e["film"]).name, p))]
+    candidates = [e for e in origins if e.get("size") == expect.get("size")
+                  and abs((e.get("mtime") or 0) - float(expect.get("mtime") or 0)) < 0.002]
+    if len(candidates) == 1:
+        return candidates[0]
+    why = f"{srel} changed while the patch ran, and the version it read cannot be identified"
+    if pins and origins:
+        try:
+            if set(pins) & work(r, [e["id"] for e in origins], held=pins):
+                raise Refused(f"{why}: cannot carry its open keeps to a new cut")
+        except ValueError as e:
+            raise Refused(f"{why}: {e}") from e
+    said.append(f"  {why}")
     return None
 
 
@@ -506,23 +633,37 @@ def commit(job, moved=None):
     if job.get("made_by") == "patch" and job.get("expect") and not job.get("source") and not matches(film, job["expect"]):
         raise Refused(f"the film at {rel(project, film) if project else film} is not the one the patch cut from (it changed while the patch "
                       "ran: another render, patch or bin/vh versions use)")
-    if off or project is None:
-        os.replace(new, film)   # a link: the link itself
-        if side:
-            os.replace(side, sidecar_of(film))
-        out["lines"] = [linked] if linked else []
-        return out
-    with Locked(project):
+    # Check before adopt() or load_or_reset() can reassign an id whose original
+    # is still protected. The caller leaves a refused render beside the original.
+    import keeps
+    with Locked(project) if project and (not off or store(project).is_dir()) else contextlib.nullcontext():
+        try:
+            pins = keeps.pinned(project) if project else {}
+        except ValueError as e:
+            raise Refused(str(e)) from e
+        if off or project is None:
+            if pins:
+                current = current_at(project, read(project), rel(project, film))
+                if current and current["id"] in pins:
+                    raise Refused(f"an open keep holds {current['id']}; enable versioning to preserve it before replacing the film")
+            os.replace(new, film)   # a link: the link itself
+            if side:
+                os.replace(side, sidecar_of(film))
+            out["lines"] = [linked] if linked else []
+            return out
         r = load_or_reset(project, said)
         reconcile(project, r)
         film_rel = rel(project, film)
         if job.get("made_by") == "patch" and job.get("expect") and not job.get("source") and not matches(film, job["expect"]):
             raise Refused(f"the film at {film_rel} is not the one the patch cut from (it changed while the patch ran: another render, patch or bin/vh versions use)")
+        src = patch_source(project, r, job["source"], job.get("expect"), said, pins) if job.get("source") else None
         prev = None
         if link:
             said.append(linked)
         elif os.path.lexists(film):
             prev = current_at(project, r, film_rel) or adopt(project, r, film_rel, said)
+            film_rel = prev["film"]   # keep the recorded spelling, including after the original goes into the store
+            film = absolute(project, film_rel)
             make_room(project, r, prev, said)
             if os.path.lexists(film):   # neither kept nor trashed (both failed): stop, the film as it was
                 write(project, r)
@@ -532,16 +673,6 @@ def commit(job, moved=None):
         os.replace(new, film)
         if side:
             os.replace(side, sidecar_of(film))
-        src = None
-        if job.get("source"):
-            sp = place(job["source"])
-            srel = rel(project, sp)
-            if project_of(sp.parent) == project:   # the version the patch read: by its bytes, wherever they are now
-                src = by_identity(project, r, job["expect"]) if job.get("expect") else None
-                if src is None and (not job.get("expect") or matches(sp, job["expect"])):   # still the film the patch read
-                    src = current_at(project, r, srel) or (adopt(project, r, srel, said) if sp.is_file() and not sp.is_symlink() else None)
-                elif src is None:
-                    said.append(f"  {srel} changed while the patch ran, and the film it read is not among the versions: where it came from is not known")
         e = new_entry(project, r, film_rel, job.get("made_by") or "render", note=job.get("note") or None, changed=job.get("changed"))
         e["from"] = (src or prev or {}).get("id")
         if job.get("problems"):
@@ -613,6 +744,10 @@ def entry_view(project, e):
 def listing(project):
     r = read(project)
     vs = [entry_view(project, e) for e in r["versions"]]
+    hold = held(project, record=r) or {}
+    for v in vs:
+        if v["id"] in hold:
+            v["held_by"] = hold[v["id"]]
     cur = {v["film"]: v["id"] for v in vs if v["state"] == "current"}
     kept = sum(v.get("size") or 0 for v in vs if v["state"] == "kept")
     return {"version": 1, "project": str(project), "record": rel(project, store(project) / RECORD), "keep": keep_count(),
@@ -784,11 +919,13 @@ def writer_at(film):
 
 
 def use(project, vid):
+    import keeps
     said = []
     from checkrec import record_path
     with Locked(project):
         r = read(project)
         reconcile(project, r)
+        keeps.pinned(project, r)
         e = next((x for x in r["versions"] if x["id"] == vid), None)
         if e is None:
             raise LookupError(f"no version {vid} (the record has {', '.join(x['id'] for x in r['versions']) or 'none'})")
@@ -838,10 +975,10 @@ def use(project, vid):
             "lines": [f"{vid} is the current film at {e['film']} again" + (f"; {displaced['id']} is kept in {displaced['file']}" if displaced else "")] + said}
 
 
-def mark_trashed(project, files, why):
-    """bin/vh clean moved these files or folders of out/versions to the Trash: their versions say so."""
+def mark_trashed(project, files, why, locked=False):
+    """bin/vh clean moved these files or folders to the Trash: their versions say so. locked: the caller holds Locked."""
     try:
-        with Locked(project):
+        with contextlib.nullcontext() if locked else Locked(project):
             r = read(project)
             gone = {os.path.normpath(rel(project, f)) for f in files}
             hit = False
@@ -892,6 +1029,12 @@ def main(argv):
         try:
             return versions_audit.main(argv[1:])
         except versions_audit.Usage as e:
+            raise Usage(str(e)) from None
+    if argv and argv[0] == "keep":   # its own options and help (tools/keeps.py)
+        import keeps
+        try:
+            return keeps.main(argv[1:])
+        except keeps.Usage as e:
             raise Usage(str(e)) from None
     if not argv or "-h" in argv or "--help" in argv:
         print(__doc__.strip())

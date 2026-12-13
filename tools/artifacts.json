@@ -2200,6 +2200,24 @@
    "doc": "tools/versions.py"
   },
   {
+   "id": "keeps-record",
+   "path": ".ovh/keeps.json",
+   "kind": "file",
+   "format": "json",
+   "stages": ["8", "7"],
+   "purpose": "人说要保留的部分：哪支片子、哪条轨、哪几秒、哪一版的样子、管多久、人的原话，结束了也留着",
+   "made_by": "tool",
+   "writers": ["versions"],
+   "readers": ["versions", "patch", "clean"],
+   "required": null,
+   "version_key": "version",
+   "schema": "tools/schemas/keeps.schema.json",
+   "stale": null,
+   "clean": "stays",
+   "doc": "tools/keeps.py",
+   "note": "A person's decisions, which nothing can make again: bin/vh versions keep writes them with the person's words (said); ended keeps stay. The versions an open keep holds stay in the project (no pruning, no bin/vh clean)."
+  },
+  {
    "id": "cues",
    "path": "out/cues.json",
    "kind": "file",
