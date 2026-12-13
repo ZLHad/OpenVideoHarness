@@ -35,8 +35,8 @@ by item around it).
 What stays besides: .ovh/packs.lock, out/review/, every other file in out/ that is not a video, timelines, scripts, src/,
 assets/, lookdev/, tools/, the markdown, any folder below the project that is a project of its own (has a BRIEF.md), and
 whatever the asset ledger has on record (bin/vh assets; a file moved by hand fails bin/vh assets check: run it after).
-What the keeps hold is read again under the versions and keeps locks just before the renders and versions move, so a keep
-added meanwhile is kept; a version that goes is marked trashed in its record.
+What the keeps hold is read again under the versions lock just before the renders and versions move (keep add takes it
+too), so a keep added meanwhile is kept; a version that goes is marked trashed in its record.
 A folder directly in out/ that this tool has no word for (out/ch01, out/samples: one the project made) is treated like
 the rest of out/, its videos go and its other files stay, and it is listed with what would go and what would stay. So
 run it without --yes first, and read the list.
@@ -543,13 +543,14 @@ def main():
         except OSError as e:
             failed += 1; print(f"  ✗ {p.relative_to(root)}: {e}")
 
-    import contextlib, keeps as K, versions as V
+    import contextlib, versions as V
     for kind, p in items:
         if kind not in ("renders", "versions"):
             move(kind, p)
-    # the renders and the earlier versions under the versions and keeps locks (the order bin/vh versions keep add takes
-    # them in), what the keeps hold read again first: a keep added since the list was made is kept
-    with V.Locked(root) if V.store(root).is_dir() else contextlib.nullcontext(), K.guard(root):
+    # the renders and the earlier versions under the versions lock, what the keeps hold read again first: bin/vh versions
+    # keep add takes that lock before its own, so no keep is added while clean decides and moves, and one added since the
+    # list was made is kept. With no versions record there is no version a keep could name, and nothing to lock
+    with V.Locked(root) if V.store(root).is_dir() else contextlib.nullcontext():
         again, why = held_files(root)
         hold = None if again is None else V.held(root)
         now = {low(f) for f in again or []}

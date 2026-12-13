@@ -122,8 +122,8 @@ def write(project, r):
 
 class Locked:
     """The record's read-modify-write under an flock on .ovh/.keeps.lock. add takes the versions lock first (out/versions/
-    .lock, which a render's prune holds while it moves versions away), then this one; bin/vh clean takes both in that order
-    while it reads what is held and moves renders and versions: a keep is not added while either decides."""
+    .lock, which a render's prune and bin/vh clean hold while they decide and move versions and renders away), then this
+    one: a keep is not added while either decides."""
     def __init__(self, project):
         self.project = project
 
@@ -143,11 +143,6 @@ class Locked:
             ovh_filelock.release(self.f)
         finally:
             self.f.close()
-
-
-def guard(project):
-    """Locked(project) where a project has an .ovh folder (a keeps record can only be there), else nothing to hold."""
-    return Locked(project) if (Path(project) / ".ovh").is_dir() else contextlib.nullcontext()
 
 
 def is_open(k):
