@@ -3,7 +3,7 @@ copies, and the failures. Prints "ok", or a line for each thing that is not as i
 
 usage: python3 audit_cases.py <project>
 """
-import hashlib, json, os, shutil, subprocess, sys
+import hashlib, json, os, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -71,18 +71,26 @@ if r:
            (r["picture"]["verdict"], r["picture"]["exact"], r["picture"]["asked"]["changed"], r["sound"]["verdict"], r["sound"]["exact"])
            == ("unchanged", True, False, "unchanged", True) and r["b"]["version"] is None and r["picture"]["redrawn"] is None)
 
-# sound changed in the span, the picture to change there: the sound is outside what was asked; asked to change sound, it is not
-for change, verdict in (("picture", "differs"), ("sound", "unchanged")):
+# sound changed in the span (AAC), the picture to change there: the sound is outside what was asked. Asked to change sound, the
+# span is asked, and what AAC carries past its ends (0.05 s) is beside: changed there is unverified (listen), never asked
+for change in ("picture", "sound"):
     r = audit("v1", "cuts/sound_in_span.mp4", *SPAN, "--change", change)
     if r:
         snd = r["sound"]
         changed = [g for g in snd["regions"] if g["kind"] == "changed"]
-        expect(f"sound in span (--change {change}): {verdict}", snd["verdict"] == verdict and r["picture"]["verdict"] == "unchanged")
-        expect(f"sound in span (--change {change}): it changed only near the span, in it", changed and all(1.3 <= g["seconds"][0] and g["seconds"][1] <= 1.75 for g in changed)
-               and all(g["in_span"] or g["where"] == "asked" for g in changed))
+        near = all(1.3 <= g["seconds"][0] and g["seconds"][1] <= 1.7 for g in changed)
+        if change == "picture":
+            expect(f"sound in span (--change picture): differs, changed only near the span; inside it in_span ({[(g['seconds'], g['in_span']) for g in changed]})",
+                   snd["verdict"] == "differs" and changed and near and all(g["where"] == "outside" for g in changed)
+                   and any(g["in_span"] and g["seconds"] == [1.4, 1.6] for g in changed) and not any(g["in_span"] for g in changed if g["seconds"][1] <= 1.4 or g["seconds"][0] >= 1.6))
+        else:
+            beside = [g for g in changed if g["where"] == "beside"]
+            expect(f"sound in span (--change sound): asked changed; beside changed is unverified, with why; nothing changed outside ({snd['verdict']}, {changed})",
+                   snd["asked"]["changed"] is True and r["picture"]["asked"] is None and near and all(g["where"] in ("asked", "beside") for g in changed)
+                   and all("why" in g and 1.35 <= g["seconds"][0] and g["seconds"][1] <= 1.65 for g in beside)
+                   and snd["verdict"] == ("unverified" if beside else "unchanged") and r["picture"]["verdict"] == "unchanged")
+            expect("sound in span (--change sound): the asked span is never wider than asked", all(g["seconds"][0] >= 1.4 and g["seconds"][1] <= 1.6 for g in snd["regions"] if g["where"] == "asked"))
         expect(f"sound in span (--change {change}): elsewhere the same sound, encoded again", kinds(snd) - {"changed"} <= {"close"})
-        if change == "sound":
-            expect("sound in span (--change sound): asked changed", snd["asked"]["changed"] is True and r["picture"]["asked"] is None)
 
 r = audit("v1", "cuts/sound_replaced.mp4", *SPAN)
 if r:
@@ -109,27 +117,112 @@ if r:
            (r["picture"]["verdict"], r["sound"]["verdict"]) == ("unverified", "unverified") and "180 frames" in r["picture"]["unverified"][0]["why"]
            and not r["picture"]["regions"] and r["picture"]["asked"] is None)
 
-# a revision: the client's record of a comment and its two copies; the copies map back to their versions by film, size and time
-rid = "0123456789abcdef01234567"
+# B saved as another file (a patch's default): the record still says it was drawn from v1, so what was drawn to the keyframes is beside
+r = audit("v1", "v4", *SPAN)
+if r:
+    expect("saved as another file: the record's windows, beside and close", r["picture"]["redrawn"] == {"how": "patch", "frames": [[40, 49]], "seconds": [[1.333, 1.667]]}
+           and kinds(r["picture"], "beside") == {"close"} and kinds(r["picture"], "outside") == set() and r["picture"]["verdict"] == "unchanged")
+
+# sound in PCM, where every sample can be told: channels swapped, 40 ms short, changed before the span sound may change in
+r = audit("cuts/lr.mov", "cuts/rl.mov")
+if r:
+    expect("channels swapped: differs, not exact (each channel compared, not their sum)", (r["sound"]["verdict"], r["sound"]["exact"]) == ("differs", False)
+           and kinds(r["sound"]) == {"changed"})
+r = audit("cuts/lr.mov", "cuts/lr_short.mov")
+if r:
+    expect("40 ms short: the end only A has is gone (PCM: no codec's padding to blame)", r["sound"]["verdict"] == "differs"
+           and [(g["seconds"], g["kind"], "why" in g) for g in r["sound"]["regions"]] == [([3.96, 4.0], "gone", False)] and not r["timeline"]["same"])
+r = audit("cuts/mono.mov", "cuts/mono_before.mov", *SPAN, "--change", "sound")
+if r:
+    snd = r["sound"]
+    expect(f"changed before the span: outside, not asked ({snd['regions']}, {snd['asked']})", snd["verdict"] == "differs" and snd["asked"]["changed"] is False
+           and [(g["where"], g["kind"]) for g in snd["regions"]] == [("outside", "changed")] and snd["regions"][0]["seconds"][0] <= 1.31 and snd["regions"][0]["seconds"][1] <= 1.4)
+
+# another sound track: played first, it is the one compared; after, the film's sound is the same but the other is not told
+r = audit("v1", "cuts/second_first.mp4")
+if r:
+    expect("a second sound track played first: compared, differs; the track count said", r["sound"]["verdict"] == "differs" and r["seek"]
+           and any("2" in u["why"] and "plays first" in u["why"] for u in r["sound"]["unverified"]) and not r["timeline"]["same"])
+r = audit("v1", "cuts/second_after.mp4")
+if r:
+    expect("a second sound track after the film's: unverified, not exact", (r["sound"]["verdict"], r["sound"]["exact"]) == ("unverified", False)
+           and not r["sound"]["regions"])
+
+# the same packets, shown otherwise
+if (P / "cuts" / "turned.mp4").is_file():   # made only where this ffmpeg can set a display matrix (audit_checks.sh says when not)
+    r = audit("v1", "cuts/turned.mp4")
+    if r:
+        expect("turned by the display matrix: every frame changed, and why", r["picture"]["verdict"] == "differs"
+               and [(g["frames"], g["kind"]) for g in r["picture"]["regions"]] == [([0, 119], "changed")] and "90" in r["picture"]["regions"][0]["why"])
+r = audit("v1", "cuts/full_range.mp4")
+if r:
+    expect("tagged full range: not unchanged, and the colour tags said", r["picture"]["verdict"] != "unchanged"
+           and any("color_range" in u["why"] for u in r["picture"]["unverified"]) and not r["timeline"]["same"])
+
+# a variable frame rate: frame 42 is shown at 2.1 s, not 1.4; its seconds are not told from its number
+r = audit("cuts/uneven.mp4", "cuts/uneven_42.mp4", "--span", "1.38-1.43")
+if r:
+    expect("uneven frame times: unverified, nothing asked or placed", r["picture"]["verdict"] == "unverified" and r["picture"]["asked"] is None
+           and not r["picture"]["regions"] and "even steps" in r["picture"]["unverified"][0]["why"])
+
+
+# revisions: a client's record of a comment and its two copies, made as a client makes them (Studio's revisions.publish): each
+# copy a new file named by its sha256, with its own size and time, and the path it was copied from
 media = P / "out" / "review" / "revisions" / "media"
 media.mkdir(parents=True, exist_ok=True)
-cuts = {}
-for side, f in (("before", "out/versions/v1/film.mp4"), ("after", "out/film.mp4")):
-    sha = hashlib.sha256((P / f).read_bytes()).hexdigest()
-    shutil.copy2(P / f, media / f"{sha}.mp4")
-    st = os.stat(media / f"{sha}.mp4")
-    cuts[side] = {"file": f"out/review/revisions/media/{sha}.mp4", "source": "out/film.mp4", "sha256": sha, "size": st.st_size,
-                  "mtime_ns": str(st.st_mtime_ns), "duration": 4.0, "audio": True}
-rec = {"version": 1, "id": rid, "feedback": "out/review/feedback/1-20261213-100000.json", "item": 1, "round": "1", "target": "range:1.4-1.6",
-       "label": "片段 0:01.4–0:01.6", "text": "公式晚半秒，声音别动", "suggest": "", "span": [1.4, 1.6], **cuts}
-(P / "out" / "review" / "revisions" / f"{rid}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+
+
+def publish(rid, sources, extra=None, rid_in_record=None):
+    cuts = {}
+    for side, f in zip(("before", "after"), sources):
+        data = (P / f).read_bytes()
+        sha = hashlib.sha256(data).hexdigest()
+        blob = media / f"{sha}.mp4"
+        if not blob.exists():
+            blob.write_bytes(data)
+        st = os.stat(blob)
+        cuts[side] = dict({"file": f"out/review/revisions/media/{sha}.mp4", "source": f, "sha256": sha, "size": st.st_size,
+                           "mtime_ns": str(st.st_mtime_ns), "duration": 4.0, "audio": True}, **((extra or {}).get(side) or {}))
+    rec = {"version": 1, "id": rid_in_record or rid, "feedback": "out/review/feedback/1-20261213-100000.json", "item": 1, "round": "1", "target": "range:1.4-1.6",
+           "label": "片段 0:01.4–0:01.6", "text": "公式晚半秒，声音别动", "suggest": "", "span": [1.4, 1.6], **cuts}
+    (P / "out" / "review" / "revisions" / f"{rid}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+    return cuts
+
+
+rid = "0123456789abcdef01234567"
+cuts = publish(rid, ("out/versions/v1/film.mp4", "out/film.mp4"))   # the earlier cut from out/versions, the current film
 r = audit("--revision", rid)
 if r:
-    expect("revision: the copies are v1 and v2, the span and words from the record",
+    expect("revision: the copies are v1 and v2 by their bytes, the span and words from the record",
            (r["a"]["version"], r["b"]["version"], r["asked"]["seconds"], r["asked"]["said"], r["revision"]["id"]) == ("v1", "v2", [[1.4, 1.6]], "公式晚半秒，声音别动", rid))
-    expect("revision: as v1 against v2", r["picture"]["asked"]["changed"] is True and kinds(r["picture"], "beside") == {"close"} and r["sound"]["exact"] is True)
-after = P / cuts["after"]["file"]
-os.utime(after, ns=(after.stat().st_atime_ns, after.stat().st_mtime_ns + 10**9))
+    expect("revision: as v1 against v2, the record's windows", r["picture"]["asked"]["changed"] is True and kinds(r["picture"], "beside") == {"close"}
+           and r["sound"]["exact"] is True and r["picture"]["redrawn"] == {"how": "patch", "frames": [[40, 49]], "seconds": [[1.333, 1.667]]})
+named = "0123456789abcdef01234568"
+publish(named, ("out/versions/v1/film.mp4", "out/film.mp4"), {"before": {"version": "v1", "film": "out/film.mp4"}, "after": {"version": "v2", "film": "out/film.mp4"}})
+r = audit("--revision", named)
+if r:
+    expect("revision naming its versions: v1 and v2", (r["a"]["version"], r["b"]["version"], r["picture"]["redrawn"]["frames"]) == ("v1", "v2", [[40, 49]]))
+wrong = "0123456789abcdef01234569"
+publish(wrong, ("out/versions/v1/film.mp4", "out/film.mp4"), {"after": {"version": "v3"}})
+r = audit("--revision", wrong)
+if r:
+    expect("revision naming a version whose bytes are not the copy's: not that version", (r["a"]["version"], r["b"]["version"], r["picture"]["redrawn"]) == ("v1", None, None))
+r = audit("--revision", "0123456789abcdef0123456a", code=1)   # no such record
+publish("0123456789abcdef0123456b", ("out/versions/v1/film.mp4", "out/film.mp4"), rid_in_record=rid)
+r = audit("--revision", "0123456789abcdef0123456b", code=2)
+if r is not None:
+    expect("a revision record that says it is another: invalid", (r.get("error") or {}).get("code") == "invalid")
+after = P / cuts["after"]["file"]   # the same size and time, other bytes: its sha256 tells
+st = after.stat()
+data = bytearray(after.read_bytes())
+data[-1] ^= 0xFF
+after.write_bytes(bytes(data))
+os.utime(after, ns=(st.st_atime_ns, st.st_mtime_ns))
+r = audit("--revision", rid)
+if r:
+    expect("revision: a copy whose bytes are not its sha256's tells nothing",
+           (r["picture"]["verdict"], r["sound"]["verdict"]) == ("unverified", "unverified") and "sha256" in r["timeline"]["notes"][0])
+os.utime(after, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
 r = audit("--revision", rid)
 if r:
     expect("revision: a copy that is not the bytes the comment was made on tells nothing",

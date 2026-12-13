@@ -10,19 +10,28 @@ never touches it). A keep names a film (its path), a track, its seconds (a pictu
 them is the whole track), the version whose content is kept, how long it lasts (film: until the person says it may change;
 round: this round of changes, ended when the person takes a version or drops the round), their words (said: as they said
 them, never a paraphrase; whoever writes it down, by, writes their words), and when. Ending one records when, how and
-the words; nothing is deleted.
+the words; nothing is deleted. A keep for the film ends only when the person releases it (--how released); round-over
+ends a keep for this round alone (one by one, by its id: a client ends the round's own keeps once the person takes a
+version or drops the round), and is refused for one that lasts for the film.
 
-While a keep is open:
-  - its version stays in the project: neither OVH_KEEP_VERSIONS, a full disk nor bin/vh clean moves it to the Trash
+A keep holds for the film it was said of: every version its version ties to by from, either way, and by a path they share
+(tools/versions.py work: a patch saved as another file, a render over the film, a film put back are all cuts of it; a
+film rendered at a path of its own, with nothing before it, is another). While a keep is open:
+  - its version stays in the project: neither OVH_KEEP_VERSIONS, a full disk nor bin/vh clean moves it to the Trash, and
+    clean leaves its film where it is (the current film too, beside another final)
   - bin/vh patch refuses frames asked for in an open picture keep of the film it patches (exit 2), and says how to end it
-  - bin/vh versions audit says of each open keep of the film whether B holds it: held (the same packets or pixels),
-    held_close (encoded again, the same to the eye or ear), broken (changed, and where) or unverified (and why)
+  - bin/vh versions audit says of each open keep of the film whether B holds it: held (the same packets or samples),
+    held_close (a small difference by PSNR or level: look or listen), broken (changed, and where) or unverified (and why)
 A whole render is not stopped: what the page did not change comes out the same, and audit says whether it did.
+The record is read whole or not at all: a keep that lacks a field, names no version, or ends without the words makes it
+one that cannot be read, and then nothing goes (no version to the Trash, no video under out/ to clean), patch and the keep
+commands stop, each saying what is wrong, and audit compares the cuts all the same and says which keeps hold cannot be
+told; the file stays as it is, to be mended.
 
 --json: docs/project-format.md (版本). Exit: 0 · 1 a version, track or keep that is not there · 2 usage, no project, a record
-that cannot be read.
+that cannot be read, a rule that says no (refused: round-over for a keep for the film).
 """
-import json, os, re, tempfile, time
+import contextlib, json, math, os, re, sys, tempfile, time
 from pathlib import Path
 
 import jsonerr, ovh_filelock   # noqa: E402
@@ -37,6 +46,10 @@ class Usage(Exception):
     """A usage error: exit 2."""
 
 
+class Refused(Exception):
+    """A rule says no: exit 2, code refused."""
+
+
 def path(project):
     return Path(project) / RECORD
 
@@ -45,20 +58,56 @@ def empty():
     return {"version": 1, "next": 1, "keeps": []}
 
 
+def problem(r):
+    """What makes r no keeps record (tools/schemas/keeps.schema.json, and ids that are not used twice), or None."""
+    if not isinstance(r, dict) or r.get("version") != 1 or not isinstance(r.get("keeps"), list):
+        return "it is not a keeps record (version 1, with a list of keeps)"
+    if "next" in r and (not isinstance(r["next"], int) or isinstance(r["next"], bool) or r["next"] < 1):
+        return f"next is {r['next']!r}, not a number from 1"
+    text = lambda x: isinstance(x, str) and x.strip() != ""   # noqa: E731
+    num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)   # noqa: E731
+    seen = set()
+    for i, k in enumerate(r["keeps"]):
+        name = k.get("id") if isinstance(k, dict) and isinstance(k.get("id"), str) else f"keep {i + 1}"
+        if not isinstance(k, dict):
+            return f"{name} is not an object"
+        for f in ("id", "film", "track", "version", "lasts", "said", "at"):
+            if not text(k.get(f)):
+                return f"{name} has no {f}"
+        if not re.fullmatch(r"k\d+", k["id"]) or k["id"] in seen:
+            return f"{name}: an id is k and a number, each used once"
+        seen.add(k["id"])
+        if k["track"] not in TRACKS or k["lasts"] not in LASTS or not re.fullmatch(r"v\d+", k["version"]):
+            return f"{name}: track {k['track']!r} (picture or sound), lasts {k['lasts']!r} (film or round), version {k['version']!r} (v and a number)"
+        sec = k.get("seconds")
+        if sec is not None and not (isinstance(sec, list) and len(sec) == 2 and all(num(x) for x in sec) and 0 <= sec[0] < sec[1]):
+            return f"{name}: seconds {sec!r} is not [s, e] with 0 ≤ s < e"
+        if k["track"] == "picture" and sec is None:
+            return f"{name}: a picture keep needs its seconds"
+        if k.get("by") is not None and not isinstance(k["by"], str):
+            return f"{name}: by is {k['by']!r}"
+        e = k.get("ended")
+        if e is not None and not (isinstance(e, dict) and text(e.get("at")) and e.get("how") in HOWS and text(e.get("said"))
+                                  and (e.get("by") is None or isinstance(e["by"], str))):
+            return f"{name}: ended is not {{at, how (released or round-over), said, by}}"
+    return None
+
+
 def read(project):
-    """The record, or an empty one when there is none. One that cannot be read raises ValueError."""
+    """The record, or an empty one when there is none. One that cannot be read, or that is not whole (problem()), raises
+    ValueError, saying what to mend; the file is left as it is."""
     f = path(project)
     if not f.is_file():
         return empty()
     try:
         r = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        raise ValueError(f"{RECORD.as_posix()} cannot be read ({e})")
-    if not isinstance(r, dict) or r.get("version") != 1 or not isinstance(r.get("keeps"), list) \
-            or not all(isinstance(k, dict) and isinstance(k.get("id"), str) and isinstance(k.get("film"), str) for k in r["keeps"]):
-        raise ValueError(f"{RECORD.as_posix()} is not a keeps record (version 1)")
-    if not isinstance(r.get("next"), int):
-        r["next"] = 1 + max([int(k["id"][1:]) for k in r["keeps"] if re.fullmatch(r"k\d+", k["id"])] or [0])
+        raise ValueError(f"{RECORD.as_posix()} cannot be read ({e}); mend it (it is left as it is)")
+    why = problem(r)
+    if why:
+        raise ValueError(f"{RECORD.as_posix()} cannot be read: {why}; mend it (it is left as it is)")
+    top = 1 + max([int(k["id"][1:]) for k in r["keeps"]] or [0])
+    r["next"] = max(r.get("next") or 1, top)
     return r
 
 
@@ -72,7 +121,9 @@ def write(project, r):
 
 
 class Locked:
-    """The record's read-modify-write under an flock on .ovh/.keeps.lock."""
+    """The record's read-modify-write under an flock on .ovh/.keeps.lock. add takes the versions lock first (out/versions/
+    .lock, which a render's prune holds while it moves versions away), then this one; bin/vh clean takes both in that order
+    while it reads what is held and moves renders and versions: a keep is not added while either decides."""
     def __init__(self, project):
         self.project = project
 
@@ -94,6 +145,11 @@ class Locked:
             self.f.close()
 
 
+def guard(project):
+    """Locked(project) where a project has an .ovh folder (a keeps record can only be there), else nothing to hold."""
+    return Locked(project) if (Path(project) / ".ovh").is_dir() else contextlib.nullcontext()
+
+
 def is_open(k):
     return not k.get("ended")
 
@@ -111,6 +167,56 @@ def pinned(project):
         if isinstance(k.get("version"), str):
             out.setdefault(k["version"], []).append(k["id"])
     return out
+
+
+def applying(project, vids, files=(), record=None):
+    """(known, why, keeps): the open keeps that hold for a cut, by the versions it is (vids) and the paths it is at (files,
+    relative to the project): those whose version is of the same film (tools/versions.py work, from these versions and
+    those recorded at these paths), or whose film is a path the film had. known is False when what ties the cut to a film
+    cannot be told: nothing does (no version, no film's path), or the versions record cannot be read (then the keeps at the
+    paths given are still returned: they hold, but there may be more). With no open keep, none hold, and that is known.
+    ValueError: a keeps record that cannot be read. record: the versions record, read when not given."""
+    ks = open_keeps(project)
+    if not ks:
+        return True, None, []
+    import versions as V
+    broken = None
+    if record is None:
+        try:
+            record = V.read(project)
+        except (ValueError, OSError) as e:
+            record, broken = {"versions": []}, str(e)
+    files = {f for f in files if f}
+    vs = record.get("versions") or []
+    ids = V.work(record, [v for v in vids if v] + [e["id"] for e in vs if e.get("film") in files])
+    films = files | {e.get("film") for e in vs if e.get("id") in ids}
+    hold = [k for k in ks if k.get("version") in ids or k.get("film") in films]
+    if broken:
+        return False, f"{broken}: which film each cut is a cut of cannot be told", hold
+    if not ids and not films & ({e.get("film") for e in vs} | {k.get("film") for k in ks}):
+        return False, "neither cut is a version of the project nor at a film's path", []
+    return True, None, hold
+
+
+def for_film(project, film):
+    """The open keeps that hold for the film at this path (bin/vh patch's source, before it draws): of the film whose cut
+    is there. When which film that is cannot be told (the versions record cannot be read), every open keep holds. → (keeps,
+    why or None). ValueError: a keeps record that cannot be read."""
+    ks = open_keeps(project)
+    if not ks:
+        return [], None
+    import versions as V
+    try:
+        L = V.listing(project)
+    except ValueError as e:
+        return ks, f"which film this is cannot be told, the versions record cannot be read ({e}): every open keep holds"
+    here = Path(film).resolve()
+    vid = next((v["id"] for v in reversed(L["versions"]) if v.get("file") and v.get("state") in ("current", "kept")
+                and (Path(project) / v["file"]).resolve() == here), None)
+    known, why, hold = applying(project, [vid], [V.rel(project, here)])
+    if not known and not hold:
+        why = f"{V.rel(project, here)} is no version in the record and at no film's path, so no keep is tied to it"
+    return hold, None if known else why
 
 
 def covers(k, s, e):
@@ -160,22 +266,23 @@ def view(project, k, by_version):
 
 def add(project, vid, track, seconds, lasts, said, by):
     import versions as V
-    listing = V.listing(project)   # ValueError: a versions record that cannot be read
-    e = next((v for v in listing["versions"] if v["id"] == vid), None)
-    if e is None:
-        raise LookupError(f"no version {vid} (the record has {', '.join(v['id'] for v in listing['versions']) or 'none'})")
-    if e.get("state") not in ("current", "kept") or not e.get("file"):
-        raise LookupError(f"{vid} is {e.get('state')}: its film is not in the project, so there is nothing of it to keep")
-    got = tracks_of(Path(project) / e["file"])
-    if got is not None:
-        have, dur = got
-        if track not in have:
-            raise LookupError(f"{vid} ({e['file']}) has no {track}")
-        if seconds and dur is not None and seconds[0] >= dur:
-            raise Usage(f"--seconds {seconds[0]:g}-{seconds[1]:g}: {vid} is {dur:.3f} s long")
-        if seconds and dur is not None and seconds[1] > dur:
-            seconds = [seconds[0], round(dur, 3)]
-    with Locked(project):
+    # the version looked at under the locks a render's prune and bin/vh clean hold while they move one away, in their order
+    with V.Locked(project) if V.store(project).is_dir() else contextlib.nullcontext(), Locked(project):
+        listing = V.listing(project)   # ValueError: a versions record that cannot be read
+        e = next((v for v in listing["versions"] if v["id"] == vid), None)
+        if e is None:
+            raise LookupError(f"no version {vid} (the record has {', '.join(v['id'] for v in listing['versions']) or 'none'})")
+        if e.get("state") not in ("current", "kept") or not e.get("file"):
+            raise LookupError(f"{vid} is {e.get('state')}: its film is not in the project, so there is nothing of it to keep")
+        got = tracks_of(Path(project) / e["file"])
+        if got is not None:
+            have, dur = got
+            if track not in have:
+                raise LookupError(f"{vid} ({e['file']}) has no {track}")
+            if seconds and dur is not None and seconds[0] >= dur:
+                raise Usage(f"--seconds {seconds[0]:g}-{seconds[1]:g}: {vid} is {dur:.3f} s long")
+            if seconds and dur is not None and seconds[1] > dur:
+                seconds = [seconds[0], round(dur, 3)]
         r = read(project)
         k = {"id": f"k{r['next']}", "film": e["film"], "track": track, "seconds": seconds, "version": vid, "lasts": lasts,
              "said": said, "by": by, "at": iso(), "ended": None}
@@ -193,6 +300,9 @@ def end(project, kid, how, said, by):
         if k is None:
             raise LookupError(f"no keep {kid} (the record has {', '.join(x['id'] for x in r['keeps']) or 'none'})")
         was = bool(k.get("ended"))
+        if not was and how == "round-over" and k.get("lasts") == "film":
+            raise Refused(f"{kid} lasts for the film ({describe(k)}): the end of a round does not end it; only the person's word "
+                          f"does: bin/vh versions keep end <project> {kid} --how released --said \"<their words>\"")
         if not was:
             k["ended"] = {"at": iso(), "how": how, "said": said, "by": by}
             write(project, r)
@@ -210,6 +320,16 @@ def describe(k):
 
 
 def main(argv):
+    if argv and argv[0] == "_for":   # bin/vh patch, before it draws: the open keeps that hold for the film it patches
+        if len(argv) != 3:
+            raise Usage("keeps.py _for <project> <film>")
+        try:
+            hold, why = for_film(argv[1], argv[2])
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        print(json.dumps({"keeps": hold, "why": why}, ensure_ascii=False))
+        return 0
     if not argv or argv[0] in ("-h", "--help") or "-h" in argv[1:2] or "--help" in argv[1:2]:
         print(__doc__.strip())
         return 0 if argv else 2
@@ -288,9 +408,20 @@ def main(argv):
                 or [f"no {'' if o['all'] else 'open '}keeps ({rec})"]
     except ValueError as e:
         return jsonerr.fail("invalid", f"versions: {e}")
+    except Refused as e:
+        return jsonerr.fail("refused", f"versions: {e}", rc=2)
     except LookupError as e:
         return jsonerr.fail("not_found", f"versions: {e}", rc=1)
     except OSError as e:
         return jsonerr.fail("failed", f"versions: {e}", rc=1)
     print(json.dumps(out, ensure_ascii=False, indent=1) if o["json"] else "\n".join(lines))
     return 0
+
+
+if __name__ == "__main__":   # bin/vh patch's helper, _for; the commands themselves go through bin/vh versions keep
+    if sys.argv[1:2] != ["_for"]:
+        sys.exit("tools/keeps.py: bin/vh versions keep (add, list, end) runs it; _for <project> <film> is bin/vh patch's")
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Usage as e:
+        sys.exit(f"tools/keeps.py: {e}")

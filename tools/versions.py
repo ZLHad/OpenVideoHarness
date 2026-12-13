@@ -41,7 +41,7 @@ rules (a list first; --yes to the Trash; --keep-versions N keeps the newest N of
 nothing (a render then replaces the film as it did before versions). A video outside a project gets no record.
 Exit: 0 · 1 a version that is not there or not kept, ffmpeg failed · 2 usage, no project, an unreadable record.
 """
-import json, os, re, shutil, subprocess, sys, tempfile, time
+import contextlib, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 import ovh_filelock, procutil
 
@@ -436,6 +436,23 @@ def make_room(project, r, e, said):
     except OSError:
         pass   # still at its path (keep moves the film first and the record follows it): trash takes it from there
     trash(project, e, why, said)
+
+
+def work(r, vids):
+    """The ids of every version of the film these versions are cuts of: tied by from, either way, and by a path they share
+    (a render over the film, a patch saved as another file, a film put back are all cuts of it; a film rendered at a path
+    of its own, from nothing, is another). r: the record. → set of ids (empty when none of vids is in it)."""
+    vs = r.get("versions") or []
+    by = {e["id"]: e for e in vs}
+    seen, todo = set(), [v for v in vids if v in by]
+    while todo:
+        i = todo.pop()
+        if i in seen:
+            continue
+        seen.add(i)
+        e = by[i]
+        todo += [x for x in [e.get("from")] + [o["id"] for o in vs if o.get("from") == i or o["film"] == e["film"]] if x in by and x not in seen]
+    return seen
 
 
 def held(project, said=None):
@@ -867,10 +884,10 @@ def use(project, vid):
             "lines": [f"{vid} is the current film at {e['film']} again" + (f"; {displaced['id']} is kept in {displaced['file']}" if displaced else "")] + said}
 
 
-def mark_trashed(project, files, why):
-    """bin/vh clean moved these files or folders of out/versions to the Trash: their versions say so."""
+def mark_trashed(project, files, why, locked=False):
+    """bin/vh clean moved these files or folders to the Trash: their versions say so. locked: the caller holds Locked."""
     try:
-        with Locked(project):
+        with contextlib.nullcontext() if locked else Locked(project):
             r = read(project)
             gone = {os.path.normpath(rel(project, f)) for f in files}
             hit = False

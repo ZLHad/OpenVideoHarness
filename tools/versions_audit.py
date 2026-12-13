@@ -6,48 +6,63 @@ usage: bin/vh versions audit <project> <A> <B> [--span s-e]… [--change picture
 
 <A> and <B> are versions (v3) or video files (from the project's folder, else from here); --revision takes both, the span
 and the person's words from out/review/revisions/<id>.json (a client's record of one comment and the two cuts it was
-reviewed on). Read only: nothing is written.
+reviewed on): each copy must still be the bytes its sha256 says, and the version it was taken of is the one the record
+names, checked by its bytes, else the one whose film is those bytes. Read only: nothing is written.
 
   --span s-e     the seconds a person asked to change, on A's timeline (a comma list, or the flag again). None: nothing
                  was asked, and every change is outside
   --change       which track may change inside the spans: picture (default), sound or both
   --level        packets: the packets alone, their bytes and times (no decoding: seconds for a long film), and where they
                  differ, unchecked; full (default): where the packets differ, the frames and the sound decoded too
-  --min-psnr 40  a frame decoded within this many dB of A's frame is the same to the eye (encoded again); below, changed
+  --min-psnr 40  a decoded frame within this many dB of A's is close (a small difference by PSNR); below, changed
 
 The evidence, cheapest first, for each track:
-  1. the timeline: frames, frame rate and size; the sound's length and start. When they differ, the track is not compared
-     second by second (unverified, and why), but for sound whose every packet is the same bytes, all moved by one amount
-     (moved: that many seconds)
+  1. the timeline: the frames, their times (evenly spaced from 0: other times are not mapped to seconds), their size, and
+     how a player shows them (turned or mirrored, the pixels' aspect: other than A's, every frame looks changed; other
+     colour tags, unverified); the sound tracks (how many, the one played first), the rate and channels of the one
+     compared, its start and length. When they do not line up the track is not compared second by second (unverified, and
+     why), but for sound whose every packet is the same bytes, all moved by one amount (moved: that many seconds), and
+     sound that ends at most 0.05 s apart: the part only one has is gone or added (unverified with a lossy codec, whose
+     padding it may be)
   2. the packets (ffprobe): the frames of a GOP whose packets and times are all the same, after a GOP that is too, are
      the same frames; a sound packet that is the same, after one that is too, is the same samples at the same time
   3. decoding where the packets differ: each frame's PSNR against A's (∞: the same pixels; ≥ --min-psnr: close; else
-     changed); sound at 16 kHz mono in windows of 0.1 s, A against B − A (silent: the same samples; 15 dB or more
-     below A: close, encoded again; else changed)
-  4. the record (out/versions/versions.json) explains and never proves: when B was patched from A, frames drawn again only
-     to reach the keyframes are "beside"; when a render made B, the whole film was drawn again
-Each frame (0.1 s of sound) is asked (inside a span, on a track allowed to change), beside, or outside (the rest; in_span
-when inside a span on a track that was to stay). A track's verdict reads what is not asked: differs (a part changed, the
-sound moved, a track came or went), unverified (none changed, but a part was not checked, or there is no common timeline),
-unchanged (exact: the same bytes or samples throughout; else a part was encoded again, close). asked.changed: whether
-anything changed where asked (false: it came back looking the same; null: not checked).
-Each open keep of the film (bin/vh versions keep) is held against B: its version's track over its span (held, held_close,
-broken or unverified), whatever was asked.
+     changed); the sound at its own rate, channel by channel, laid on its timestamps from 0, in hundredths of a second
+     judged a tenth at a time (silent B − A in every channel: the same samples; 15 dB or more below A in every channel:
+     close; else changed). A lossy codec carries a change of sound 0.05 s past where it was made: around a span the sound
+     may change in, a part that is not wholly inside the span is beside it, and changed there is unverified (the codec's
+     reach, or a change: listen), never asked
+  4. the record (out/versions/versions.json) explains and never proves: when B was patched from A, saved over it or as
+     another file, the frames drawn again only to reach the keyframes are "beside"; when a render made B, the whole film
+     was drawn again
+Each frame (part of the sound) is asked (wholly inside a span, on a track allowed to change), beside, or outside (the rest;
+in_span when inside a span on a track that was to stay). A track's verdict reads what is not asked: differs (a part
+changed, the sound moved, a track came or went, the picture is shown otherwise), unverified (none of that, but a part was
+not checked or cannot be told), unchanged (exact: the same bytes or samples throughout; else close in parts: a small
+difference by these measures, which say nothing of what an eye or an ear makes of it). asked.changed: whether anything
+changed where asked (false: it came back the same; null: not checked).
+Each open keep (bin/vh versions keep) of the film B is a cut of is held against B: its version's track over its span, held
+(the same bytes or samples), held_close (a small difference: look or listen), broken (changed, and where) or unverified
+(and why), whatever was asked. The film is all the versions B's (else A's) ties to by from, either way, and by a path they
+share: a patch saved as another file is still a cut of the film; a film rendered on its own is another. When neither cut is
+a version nor at a film's path (or a review copy's version cannot be told), which keeps hold cannot be told: keeps.known
+is false.
 --json: docs/project-format.md (版本) has every field. Exit: 0 audited, whatever it found · 1 a version or file that is not
 there, ffmpeg failed · 2 usage, no project, an unreadable record.
 """
-import json, math, re, subprocess, sys, tempfile
+import hashlib, json, math, re, subprocess, sys, tempfile
 from fractions import Fraction
 from pathlib import Path
 
 import jsonerr   # noqa: E402
 
-WINDOW = Fraction(1, 10)   # seconds of sound in one window
-RATE = 16000               # sound is compared at this rate, mono
-CLOSE_DB = 15.0            # B − A at least this far below A: the same sound, encoded again
+WINDOW = Fraction(1, 10)   # seconds of sound judged together, unless a span's end cuts them
+PARTS = 100                # a second of sound is decoded in this many parts (a span's end cuts at most one in two)
+CLOSE_DB = 15.0            # B − A at least this far below A, in every channel: close
 QUIET = -60.0              # dBFS: A and B both this quiet is silence on both sides
-SLACK = Fraction(1, 20)    # seconds two sound tracks may differ in length or start and still share a timeline (an AAC frame or two)
-REACH = Fraction(1, 20)    # seconds past a span's ends a change of sound reaches by the codec alone (a frame and its overlap)
+SLACK = Fraction(1, 20)    # seconds two sound tracks may start or end apart and still share a timeline (an AAC frame or two)
+REACH = Fraction(1, 20)    # seconds past where a change of sound was made a lossy codec carries it (a frame and its overlap)
+LOSSLESS = {"flac", "alac", "wavpack", "tta", "mlp", "truehd", "ape", "tak"}   # and every pcm_*
 MERGE = 60                 # frames: runs to decode closer than this are decoded in one pass
 
 
@@ -74,15 +89,17 @@ def frac(s):
 
 
 def probe(path):
+    """The video track, the sound tracks and the one a player plays first (the default one, else the first), the length."""
     j = json.loads(run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)], f"ffprobe {path.name}") or "{}")
     streams = j.get("streams") or []
     v = next((s for s in streams if s.get("codec_type") == "video" and not (s.get("disposition") or {}).get("attached_pic")), None)
-    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    audios = [s for s in streams if s.get("codec_type") == "audio"]
+    a = next((s for s in audios if (s.get("disposition") or {}).get("default")), audios[0] if audios else None)
     try:
         dur = float((j.get("format") or {}).get("duration"))
     except (TypeError, ValueError):
         dur = None
-    return {"video": v, "audio": a, "duration": dur}
+    return {"video": v, "audio": a, "audios": audios, "duration": dur}
 
 
 ANNEXB = {"h264": "h264_mp4toannexb", "hevc": "hevc_mp4toannexb"}
@@ -130,8 +147,23 @@ def packets(path, streams):
     return res
 
 
+def sha256_of(p, cache):
+    p = Path(p).resolve()
+    if p not in cache:
+        h = hashlib.sha256()
+        with open(p, "rb") as f:
+            for block in iter(lambda: f.read(4 << 20), b""):
+                h.update(block)
+        cache[p] = h.hexdigest()
+    return cache[p]
+
+
 def secs(x):
     return round(float(x), 3)
+
+
+def F(x):
+    return Fraction(x).limit_denominator(10**6)
 
 
 def runs(flags):
@@ -151,20 +183,19 @@ def runs(flags):
 # ---- the record: what it says B is, against A ----
 
 def chain(record, a_id, b_id):
-    """How B came from A by the versions record: {"how": "patch", "drawn", "asked"} (frames, both ends in), {"how": "render"},
-    or None when the record cannot say (another film, a found film, a broken chain)."""
-    if not record or not a_id or not b_id:
+    """How B came from A by the versions record, from B back along each version's from to A, whatever file each was saved
+    as (a patch saved as another file is drawn from the one it read): {"how": "patch", "drawn", "asked"} (frames, both
+    ends in), {"how": "render"}, or None when the record cannot say (no way back to A, a found film)."""
+    if not record or not a_id or not b_id or a_id == b_id:
         return None
     by = {e.get("id"): e for e in record.get("versions") or [] if isinstance(e, dict)}
-    a, e = by.get(a_id), by.get(b_id)
-    if not a or not e or a.get("film") != e.get("film") or a_id == b_id:
+    e = by.get(b_id)
+    if a_id not in by or not e:
         return None
     drawn, asked, seen = [], [], set()
     while e and e.get("id") != a_id and e.get("id") not in seen:
         seen.add(e.get("id"))
         ch = e.get("changed") or {}
-        if e.get("film") != a.get("film"):
-            return None
         if e.get("made_by") == "render" or ch.get("whole"):
             return {"how": "render"}
         if e.get("made_by") != "patch" or not isinstance(ch.get("drawn"), list):
@@ -197,19 +228,60 @@ def psnr_run(fa, va, fb, vb, t0, n, tmp):
     return out[:n]
 
 
+def shown(v):
+    """How a player shows the frames past their pixels: (degrees turned, mirrored, the pixels' aspect), and the colour tags."""
+    turn, flip = 0, False
+    for sd in v.get("side_data_list") or []:
+        if sd.get("side_data_type") != "Display Matrix":
+            continue
+        rows = re.findall(r"^\s*[0-9a-fA-F]+:\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)", sd.get("displaymatrix") or "", re.M)
+        if len(rows) >= 2:
+            (a, b, _), (c, d, _) = [[int(x) for x in r] for r in rows[:2]]
+            flip = a * d - b * c < 0
+        try:
+            turn = round(float(sd.get("rotation") or 0)) % 360
+        except (TypeError, ValueError):
+            turn = 0
+    sar = v.get("sample_aspect_ratio")
+    look = (0 if flip else turn, flip, None if sar in (None, "", "N/A", "0:1", "1:1") else sar, turn if flip else 0)
+    colour = {k: v[k] for k in ("color_range", "color_space", "color_transfer", "color_primaries") if v.get(k) not in (None, "", "unknown", "unspecified", "reserved")}
+    return look, colour
+
+
+def told(look):
+    turn, flip, sar, _ = look
+    bits = (["mirrored by its display matrix"] if flip else [f"turned {turn}°"] if turn else []) + ([f"with pixels {sar} wide to high"] if sar else [])
+    return ", ".join(bits) or "as its pixels are"
+
+
+def evenly(P, fps):
+    """None when the frames are shown from 0 at even steps of 1/fps (each within a quarter frame); else what is not so."""
+    ts = sorted(p["t"] for p in P)
+    if not ts:
+        return None
+    if abs(ts[0]) > Fraction(1, 2) / fps:
+        return f"its first frame is shown at {float(ts[0]):.3f} s, not 0"
+    for i, t in enumerate(ts):
+        if abs(t - ts[0] - Fraction(i) / fps) > Fraction(1, 4) / fps:
+            return (f"its frames are not shown at even steps of {float(1 / fps):.4f} s (frame {i} at {float(t):.3f} s): a variable "
+                    "frame rate, whose seconds the frame numbers cannot tell")
+    return None
+
+
 def meets(only, t0, t1):
     """Does the time t0–t1 meet one of only's spans (None: everything)?"""
-    return only is None or any(Fraction(s).limit_denominator(10**6) < t1 and t0 < Fraction(e).limit_denominator(10**6) for s, e in only)
+    return only is None or any(F(s) < t1 and t0 < F(e) for s, e in only)
 
 
 def picture(fa, pa, fb, pb, PA, PB, spans, allow, story, level, min_psnr, tmp, only=None):
-    """only: the spans (seconds) to compare, the rest left out (a keep's span); None, the whole film."""
+    """→ (the track's verdict and the rest, the number of frames, what does not line up). only: the spans (seconds) to
+    compare, the rest left out (a keep's span); None, the whole film."""
     va, vb = pa["video"], pb["video"]
     res = {"verdict": None, "exact": False, "asked": None, "redrawn": None, "regions": [], "checked": [], "unverified": []}
     if va is None or vb is None:
         d = (pa if va else pb)["duration"] or 0
         res.update(verdict="differs", regions=[{"seconds": [0, secs(d)], "frames": None, "where": "outside", "kind": "gone" if va else "added", "in_span": False}])
-        return res, 0
+        return res, 0, [f"{'B' if va else 'A'} has no picture"]
     fps = frac(va.get("avg_frame_rate")) or frac(va.get("r_frame_rate"))
     fps_b = frac(vb.get("avg_frame_rate")) or frac(vb.get("r_frame_rate"))
     n = len(PA)
@@ -222,14 +294,24 @@ def picture(fa, pa, fb, pb, PA, PB, spans, allow, story, level, min_psnr, tmp, o
         notes.append(f"B has {len(PB)} frames, A {n} ({'longer' if len(PB) > n else 'shorter'} by {abs(len(PB) - n) / float(fps or 1):.3f} s)")
     if any(p["t"] is None for p in PA + PB):
         notes.append("some frames carry no time")
-    if not notes:
+    if not notes and fps:
+        wa, wb = evenly(PA, fps), evenly(PB, fps)
+        notes += [f"A and B: {wa}"] if wa and wa == wb else [f"{who}: {w}" for who, w in (("A", wa), ("B", wb)) if w]
+    if not notes and fps:
         ta, tb = sorted(p["t"] for p in PA), sorted(p["t"] for p in PB)
         drift = max((abs(x - y) for x, y in zip(ta, tb)), default=0)
         if drift > Fraction(1, 4) / fps:
             notes.append(f"the frames are shown at other times in B (up to {float(drift):.3f} s apart)")
     if notes or not fps or not n:
-        res.update(verdict="unverified", unverified=[{"seconds": [0, secs(max(pa["duration"] or 0, pb["duration"] or 0))], "why": "; ".join(notes) or "no frames"}])
-        return res, n
+        notes = notes or ["no frames"]
+        res.update(verdict="unverified", unverified=[{"seconds": [0, secs(max(pa["duration"] or 0, pb["duration"] or 0))], "why": "; ".join(notes)}])
+        return res, n, notes
+    (look_a, col_a), (look_b, col_b) = shown(va), shown(vb)
+    end = secs(Fraction(n) / fps)
+    if look_a != look_b:   # every frame shown otherwise: a change of the whole picture, whatever its pixels
+        why = f"B is shown {told(look_b)}, A {told(look_a)}"
+        res.update(verdict="differs", regions=[{"seconds": [0, end], "frames": [0, n - 1], "where": "outside", "kind": "changed", "in_span": False, "why": why}])
+        return res, n, [why]
     rank = {p["t"]: i for i, p in enumerate(sorted(PA, key=lambda p: p["t"]))}
     rank_b = {p["t"]: i for i, p in enumerate(sorted(PB, key=lambda p: p["t"]))}
 
@@ -251,9 +333,11 @@ def picture(fa, pa, fb, pb, PA, PB, spans, allow, story, level, min_psnr, tmp, o
             proven[k] = same[g] and (g == 0 or same[g - 1])
             after[k] = same[g] and not proven[k]
 
-    def in_span(k):
+    sp = [(F(s), F(e)) for s, e in spans]
+
+    def in_span(k):   # the frame's time inside a span (frames are evenly spaced from 0: checked above)
         t = Fraction(k) / fps
-        return any(Fraction(s).limit_denominator(10**6) <= t < Fraction(e).limit_denominator(10**6) for s, e in spans)
+        return any(s <= t < e for s, e in sp)
 
     drawn = [tuple(x) for x in (story or {}).get("drawn") or []]
     patched = [tuple(x) for x in (story or {}).get("asked") or []]
@@ -294,8 +378,8 @@ def picture(fa, pa, fb, pb, PA, PB, spans, allow, story, level, min_psnr, tmp, o
             kind[k] = "unchecked"
     # regions: the frames that are not the same, by kind and where
     marks = [None if kind[k] in ("same", "out") else (kind[k],) + where(k) for k in range(n)]
-    for a, b, (kd, wh, sp) in runs(marks):
-        r = {"seconds": [secs(Fraction(a) / fps), secs(Fraction(b + 1) / fps)], "frames": [a, b], "where": wh, "kind": kd, "in_span": sp}
+    for a, b, (kd, wh, sp_) in runs(marks):
+        r = {"seconds": [secs(Fraction(a) / fps), secs(Fraction(b + 1) / fps)], "frames": [a, b], "where": wh, "kind": kd, "in_span": sp_}
         vals = [db[k] for k in range(a, b + 1) if db[k] is not None]
         if vals:
             r["psnr"] = "inf" if min(vals) == math.inf else round(min(vals), 2)
@@ -308,55 +392,124 @@ def picture(fa, pa, fb, pb, PA, PB, spans, allow, story, level, min_psnr, tmp, o
     res["unverified"] = [{"seconds": [secs(Fraction(a) / fps), secs(Fraction(b + 1) / fps)], "why": whys[w]}
                          for a, b, w in runs([None if kind[k] != "unchecked" else "failed" if level == "full" else "after" if after[k] else "differ"
                                               for k in range(n)])]
+    if col_a != col_b:   # the same pixels may be shown in other colours: which, the pixels cannot say
+        why = (f"B's colour tags ({', '.join(f'{k} {v}' for k, v in sorted(col_b.items())) or 'none'}) are not A's "
+               f"({', '.join(f'{k} {v}' for k, v in sorted(col_a.items())) or 'none'}): how its colours are shown cannot be told from the pixels")
+        res["unverified"].append({"seconds": [0, end], "why": why})
+        notes.append(why)
     out = [r for r in res["regions"] if r["where"] != "asked"]
     res["verdict"] = ("differs" if any(r["kind"] == "changed" for r in out) else
-                      "unverified" if any(r["kind"] == "unchecked" for r in out) else "unchanged")
-    res["exact"] = res["verdict"] == "unchanged" and not any(r["kind"] == "close" for r in out)
+                      "unverified" if any(r["kind"] == "unchecked" for r in out) or col_a != col_b else "unchanged")
+    res["exact"] = res["verdict"] == "unchanged" and not out
     if spans and "picture" in allow:
         ks = [k for k in range(n) if where(k)[0] == "asked"]
-        res["asked"] = {"changed": True if any(kind[k] == "changed" for k in ks) else None if any(kind[k] == "unchecked" for k in ks) else False,
+        res["asked"] = {"changed": True if any(kind[k] == "changed" for k in ks) else None if any(kind[k] == "unchecked" for k in ks) or not ks else False,
                         "redrawn": any(not proven[k] for k in ks), "seconds": [[secs(s), secs(e)] for s, e in spans]}
     if story and story.get("how") == "patch":
         res["redrawn"] = {"how": "patch", "frames": [list(x) for x in drawn], "seconds": [[secs(Fraction(a) / fps), secs(Fraction(b + 1) / fps)] for a, b in drawn]}
     elif story and story.get("how") == "render":
-        res["redrawn"] = {"how": "render", "frames": [[0, n - 1]], "seconds": [[0, secs(Fraction(n) / fps)]]}
-    return res, n
+        res["redrawn"] = {"how": "render", "frames": [[0, n - 1]], "seconds": [[0, end]]}
+    return res, n, notes
 
 
 # ---- sound ----
 
-def levels(fa, aa, fb, ab, tmp):
-    """Per 0.1 s at 16 kHz mono: A's level, B's level and B − A's level, in dBFS (-inf: silent)."""
-    pre = f"aresample={RATE}:async=1:first_pts=0,aformat=sample_fmts=flt:channel_layouts=mono"
-    st = (f"asetnsamples=n={int(RATE * WINDOW)}:p=0,astats=metadata=1:reset=1:measure_overall=RMS_level:measure_perchannel=none,"
-          "ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file=")
-    g = (f"[0:{aa['index']}]{pre},asplit=2[a1][a2];[1:{ab['index']}]{pre},asplit=2[b1][b2];"
-         f"[a1][b1]amerge=inputs=2,pan=mono|c0=c0-c1,{st}r.txt[r];[a2]{st}a.txt[x];[b2]{st}b.txt[y]")
+def lossy(s):
+    c = (s or {}).get("codec_name") or ""
+    return not (c.startswith("pcm_") or c in LOSSLESS)
+
+
+def form(s):
+    """(rate, channels, layout or None) of a sound track."""
+    rate = int(s["sample_rate"]) if str(s.get("sample_rate") or "").isdigit() else None
+    return rate, s.get("channels") if isinstance(s.get("channels"), int) else None, s.get("channel_layout") or None
+
+
+def told_form(s):
+    rate, ch, lay = form(s)
+    return f"{s.get('codec_name')} at {rate} Hz, {ch} channel{'s' if ch != 1 else ''}" + (f" ({lay})" if lay else "")
+
+
+def levels(fa, aa, fb, ab, n, tmp):
+    """Every part of n samples, from 0: (each channel's level in dBFS, -inf when silent; the part's samples) of A, of B, and
+    of B − A, both decoded at their own rate and channels (the same) and laid on their timestamps (aresample's async fills
+    a late start with silence, so a part is the same seconds in both)."""
+    ch = form(aa)[1]
+    pre = lambda s: f"aresample=async=1:first_pts=0,aformat=sample_fmts=flt:channel_layouts={form(s)[2] or f'{ch}c'}"   # noqa: E731 (amerge needs both pinned)
+    st = (f"asetnsamples=n={n}:p=0,astats=metadata=1:reset=1:measure_overall=Number_of_samples:measure_perchannel=RMS_level,"
+          "ametadata=mode=print:file=")
+    pan = f"pan={ch}c|" + "|".join(f"c{i}=c{i}-c{ch + i}" for i in range(ch))
+    g = (f"[0:{aa['index']}]{pre(aa)},asplit=2[a1][a2];[1:{ab['index']}]{pre(ab)},asplit=2[b1][b2];"
+         f"[a1][b1]amerge=inputs=2,{pan},{st}r.txt[r];[a2]{st}a.txt[x];[b2]{st}b.txt[y]")
     for f in ("r.txt", "a.txt", "b.txt"):
         (Path(tmp) / f).unlink(missing_ok=True)
     run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(fa), "-i", str(fb), "-filter_complex", g,
          "-map", "[r]", "-f", "null", "-", "-map", "[x]", "-f", "null", "-", "-map", "[y]", "-f", "null", "-"], "decoding the sound to compare", cwd=tmp)
 
     def read(name):
-        p = Path(tmp) / name
-        return [float(m) for m in re.findall(r"RMS_level=(-?inf|-?[\d.]+)", p.read_text())] if p.is_file() else []
+        p, out = Path(tmp) / name, []
+        for line in p.read_text().splitlines() if p.is_file() else []:
+            if line.startswith("frame:"):
+                out.append(([], 0))
+            elif out:
+                m = re.match(r"lavfi\.astats\.(\d+|Overall)\.(RMS_level|Number_of_samples)=(\S+)", line)
+                if not m:
+                    continue
+                try:
+                    v = float(m[3])
+                except ValueError:
+                    v = -math.inf
+                if m[2] == "Number_of_samples":
+                    out[-1] = (out[-1][0], int(v) if v == v and v > -math.inf else 0)
+                else:
+                    out[-1][0].append(-math.inf if v != v else v)
+        return out
     return read("a.txt"), read("b.txt"), read("r.txt")
 
 
+def power(ls):
+    """The level of parts together (equal weight), from their levels in dB."""
+    p = sum(10 ** (x / 10) for x in ls if x > -math.inf) / max(1, len(ls))
+    return 10 * math.log10(p) if p > 0 else -math.inf
+
+
 def sound(fa, pa, fb, pb, PA, PB, spans, allow, level, tmp, only=None):
-    """only: as picture's."""
+    """→ (the track's verdict and the rest, or None with no sound in either; what does not line up). only: as picture's."""
     aa, ab = pa["audio"], pb["audio"]
     if aa is None and ab is None:
-        return None
+        return None, []
     res = {"verdict": None, "exact": False, "moved": None, "asked": None, "redrawn": None, "regions": [], "checked": [], "unverified": []}
     if aa is None or ab is None:
         d = (pb if ab else pa)["duration"] or 0
         res.update(verdict="differs", regions=[{"seconds": [0, secs(d)], "where": "outside", "kind": "added" if ab else "gone", "in_span": False}])
-        return res
+        return res, [f"{'A' if ab else 'B'} has no sound"]
+    notes, extra = [], []   # what does not line up; unverified past what is compared
+    na, nb = len(pa["audios"]), len(pb["audios"])
+    if na > 1 or nb > 1:   # one track is compared: the one a player plays first
+        nth = lambda p: p["audios"].index(p["audio"]) + 1   # noqa: E731
+        why = (f"A has {na} sound track{'s' if na != 1 else ''} and B {nb}: only the one each plays first is compared "
+               f"(A's track {nth(pa)}, B's track {nth(pb)}); {'the others are' if na + nb > 3 else 'the other is'} not")
+        extra.append(why)
+        notes.append(why)
+    end = lambda P: max(p["t"] + p["dur"] for p in P)   # noqa: E731
+    whole = lambda P: [secs(max(Fraction(0), min(p["t"] for p in P))), secs(end(P))]   # noqa: E731
     if not PA or not PB or any(p["t"] is None for p in PA + PB):
-        res.update(verdict="unverified", unverified=[{"seconds": [0, secs(pa["duration"] or 0)], "why": "the sound has no packets with times to compare"}])
-        return res
-    whole = lambda P: [secs(max(Fraction(0), min(p["t"] for p in P))), secs(max(p["t"] + p["dur"] for p in P))]   # noqa: E731
+        why = "the sound has no packets with times to compare"
+        res.update(verdict="unverified", unverified=[{"seconds": [0, secs(pa["duration"] or 0)], "why": why}])
+        return res, notes + [why]
+    (ra, ca, la), (rb, cb, lb) = form(aa), form(ab)
+    if not ra or not ca or (ra, ca) != (rb, cb) or (la and lb and la != lb):
+        why = f"B's sound is {told_form(ab)}, A's {told_form(aa)}: not compared sample by sample"
+        res.update(verdict="unverified", unverified=[{"seconds": [0, secs(max(end(PA), end(PB)))], "why": why}])
+        return res, notes + [why]
+
+    def close_out(verdict):   # unverified past what was compared (another sound track) leaves no track unchanged
+        res["unverified"] += [{"seconds": whole(PB), "why": w} for w in extra]
+        if extra and verdict == "unchanged":
+            return "unverified"
+        return verdict
+
+    sp = [(F(s), F(e)) for s, e in spans]
     # the same bytes all moved by one amount: exact, whatever the timeline
     if len(PA) == len(PB) and all((p["h"], p["dur"]) == (q["h"], q["dur"]) for p, q in zip(PA, PB)):
         shift = {q["t"] - p["t"] for p, q in zip(PA, PB)}
@@ -364,102 +517,136 @@ def sound(fa, pa, fb, pb, PA, PB, spans, allow, level, tmp, only=None):
             d = shift.pop()
             res["checked"] = [{"seconds": whole(PA), "how": "packets"}]
             if d == 0:
-                res.update(verdict="unchanged", exact=True)
+                res.update(verdict=close_out("unchanged"), exact=not extra)
             else:
-                res.update(verdict="differs", moved=round(float(d), 6),
+                res.update(verdict=close_out("differs"), moved=round(float(d), 6),
                            regions=[{"seconds": whole(PB), "where": "outside", "kind": "moved", "in_span": False}])
+                notes.append(f"the sound is {abs(float(d)):.3f} s {'later' if d > 0 else 'earlier'} in B, every packet the same")
             if spans and "sound" in allow:
                 res["asked"] = {"changed": d != 0, "redrawn": False, "seconds": [[secs(s), secs(e)] for s, e in spans]}
-            return res
+            return res, notes
     start = lambda P: min((p["t"] for p in P if not p["discard"]), default=min(p["t"] for p in P))   # noqa: E731
-    end = lambda P: max(p["t"] + p["dur"] for p in P)   # noqa: E731
     sa, sb, ea, eb = start(PA), start(PB), end(PA), end(PB)
-    notes = []
+    shape = []
     if abs(sb - sa) > SLACK:
-        notes.append(f"B's sound starts at {float(sb):.3f} s, A's at {float(sa):.3f} s")
+        shape.append(f"B's sound starts at {float(sb):.3f} s, A's at {float(sa):.3f} s")
     if abs((eb - sb) - (ea - sa)) > SLACK:
-        notes.append(f"B's sound is {float(eb - sb):.3f} s long, A's {float(ea - sa):.3f} s")
-    if notes:
-        res.update(verdict="unverified", unverified=[{"seconds": [secs(max(Fraction(0), min(sa, sb))), secs(max(ea, eb))], "why": "; ".join(notes)}])
-        return res
+        shape.append(f"B's sound is {float(eb - sb):.3f} s long, A's {float(ea - sa):.3f} s")
+    if shape:
+        res.update(verdict="unverified", unverified=[{"seconds": [secs(max(Fraction(0), min(sa, sb))), secs(max(ea, eb))], "why": "; ".join(shape)}]
+                   + [{"seconds": whole(PB), "why": w} for w in extra])
+        return res, notes + shape
+    reach = REACH if lossy(aa) or lossy(ab) else Fraction(0)
     # packets: one that is the same as B's at that time, after one that is too, is the same samples there
     at_b = {q["t"]: (q["h"], q["dur"]) for q in PB}
     ok = [at_b.get(p["t"]) == (p["h"], p["dur"]) for p in PA]
-    proven = [(p["t"], p["t"] + p["dur"]) for i, p in enumerate(PA) if ok[i] and (i == 0 or ok[i - 1])]
-    proven.sort()
     merged = []
-    for a, b in proven:
+    for a, b in sorted((p["t"], p["t"] + p["dur"]) for i, p in enumerate(PA) if ok[i] and (i == 0 or ok[i - 1])):
         if merged and a <= merged[-1][1]:
             merged[-1][1] = max(merged[-1][1], b)
         else:
             merged.append([a, b])
-    length = min(ea, eb)
-    nw = max(0, math.ceil(length / WINDOW))
 
     def covered(a, b):
         return any(x <= a and b <= y for x, y in merged)
 
-    win_proven = [covered(k * WINDOW, min((k + 1) * WINDOW, length)) for k in range(nw)]
+    n = max(1, ra // PARTS)
+    w = Fraction(n, ra)
+    decode = level == "full"
+    la_ = lb_ = lr = None
+    if decode:
+        la_, lb_, lr = levels(fa, aa, fb, ab, n, tmp)
+        len_a, len_b = (Fraction(sum(c for _, c in L), ra) for L in (la_, lb_))
+    else:
+        len_a, len_b = ea, eb
+    common = min(len_a, len_b)
 
-    def where(k):   # a window that meets a span, or comes within the codec's reach of it (an AAC frame and its overlap)
-        a, b = k * WINDOW, (k + 1) * WINDOW
-        if any(a < Fraction(e).limit_denominator(10**6) + REACH and Fraction(s).limit_denominator(10**6) - REACH < b for s, e in spans):
-            return ("asked", False) if "sound" in allow else ("outside", True)
-        return ("outside", False)
+    def where(a, b):   # a part wholly inside a span on a track that may change is asked; one in the codec's reach, beside
+        if "sound" in allow:
+            if any(s <= a and b <= e for s, e in sp):
+                return ("asked", False)
+            if any(a < e + reach and s - reach < b for s, e in sp):
+                return ("beside", False)
+            return ("outside", False)
+        return ("outside", any(a < e and s < b for s, e in sp))
 
-    kind, snr, decoded = [None] * nw, [None] * nw, [False] * nw
-    for k in range(nw):
-        if win_proven[k] or not meets(only, k * WINDOW, (k + 1) * WINDOW):
-            kind[k] = "same" if win_proven[k] else "out"
-    if level == "full" and any(x is None for x in kind):
-        la, lb, lr = levels(fa, aa, fb, ab, tmp)
-        for k in range(nw):
-            if kind[k] is not None:   # proven, or left out
+    segs = []   # parts gathered: [start, end, where, in_span, the window, [parts]]
+    for k in range(math.ceil(common / w) if common > 0 else 0):
+        a, b = k * w, min((k + 1) * w, common)
+        wh, ins = where(a, b)
+        win = math.floor(a / WINDOW)
+        if segs and segs[-1][2:5] == [wh, ins, win]:
+            segs[-1][1] = b
+            segs[-1][5].append(k)
+        else:
+            segs.append([a, b, wh, ins, win, [k]])
+    kind, snr, how = [None] * len(segs), [None] * len(segs), [None] * len(segs)
+    for i, (a, b, *_, ks) in enumerate(segs):
+        if not meets(only, a, b):
+            kind[i] = "out"
+        elif covered(a, b):
+            kind[i], how[i] = "same", "packets"
+        elif not decode or any(k >= len(L) or len(L[k][0]) < ca for k in ks for L in (lr, la_, lb_)):
+            kind[i] = "unchecked"
+        else:
+            how[i] = "decoded"
+            if all(x == -math.inf for k in ks for x in lr[k][0]):
+                kind[i] = "same"
                 continue
-            if k < min(len(la), len(lb), len(lr)):
-                a, b, r = la[k], lb[k], lr[k]
-                decoded[k] = True
-                if r == -math.inf:
-                    kind[k] = "same"
-                elif a <= QUIET and b <= QUIET:
-                    kind[k], snr[k] = "close", None
-                elif a - r >= CLOSE_DB:
-                    kind[k], snr[k] = "close", round(a - r, 1)
-                else:
-                    kind[k], snr[k] = "changed", round(a - r, 1) if a > -math.inf else None
-            elif (k + 1) * WINDOW >= length - SLACK:
-                kind[k] = "same"   # the last few ms past the shorter one's end: within the slack the timelines share
-    for k in range(nw):
-        if kind[k] is None:
-            kind[k] = "unchecked"
-    marks = [None if kind[k] in ("same", "out") else (kind[k],) + where(k) for k in range(nw)]
-    for a, b, (kd, wh, sp) in runs(marks):
-        r = {"seconds": [secs(a * WINDOW), secs(min((b + 1) * WINDOW, length))], "where": wh, "kind": kd, "in_span": sp}
-        vals = [snr[k] for k in range(a, b + 1) if snr[k] is not None]
+            worst = None
+            for c in range(ca):
+                A, B, R = (power([L[k][0][c] if c < len(L[k][0]) else -math.inf for k in ks]) for L in (la_, lb_, lr))
+                if R == -math.inf or (A <= QUIET and B <= QUIET):
+                    continue
+                gap = A - R
+                worst = gap if worst is None or gap < worst else worst
+            if worst is None:   # what differs is silence on both sides
+                kind[i] = "close"
+            else:
+                kind[i] = "close" if worst >= CLOSE_DB else "changed"
+                snr[i] = round(worst, 1) if worst > -math.inf else None
+    marks = [None if kind[i] in ("same", "out") else (kind[i], segs[i][2], segs[i][3]) for i in range(len(segs))]
+    reach_why = (f"within {float(reach):.2f} s of a span the sound may change in: the codec carries a change that far, or it was "
+                 "changed here; listen") if reach else "a part the span's end cuts in two: listen"
+    for x, y, (kd, wh, ins) in runs(marks):
+        r = {"seconds": [secs(segs[x][0]), secs(segs[y][1])], "where": wh, "kind": kd, "in_span": ins}
+        vals = [snr[i] for i in range(x, y + 1) if snr[i] is not None]
         if vals:
             r["snr"] = min(vals)
+        if wh == "beside" and kd == "changed":
+            r["why"] = reach_why
+            res["unverified"].append({"seconds": r["seconds"], "why": reach_why})
         res["regions"].append(r)
-    how = [None if kind[k] == "out" else "packets" if win_proven[k] else "decoded" if decoded[k] else None for k in range(nw)]
-    res["checked"] = [{"seconds": [secs(a * WINDOW), secs(min((b + 1) * WINDOW, length))], "how": h} for a, b, h in runs(how)]
+    if len_a != len_b and abs(len_a - len_b) >= Fraction(1, ra) and meets(only, *sorted((len_a, len_b))):   # the end only one has
+        t0, t1 = sorted((len_a, len_b))
+        wh, ins = where(t0, t1)
+        r = {"seconds": [secs(t0), secs(t1)], "where": wh, "kind": "gone" if len_b < len_a else "added", "in_span": ins}
+        if reach:   # a lossy codec pads its last frame: which this is, the samples cannot say
+            r["why"] = (f"the sound ends {float(t1 - t0):.3f} s {'earlier' if len_b < len_a else 'later'} in B: the codec's padding, "
+                        f"or sound {'cut' if len_b < len_a else 'added'}; listen to the end")
+            res["unverified"].append({"seconds": r["seconds"], "why": r["why"]})
+        res["regions"].append(r)
+        notes.append(f"B's sound ends at {float(len_b):.3f} s, A's at {float(len_a):.3f} s")
+    res["checked"] = [{"seconds": [secs(segs[x][0]), secs(segs[y][1])], "how": h} for x, y, h in runs(how)]
     why = "the packets differ here; not decoded (--level packets)" if level == "packets" else "this sound could not be decoded to compare"
-    res["unverified"] = [{"seconds": [secs(a * WINDOW), secs(min((b + 1) * WINDOW, length))], "why": why}
-                         for a, b, _ in runs([True if kind[k] == "unchecked" else None for k in range(nw)])]
+    res["unverified"] += [{"seconds": [secs(segs[x][0]), secs(segs[y][1])], "why": why} for x, y, _ in runs([True if kind[i] == "unchecked" else None for i in range(len(segs))])]
     out = [r for r in res["regions"] if r["where"] != "asked"]
-    res["verdict"] = ("differs" if any(r["kind"] == "changed" for r in out) else
-                      "unverified" if any(r["kind"] == "unchecked" for r in out) else "unchanged")
-    res["exact"] = res["verdict"] == "unchanged" and not any(r["kind"] == "close" for r in out)
+    res["verdict"] = close_out("differs" if any(r["kind"] in ("changed", "gone", "added") and "why" not in r for r in out) else
+                               "unverified" if any(r["kind"] == "unchecked" or "why" in r for r in out) else "unchanged")
+    res["exact"] = res["verdict"] == "unchanged" and not out and not extra
     if spans and "sound" in allow:
-        ks = [k for k in range(nw) if where(k)[0] == "asked"]
-        res["asked"] = {"changed": True if any(kind[k] == "changed" for k in ks) else None if any(kind[k] == "unchecked" for k in ks) else False,
-                        "redrawn": any(not win_proven[k] for k in ks), "seconds": [[secs(s), secs(e)] for s, e in spans]}
-    return res
+        ks = [i for i in range(len(segs)) if segs[i][2] == "asked"]
+        res["asked"] = {"changed": True if any(kind[i] == "changed" for i in ks) else None if any(kind[i] == "unchecked" for i in ks) or not ks else False,
+                        "redrawn": any(how[i] != "packets" for i in ks), "seconds": [[secs(s), secs(e)] for s, e in spans]}
+    return res, notes
 
 
 # ---- the two cuts ----
 
 def rel(project, p):
+    """p from the project, with / as the versions record writes paths (outside it: as it is)."""
     try:
-        return str(Path(p).resolve().relative_to(Path(project).resolve()))
+        return Path(p).resolve().relative_to(Path(project).resolve()).as_posix()
     except ValueError:
         return str(p)
 
@@ -487,6 +674,33 @@ def cut(project, arg, listing, broken=None):
     raise LookupError(f"{arg}: no such version or file")
 
 
+def version_of(project, listing, info, cache):
+    """The version a review copy was taken of → (id, None), or (None, why not). The record's own version (a client writes
+    it from bin/vh versions --json), when its film is the copy's bytes (or, gone from the project, its size); else the one
+    version, found where the copy was taken from (its path now, the film it was, or out/versions/<id>/), whose film is the
+    copy's bytes."""
+    vs = {v["id"]: v for v in (listing or {}).get("versions") or []}
+    here = lambda v: v.get("file") and v.get("state") in ("current", "kept")   # noqa: E731
+    sha, named = info.get("sha256"), info.get("version")
+    if isinstance(named, str) and named:
+        v = vs.get(named)
+        if v is None:
+            return None, f"the record says it was {named}, which the versions record does not have"
+        if isinstance(info.get("film"), str) and info["film"] != v.get("film"):
+            return None, f"the record says it was {named} of {info['film']}, but {named} is of {v.get('film')}"
+        if here(v):
+            return (named, None) if sha256_of(Path(project) / v["file"], cache) == sha else (None, f"{named}'s film ({v['file']}) is not the copy's bytes")
+        return (named, None) if v.get("size") == info.get("size") else (None, f"{named} is {v.get('state')}, and its size is not the copy's")
+    src = str(info.get("source") or "")
+    m = re.fullmatch(r"out/versions/(v\d+)/[^/]+", src)
+    cands = [v for v in vs.values() if here(v) and v.get("size") == info.get("size") and (src in (v.get("file"), v.get("film")) or (m and v["id"] == m[1]))]
+    hits = [v["id"] for v in cands if sha256_of(Path(project) / v["file"], cache) == sha]
+    if len(hits) == 1:
+        return hits[0], None
+    return None, (f"{' and '.join(hits)} are all the copy's bytes" if hits else
+                  f"no version of the project, where the copy was taken from ({src or 'a path the record does not give'}), is the copy's bytes")
+
+
 def revision(project, rid, listing):
     import review_feedback as R
     if not R.ID.fullmatch(rid or ""):
@@ -498,31 +712,30 @@ def revision(project, rid, listing):
     span = j.get("span")
     if j.get("version") != 1 or not (isinstance(span, list) and len(span) == 2 and R.clip_span(*span)):
         raise ValueError(f"out/review/revisions/{rid}.json: not a revision record this Core reads")
-    import versions as V
-    try:
-        record = V.read(project) if listing is not None else None
-    except (ValueError, OSError):
-        record = None
-    sides, problems = [], []
+    if j.get("id") != rid:
+        raise ValueError(f"out/review/revisions/{rid}.json says it is {j.get('id')!r}: not the record asked for")
+    sides, problems, cache = [], [], {}
+    root = Path(project).resolve()
     for k in ("before", "after"):
         info = j.get(k) or {}
-        if not R.available(Path(project).resolve(), info):
-            problems.append(f"the {k} copy ({info.get('file')}) is gone or not the bytes the comment was made on")
-            sides.append((None, None))
+        if not R.available(root, info):
+            problems.append(f"the {k} copy ({info.get('file')}) is gone or not the bytes the comment was made on (its size or time)")
+            sides.append((None, None, None))
             continue
-        p = R.project_path(Path(project).resolve(), info["file"])
-        vid = None   # the version the copy was taken of: its film, size and time
-        for v in (record or {}).get("versions") or []:
-            if v.get("film") == info.get("source") and v.get("size") == info.get("size") and isinstance(v.get("mtime"), (int, float)) \
-               and abs(v["mtime"] - int(info.get("mtime_ns") or 0) / 1e9) < 0.002:
-                vid = v["id"]
-        sides.append((p, vid))
+        p = R.project_path(root, info["file"])
+        if sha256_of(p, cache) != info.get("sha256"):
+            problems.append(f"the {k} copy ({info.get('file')}) is not the bytes the comment was made on (its sha256 is not the record's)")
+            sides.append((None, None, None))
+            continue
+        vid, why = version_of(project, listing, info, cache)
+        sides.append((p, vid, why))
     return j, [tuple(span)], sides, problems
 
 
 def keep_check(project, k, by, fb, pb, kb, cache, level, min_psnr, tmp):
-    """Does B hold keep k (tools/keeps.py)? Its version's track over its span, against B's: held, held_close, broken or
-    unverified, the regions that are not the same and why. cache: {file: (probe, packets)}, A's and B's in it already."""
+    """Does B hold keep k (tools/keeps.py)? Its version's track over its span, against B's: held, held_close (a small
+    difference: look or listen), broken or unverified, the regions that are not the same and why. cache: {file: (probe,
+    packets)}, A's and B's in it already."""
     base = {f: k.get(f) for f in ("id", "film", "track", "seconds", "version", "lasts", "said")}
     v = by.get(k.get("version")) or {}
     if v.get("state") not in ("current", "kept") or not v.get("file"):
@@ -538,14 +751,14 @@ def keep_check(project, k, by, fb, pb, kb, cache, level, min_psnr, tmp):
     of = lambda kx, p, kind: kx.get((p[kind] or {}).get("index"), [])   # noqa: E731
     only = [tuple(k["seconds"])] if k.get("seconds") else None
     if k.get("track") == "picture":
-        res, _ = picture(fk, pk, fb, pb, of(kk, pk, "video"), of(kb, pb, "video"), [], set(), None, level, min_psnr, tmp, only=only)
+        res = picture(fk, pk, fb, pb, of(kk, pk, "video"), of(kb, pb, "video"), [], set(), None, level, min_psnr, tmp, only=only)[0]
     else:
-        res = sound(fk, pk, fb, pb, of(kk, pk, "audio"), of(kb, pb, "audio"), [], set(), level, tmp, only=only)
+        res = sound(fk, pk, fb, pb, of(kk, pk, "audio"), of(kb, pb, "audio"), [], set(), level, tmp, only=only)[0]
     if res is None:
         return dict(base, status="unverified", regions=[], why=f"neither {k.get('version')} nor B has sound")
     status = {"differs": "broken", "unverified": "unverified"}.get(res["verdict"]) or ("held" if res["exact"] else "held_close")
-    return dict(base, status=status, regions=[{x: g[x] for x in ("seconds", "frames", "kind", "psnr", "snr") if x in g} for g in res["regions"]],
-                why="; ".join(u["why"] for u in res["unverified"] if u.get("why")) or None)
+    return dict(base, status=status, regions=[{x: g[x] for x in ("seconds", "frames", "kind", "psnr", "snr", "why") if x in g} for g in res["regions"]],
+                why="; ".join(dict.fromkeys(u["why"] for u in res["unverified"] if u.get("why"))) or None)
 
 
 def audit(project, a, b, spans, change, level, min_psnr, listing=None, rev=None, problems=()):
@@ -558,29 +771,41 @@ def audit(project, a, b, spans, change, level, min_psnr, listing=None, rev=None,
     out = {"version": 1, "project": str(project), "level": level, "a": None, "b": None,
            "revision": None if rev is None else {"id": rev.get("id"), "said": rev.get("text"), "target": rev.get("target")},
            "asked": {"seconds": [[secs(s), secs(e)] for s, e in spans], "change": sorted(allow), "said": None if rev is None else rev.get("text")},
-           "timeline": {"same": True, "notes": []}, "picture": None, "sound": None, "keeps": [], "seek": []}
-    (fa, ia), (fb, ib) = a, b
+           "timeline": {"same": True, "notes": []}, "picture": None, "sound": None, "keeps": None, "seek": []}
+    (fa, ia), (fb, ib) = a[:2], b[:2]
+    import keeps as K
+    if rev is not None:   # a review copy: tied by the version it was taken of, never by where it lies
+        vids, files = [ib, ia], []
+        unknown = "; ".join(f"the {k} copy: {x[2]}" for k, x in (("after", b), ("before", a)) if len(x) > 2 and x[2]) or None
+    else:
+        vids, files, unknown = [ib, ia], [rel(project, f) for f in (fb, fa) if f], None
+    try:
+        known, why, open_keeps = K.applying(project, [v for v in vids if v], files, record)
+        anyopen = bool(K.open_keeps(project))
+    except ValueError as e:   # a keeps record that cannot be read: what it holds cannot be told; the cuts are compared all the same
+        known, why, open_keeps, anyopen = False, str(e), [], True
+    if unknown and anyopen:   # the keeps found by the other copy are held against B, but there may be more
+        known, why = False, f"which version a review copy is cannot be told ({unknown})" + (f"; {why}" if why else "")
+    out["keeps"] = {"known": known, "why": why, "items": []}
     if problems:   # a review copy that is gone or changed: nothing here can be said of the cuts the person saw
         why = "; ".join(problems)
-        for k, (f, i) in (("a", a), ("b", b)):
+        for k, (f, i) in (("a", (fa, ia)), ("b", (fb, ib))):
             out[k] = {"file": rel(project, f) if f else None, "version": i, "made_by": None, "duration": None, "picture": None, "sound": None}
         out["picture"] = {"verdict": "unverified", "exact": False, "asked": None, "redrawn": None, "regions": [], "checked": [], "unverified": [{"seconds": None, "why": why}]}
         out["sound"] = dict(out["picture"], moved=None)
         out["timeline"] = {"same": False, "notes": [why]}
+        out["keeps"] = {"known": False, "why": f"the review copies cannot be compared: {why}", "items": []}
         return out
     pa, pb = probe(fa), probe(fb)
     by = {v["id"]: v for v in (listing or {}).get("versions") or []}
     story = chain(record, ia, ib)
     ka, kb = packets(fa, [pa["video"], pa["audio"]]), packets(fb, [pb["video"], pb["audio"]])
     of = lambda k, p, kind: k.get((p[kind] or {}).get("index"), [])   # noqa: E731
-    import keeps as K
-    film = (by.get(ib) or by.get(ia) or {}).get("film")
-    open_keeps = K.open_keeps(project, film) if film else []   # ValueError: a keeps record that cannot be read
     with tempfile.TemporaryDirectory(prefix="vh-audit-") as tmp:
-        pic, frames = picture(fa, pa, fb, pb, of(ka, pa, "video"), of(kb, pb, "video"), spans, allow, story, level, min_psnr, tmp)
-        snd = sound(fa, pa, fb, pb, of(ka, pa, "audio"), of(kb, pb, "audio"), spans, allow, level, tmp)
+        pic, frames, pnotes = picture(fa, pa, fb, pb, of(ka, pa, "video"), of(kb, pb, "video"), spans, allow, story, level, min_psnr, tmp)
+        snd, snotes = sound(fa, pa, fb, pb, of(ka, pa, "audio"), of(kb, pb, "audio"), spans, allow, level, tmp)
         cache = {Path(fa).resolve(): (pa, ka), Path(fb).resolve(): (pb, kb)}
-        out["keeps"] = [keep_check(project, k, by, fb, pb, kb, cache, level, min_psnr, tmp) for k in open_keeps]
+        out["keeps"]["items"] = [keep_check(project, k, by, fb, pb, kb, cache, level, min_psnr, tmp) for k in open_keeps]
     for k, f, i, p in (("a", fa, ia, pa), ("b", fb, ib, pb)):
         v, s = p["video"], p["audio"]
         out[k] = {"file": rel(project, f), "version": i, "made_by": (by.get(i) or {}).get("made_by"), "duration": None if p["duration"] is None else secs(p["duration"]),
@@ -590,9 +815,7 @@ def audit(project, a, b, spans, change, level, min_psnr, listing=None, rev=None,
                                                    "channels": s.get("channels"), "start": secs(s["start_time"]) if re.fullmatch(r"-?[\d.]+", str(s.get("start_time"))) else None,
                                                    "duration": secs(s["duration"]) if re.fullmatch(r"[\d.]+", str(s.get("duration"))) else None}}
     out["picture"], out["sound"] = pic, snd
-    notes = [u["why"] for t in (pic, snd) if t for u in t["unverified"] if u["why"] and "not decoded" not in u["why"]]
-    if snd and snd.get("moved"):
-        notes.append(f"the sound is {abs(snd['moved']):.3f} s {'later' if snd['moved'] > 0 else 'earlier'} in B, every packet the same")
+    notes = pnotes + snotes
     out["timeline"] = {"same": not notes, "notes": notes}
     seek = []
     for name, t in (("picture", pic), ("sound", snd)):
@@ -625,24 +848,27 @@ def say(res):
             if r["where"] == "asked":
                 continue
             span = f"{r['seconds'][0]:.2f}–{r['seconds'][1]:.2f} s" if r.get("seconds") else "the whole film"
-            what = {"close": "encoded again, the same to the eye" if name == "picture" else "encoded again, the same to the ear",
-                    "changed": "changed", "unchecked": "not decoded", "gone": "gone in B", "added": "only in B",
+            what = {"close": "a small difference", "changed": "changed", "unchecked": "not decoded", "gone": "gone in B", "added": "only in B",
                     "moved": "moved"}.get(r["kind"], r["kind"])
-            where = {"beside": "drawn again with the keyframes", "outside": "outside what was asked" + (" (in the span, this track was to stay)" if r.get("in_span") else "")}[r["where"]]
-            extra = (f", {r['psnr']} dB" if "psnr" in r else
+            where = {"beside": "drawn again with the keyframes" if name == "picture" else "beside a span", "outside": "outside what was asked" + (" (in the span, this track was to stay)" if r.get("in_span") else "")}[r["where"]]
+            extra = (f", PSNR {r['psnr']} dB" if "psnr" in r else
                      f", the difference {abs(r['snr'])} dB {'below' if r['snr'] >= 0 else 'above'} the sound" if "snr" in r else "")
-            bits.append(f"{span} {what}{extra} · {where}")
+            bits.append(f"{span} {what}{extra} · {where}" + (f" ({r['why']})" if r.get("why") else ""))
         if t.get("moved"):
             bits.append(f"every packet the same, {abs(t['moved']):.3f} s {'later' if t['moved'] > 0 else 'earlier'}")
         for u in t["unverified"]:
-            bits.append(f"not told: {u['why']}")
-        verdict = t["verdict"] + (" (exact)" if t["verdict"] == "unchanged" and t["exact"] else " (encoded again in parts)" if t["verdict"] == "unchanged" else "")
+            if not any(r.get("why") == u["why"] for r in t["regions"]):
+                bits.append(f"not told: {u['why']}")
+        verdict = t["verdict"] + (" (exact)" if t["verdict"] == "unchanged" and t["exact"] else " (small differences in parts)" if t["verdict"] == "unchanged" else "")
         lines.append(f"  {name}: {verdict}" + (": " + "; ".join(bits) if bits else ", the same throughout"))
-    for k in res.get("keeps") or []:
+    ks = res.get("keeps") or {}
+    if ks and not ks.get("known"):
+        lines.append(f"  keeps: which hold for B cannot be told ({ks.get('why')})")
+    for k in ks.get("items") or []:
         what = f"{k['version']}'s {k['track']}" + (f" {k['seconds'][0]:.2f}–{k['seconds'][1]:.2f} s" if k.get("seconds") else "")
+        status = {"held": "held", "held_close": "held, with a small difference (look or listen)", "broken": "broken", "unverified": "not told"}.get(k["status"], k["status"])
         bits = [f"{r['seconds'][0]:.2f}–{r['seconds'][1]:.2f} s {r['kind']}" for r in k["regions"] if r.get("seconds")]
-        lines.append(f"  keep {k['id']} ({what}, “{k['said']}”): {k['status'].replace('_', ', ')}" + (": " + "; ".join(bits) if bits else "")
-                     + (f" ({k['why']})" if k.get("why") else ""))
+        lines.append(f"  keep {k['id']} ({what}, “{k['said']}”): {status}" + (": " + "; ".join(bits) if bits else "") + (f" ({k['why']})" if k.get("why") else ""))
     if res["seek"]:
         lines.append("  to look at: " + ", ".join(f"{s['t']:.2f} s ({s['track']})" for s in res["seek"][:8]) + (" …" if len(res["seek"]) > 8 else ""))
     return lines

@@ -1,24 +1,33 @@
 """bin/vh versions keep on the cuts make_cuts.py made: added, listed, held against each cut by bin/vh versions audit (held,
-held_close, broken, unverified), the versions they hold kept out of pruning and bin/vh clean, ended, and the failures. Prints
-"ok", or a line for each thing that is not as it should be.
+held_close, broken, unverified), for every cut of the film (a patch saved as another file too, not a film of its own), by a
+review's copies; the versions and films they hold kept out of pruning and bin/vh clean (the current film beside another
+final too); ended (round-over refused for a keep for the film); and the failures: a record that is not whole stops add,
+end, patch's question, pruning and clean, while audit compares the cuts and says it cannot tell. Prints "ok", or a line for
+each thing that is not as it should be.
 
 usage: python3 keeps_cases.py <project>
 """
-import json, os, subprocess, sys
+import hashlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools"))
 P = Path(sys.argv[1])
+TRASH = P.parent / "trash"
 bad = []
 
 
-def versions(*args, code=0, js=True):
-    r = subprocess.run([sys.executable, str(ROOT / "tools" / "versions.py"), *args] + (["--json"] if js else []), capture_output=True, text=True)
+def run(argv, code=0):
+    r = subprocess.run(argv, capture_output=True, text=True, env=dict(os.environ, OVH_TRASH_DIR=str(TRASH)))
     if r.returncode != code:
-        bad.append(f"versions {' '.join(args)}: exit {r.returncode}, not {code}: {(r.stderr or r.stdout)[-400:]}")
+        bad.append(f"{' '.join(str(x) for x in argv[1:4])} …: exit {r.returncode}, not {code}: {(r.stderr or r.stdout)[-400:]}")
         return None
-    return json.loads(r.stdout) if js else r.stdout
+    return r
+
+
+def versions(*args, code=0, js=True):
+    r = run([sys.executable, str(ROOT / "tools" / "versions.py"), *args] + (["--json"] if js else []), code)
+    return None if r is None else json.loads(r.stdout) if js else r.stdout
 
 
 def expect(name, cond):
@@ -26,8 +35,26 @@ def expect(name, cond):
         bad.append(name)
 
 
+def items(r):
+    return ((r or {}).get("keeps") or {}).get("items") or []
+
+
 def statuses(r):
-    return {k["id"]: k["status"] for k in (r or {}).get("keeps") or []}
+    return {k["id"]: k["status"] for k in items(r)}
+
+
+def cleaning(*args):
+    r = run([sys.executable, str(ROOT / "tools" / "clean.py"), str(P), *args])
+    return "" if r is None else r.stdout + r.stderr
+
+
+def held_line(a):   # the films clean says an open keep holds
+    line = next((x for x in a.splitlines() if "stays, held by an open keep" in x), "")
+    return [x.strip() for x in line.split(":", 1)[-1].split(",")] if line else []
+
+
+def listed(a, rel):   # a path clean lists to go
+    return any(x.strip().endswith(f"  {rel}") or x.split()[-1:] == [rel] for x in a.splitlines() if x.startswith("    "))
 
 
 # three keeps of v1: a span of picture outside the patch, the span the patch changed, the whole sound for this round
@@ -49,49 +76,120 @@ expect("keep list: the three open keeps", L and [k["id"] for k in L["keeps"]] ==
 
 # held against the cuts
 r = versions("audit", str(P), "v1", "v2", "--span", "1.4-1.6")
-k2r = next((k for k in (r or {}).get("keeps") or [] if k["id"] == "k2"), None)
-expect(f"audit v1 v2: k1 held (by its packets), k2 broken where the patch changed it, k3 held: {statuses(r)}",
-       statuses(r) == {"k1": "held", "k2": "broken", "k3": "held"} and k2r and [g["kind"] for g in k2r["regions"]] == ["changed"])
+k2r = next((k for k in items(r) if k["id"] == "k2"), None)
+expect(f"audit v1 v2: known; k1 held (by its packets), k2 broken where the patch changed it, k3 held: {statuses(r)}",
+       r and r["keeps"]["known"] is True and statuses(r) == {"k1": "held", "k2": "broken", "k3": "held"} and k2r and [g["kind"] for g in k2r["regions"]] == ["changed"])
+r = versions("audit", str(P), "v1", "v4", "--span", "1.4-1.6")
+expect(f"audit v1 v4 (saved as out/film.alt.mp4, patched from v1): the same film, its keeps held against it: {statuses(r)}",
+       r and r["keeps"]["known"] is True and statuses(r) == {"k1": "held", "k2": "broken", "k3": "held"})
 r = versions("audit", str(P), "v1", "cuts/reencoded.mp4")
-expect(f"audit v1 reencoded: the sound held, encoded again: {statuses(r)}", statuses(r) == {"k1": "held", "k2": "held", "k3": "held_close"})
+expect(f"audit v1 reencoded: the sound held, with a small difference: {statuses(r)}", statuses(r) == {"k1": "held", "k2": "held", "k3": "held_close"})
 r = versions("audit", str(P), "v1", "cuts/moved.mp4")
-k3r = next((k for k in (r or {}).get("keeps") or [] if k["id"] == "k3"), {})
+k3r = next((k for k in items(r) if k["id"] == "k3"), {})
 expect(f"audit v1 moved: the sound broken, moved: {statuses(r)}", statuses(r).get("k3") == "broken" and [g["kind"] for g in k3r.get("regions") or []] == ["moved"])
 r = versions("audit", str(P), "v1", "cuts/longer.mp4")
 expect(f"audit v1 longer: the keeps cannot be told: {statuses(r)}", set(statuses(r).values()) == {"unverified"})
 r = versions("audit", str(P), "v1", "v2", "--level", "packets")
 expect(f"audit --level packets: k2 not decoded, so not told: {statuses(r)}", statuses(r) == {"k1": "held", "k2": "unverified", "k3": "held"})
+r = versions("audit", str(P), "cuts/reencoded.mp4", "cuts/moved.mp4")
+expect(f"audit of two cuts no film is tied to: which keeps hold cannot be told, not none: {r and r['keeps']}",
+       r and r["keeps"]["known"] is False and r["keeps"]["items"] == [] and "neither cut" in r["keeps"]["why"])
 r = versions("audit", str(P), "v1", "v2", "--span", "1.4-1.6", js=False)
 expect("audit, the lines: each keep and how it fares", r and "keep k2 (v1's picture 1.40–1.60 s, “公式这里先别动”): broken: 1.40–1.60 s changed" in r and "keep k3 (v1's sound, “老师的声音别动”): held" in r)
+r = versions("audit", str(P), "v1", "cuts/reencoded.mp4", js=False)
+expect("audit, the lines: held with a small difference says to look or listen", r and "keep k3 (v1's sound, “老师的声音别动”): held, with a small difference (look or listen)" in r)
+r = versions("audit", str(P), "cuts/reencoded.mp4", "cuts/moved.mp4", js=False)
+expect("audit, the lines: keeps that cannot be told say so", r and "keeps: which hold for B cannot be told (neither cut" in r)
+
+# a review's copies, published as a client publishes them (each a file named by its sha256, its own time): tied by the
+# versions they are, never by where they lie. Each is audited at once: a copy written again for the next has another time
+def publish(rid, sources, extra=None):
+    media = P / "out" / "review" / "revisions" / "media"
+    media.mkdir(parents=True, exist_ok=True)
+    cuts = {}
+    for side, f in zip(("before", "after"), sources):
+        data = (P / f).read_bytes()
+        sha = hashlib.sha256(data).hexdigest()
+        (media / f"{sha}.mp4").write_bytes(data)
+        st = os.stat(media / f"{sha}.mp4")
+        cuts[side] = dict({"file": f"out/review/revisions/media/{sha}.mp4", "source": f, "sha256": sha, "size": st.st_size,
+                           "mtime_ns": str(st.st_mtime_ns), "duration": 4.0, "audio": True}, **((extra or {}).get(side) or {}))
+    (P / "out" / "review" / "revisions" / f"{rid}.json").write_text(json.dumps(dict(
+        {"version": 1, "id": rid, "feedback": "out/review/feedback/1-20261213-100000.json", "item": 1, "round": "1", "target": "range:1.4-1.6",
+         "label": "片段 0:01.4–0:01.6", "text": "公式晚半秒，声音别动", "suggest": "", "span": [1.4, 1.6]}, **cuts), ensure_ascii=False), encoding="utf-8")
+
+
+publish("0123456789abcdef0123456c", ("out/versions/v1/film.mp4", "out/film.mp4"))
+r = versions("audit", str(P), "--revision", "0123456789abcdef0123456c")
+expect(f"revision whose copies are v1 and v2: known, the keeps held against the after copy: {r and r['keeps']}",
+       r and r["keeps"]["known"] is True and statuses(r) == {"k1": "held", "k2": "broken", "k3": "held"})
+publish("0123456789abcdef0123456d", ("out/versions/v1/film.mp4", "out/film.mp4"), {"after": {"version": "v3"}})
+r = versions("audit", str(P), "--revision", "0123456789abcdef0123456d")
+expect(f"revision whose after copy cannot be told: not known, why; the keeps of the before copy's film still held against it: {r and r['keeps']}",
+       r and r["keeps"]["known"] is False and "the after copy" in r["keeps"]["why"] and set(statuses(r)) == {"k1", "k2", "k3"})
+r = versions("audit", str(P), "--revision", "0123456789abcdef0123456c")   # its after copy was written again since
+expect(f"revision whose copies cannot be compared: not known: {r and r['keeps']}", r and r["keeps"]["known"] is False and r["keeps"]["items"] == [])
+
+# which keeps hold for which film: by from either way and a path shared; a film rendered at a path of its own is another
+import keeps as K, versions as V
+rec = V.read(P)
+teaser = dict(rec["versions"][0], id="v9", film="out/teaser.mp4", file="out/teaser.mp4", made_by="render", **{"from": None})
+known, why, hold = K.applying(P, ["v9"], ["out/teaser.mp4"], dict(rec, versions=rec["versions"] + [teaser]))
+expect(f"a film of its own (rendered at another path, from nothing): known, none of the film's keeps: {known, why, [k['id'] for k in hold]}", (known, hold) == (True, []))
+for vid in ("v1", "v2", "v3", "v4"):
+    known, why, hold = K.applying(P, [vid], [], rec)
+    expect(f"{vid} is a cut of the film: every keep of v1 holds for it ({[k['id'] for k in hold]})", known and [k["id"] for k in hold] == ["k1", "k2", "k3"])
+r = run([sys.executable, str(ROOT / "tools" / "keeps.py"), "_for", str(P), str(P / "out" / "film.alt.mp4")])
+got = json.loads(r.stdout) if r else {}
+expect(f"patch's question for out/film.alt.mp4: the film's keeps: {got}", [k["id"] for k in got.get("keeps") or []] == ["k1", "k2", "k3"] and got.get("why") is None)
 
 # the versions they hold: listed, kept out of pruning and bin/vh clean
 L = versions(str(P))
-expect("versions: v1 held by k1–k3, the others by none", L and {v["id"]: v.get("held_by") for v in L["versions"]} == {"v1": ["k1", "k2", "k3"], "v2": None, "v3": None})
-import clean, versions as V
+expect("versions: v1 held by k1–k3, the others by none", L and {v["id"]: v.get("held_by") for v in L["versions"]} == {"v1": ["k1", "k2", "k3"], "v2": None, "v3": None, "v4": None})
+import clean
 go, _ = clean.versions_to_go(P, 0, [])
 expect(f"clean: v3 may go, v1 stays (held): {[q.name for q in go]}", [q.name for q in go] == ["v3"])
 
-# ended: kept in the record, no longer held; ending again says so; list --all shows it
+# the current film held, a final beside it: clean leaves it (and says so), while a render no keep holds goes
+versions("keep", "add", str(P), "v2", "--track", "picture", "--seconds", "0-1", "--said", "这一版开头以后都别动", "--by", "person")
+held, note = clean.held_files(P)
+expect(f"clean's held files: the current film and what is beside it: {held} {note}", held and Path("out/film.mp4") in held and Path("out/film.mp4.render.json") in held)
+shutil.copy2(P / "out" / "film.mp4", P / "out" / "final.mp4")
+a = cleaning()
+expect(f"clean, a final beside the held current film: out/film.mp4 stays, out/film.alt.mp4 goes as a render: {a[-900:]}",
+       "out/film.mp4" in held_line(a) and listed(a, "out/film.alt.mp4") and not listed(a, "out/film.mp4"))
+a = cleaning("--yes")
+st = {e["id"]: V.state(P, e) for e in V.read(P)["versions"]}
+expect(f"clean --yes: the held current film and v1 stay; v3 and the render v4 go to the Trash, their record says so: {st} {a[-600:]}",
+       (P / "out" / "film.mp4").is_file() and (P / "out" / "versions" / "v1").is_dir() and st == {"v1": "kept", "v2": "current", "v3": "trashed", "v4": "trashed"})
+versions("keep", "end", str(P), "k4", "--how", "released", "--said", "开头可以改了", "--by", "person")
+a = cleaning()
+expect(f"clean, once the keep is released: the current film goes as a render beside the final: {a[-600:]}",
+       listed(a, "out/film.mp4") and "out/film.mp4" not in held_line(a))
+
+# ended: kept in the record, no longer held; round-over is refused for a keep for the film; ending again says so
+r = versions("keep", "end", str(P), "k1", "--how", "round-over", "--said", "这一轮结束", code=2)
+expect("keep end --how round-over on a keep for the film: refused, with how to release it", r and (r.get("error") or {}).get("code") == "refused"
+       and "--how released" in r["error"]["message"] and json.loads((P / ".ovh" / "keeps.json").read_text(encoding="utf-8"))["keeps"][0]["ended"] is None)
 e = versions("keep", "end", str(P), "k2", "--how", "released", "--said", "公式可以动了", "--by", "person")
 expect("keep end: when, how, the words", e and e["keep"]["state"] == "ended" and {k: e["keep"]["ended"][k] for k in ("how", "said", "by")} == {"how": "released", "said": "公式可以动了", "by": "person"})
 again = versions("keep", "end", str(P), "k2", "--how", "round-over", "--said", "再结束一次", js=False)
 expect("keep end twice: said, the first end stays", again and "had ended already" in again and
        json.loads((P / ".ovh" / "keeps.json").read_text(encoding="utf-8"))["keeps"][1]["ended"]["how"] == "released")
+e = versions("keep", "end", str(P), "k3", "--how", "round-over", "--said", "这一轮结束", "--by", "studio")
+e2 = versions("keep", "end", str(P), "k3", "--how", "round-over", "--said", "这一轮结束", "--by", "studio")
+expect("keep end --how round-over on a keep for the round: ended; the same call again is harmless",
+       e and e2 and e["keep"]["ended"]["how"] == "round-over" and e2["keep"]["ended"]["how"] == "round-over")
+versions("keep", "add", str(P), "v2", "--track", "sound", "--said", "原声以后都别动")
 L1, L2 = versions("keep", "list", str(P)), versions("keep", "list", str(P), "--all")
-expect("keep list: open ones; --all: all three, k2 ended", L1 and L2 and [k["id"] for k in L1["keeps"]] == ["k1", "k3"]
-       and [(k["id"], k["state"]) for k in L2["keeps"]] == [("k1", "open"), ("k2", "ended"), ("k3", "open")])
+expect("keep list: open ones; --all: all of them", L1 and L2 and [k["id"] for k in L1["keeps"]] == ["k1", "k5"]
+       and [(k["id"], k["state"]) for k in L2["keeps"]] == [("k1", "open"), ("k2", "ended"), ("k3", "ended"), ("k4", "ended"), ("k5", "open")])
 r = versions("audit", str(P), "v1", "v2", "--span", "1.4-1.6")
-expect("audit: an ended keep is not held against B", statuses(r) == {"k1": "held", "k3": "held"})
-for kid in ("k1", "k3"):
-    versions("keep", "end", str(P), kid, "--how", "round-over", "--said", "这一轮结束")
-go, _ = clean.versions_to_go(P, 0, [])
-expect(f"clean: with every keep ended, v1 may go too: {[q.name for q in go]}", [q.name for q in go] == ["v1", "v3"])
+expect(f"audit: an ended keep is not held against B: {statuses(r)}", statuses(r) == {"k1": "held", "k5": "held"})
 
-# what pruning does with a held version: OVH_KEEP_VERSIONS=0 trashes the kept versions of a film but the held one; the film
-# a render or patch replaces stays when a keep holds it, whatever the count (into the test's own Trash)
-versions("keep", "add", str(P), "v1", "--track", "sound", "--said", "原声以后都别动")
-versions("keep", "add", str(P), "v2", "--track", "picture", "--seconds", "0-1", "--said", "开头以后都别动")
-os.environ.update(OVH_KEEP_VERSIONS="0", OVH_TRASH_DIR=str(P.parent / "trash"))
+# what pruning does with a held version: OVH_KEEP_VERSIONS=0 trashes none an open keep holds; the film a render or patch
+# replaces stays when a keep holds it, whatever the count (into the test's own Trash)
+os.environ.update(OVH_KEEP_VERSIONS="0", OVH_TRASH_DIR=str(TRASH))
 try:
     said = []
     with V.Locked(P):
@@ -99,7 +197,7 @@ try:
         V.prune(P, r, "out/film.mp4", said)
         V.write(P, r)
     st = {e["id"]: V.state(P, e) for e in V.read(P)["versions"]}
-    expect(f"prune with OVH_KEEP_VERSIONS=0: v3 to the Trash, v1 stays (held): {st} {said}", (st["v1"], st["v3"]) == ("kept", "trashed"))
+    expect(f"prune with OVH_KEEP_VERSIONS=0: v1 stays (held): {st} {said}", st["v1"] == "kept")
     said = []
     with V.Locked(P):
         r = V.read(P)
@@ -127,18 +225,38 @@ for args, code, err in ((("keep", "add", str(P), "v9", "--track", "sound", "--sa
         expect(f"versions {' '.join(args[:2])} …: error code {err}", (r.get("error") or {}).get("code") == err)
 r = versions("keep", "add", str(P), "v3", "--track", "picture", "--seconds", "1-2", "--said", "x", code=1)
 expect("keep add: a version in the Trash has nothing to keep (not_found)", r and "trashed" in (r.get("error") or {}).get("message", ""))
-(P / ".ovh" / "keeps.json").write_text("{not json", encoding="utf-8")
-for args in (("keep", "list", str(P)), ("audit", str(P), "v1", "v2")):
+
+# a record that is not whole: a keep with no version. Nothing that changes things goes on; audit compares, and says it cannot tell
+f = P / ".ovh" / "keeps.json"
+whole = f.read_text(encoding="utf-8")
+broken = json.loads(whole)
+del broken["keeps"][0]["version"]
+f.write_text(json.dumps(broken, ensure_ascii=False), encoding="utf-8")
+for args in (("keep", "list", str(P)), ("keep", "add", str(P), "v1", "--track", "sound", "--said", "x"), ("keep", "end", str(P), "k1", "--how", "released", "--said", "x")):
     r = versions(*args, code=2)
-    expect(f"a keeps record that cannot be read: versions {args[0]} {args[1]} says so (invalid)", r and (r.get("error") or {}).get("code") == "invalid")
+    expect(f"a keep with no version: versions {args[0]} {args[1]} refuses (invalid), says what to mend: {r}", r and (r.get("error") or {}).get("code") == "invalid"
+           and "k1 has no version" in r["error"]["message"])
+expect("a record that is not whole is left as it is", json.loads(f.read_text(encoding="utf-8")) == broken)
+r = versions("audit", str(P), "v1", "v2")
+expect(f"a keep with no version: audit compares the cuts, and says which keeps hold cannot be told: {r and r['keeps']}",
+       r and r["picture"] and r["keeps"]["known"] is False and "k1 has no version" in r["keeps"]["why"])
+r = run([sys.executable, str(ROOT / "tools" / "keeps.py"), "_for", str(P), str(P / "out" / "film.mp4")], code=2)
+expect("a keep with no version: patch's question is refused, saying why", r and "k1 has no version" in r.stderr)
 L = versions(str(P))
 go, note = clean.versions_to_go(P, 0, [])
-expect("a keeps record that cannot be read: versions still lists, clean takes nothing from out/versions",
-       L and len(L["versions"]) == 3 and go == [] and "keeps.json" in (note or ""))
+held, hnote = clean.held_files(P)
+expect(f"a keep with no version: versions still lists, clean takes nothing from out/versions and no render: {note} {hnote}",
+       L and len(L["versions"]) == 4 and go == [] and "keeps.json" in (note or "") and held is None and "keeps.json" in (hnote or ""))
+a = cleaning()
+expect(f"a keep with no version: clean lists no render and no version, and says why: {a[-600:]}", "  renders (" not in a and "  versions (" not in a and "k1 has no version" in a)
 said = []
 with V.Locked(P):
     r = V.read(P)
     V.prune(P, r, "out/film.mp4", said)
 expect(f"a keeps record that cannot be read: pruning takes nothing and says why: {said}", any("keeps.json" in x for x in said))
+f.write_text("{not json", encoding="utf-8")
+r = versions("keep", "list", str(P), code=2)
+expect("a keeps record that is not JSON: invalid", r and (r.get("error") or {}).get("code") == "invalid")
+f.write_text(whole, encoding="utf-8")
 print("\n".join(bad) if bad else "ok")
 sys.exit(1 if bad else 0)

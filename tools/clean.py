@@ -14,7 +14,9 @@ Without --yes it only lists (a dry run; --dry-run says so, and wins over --yes).
             there no version keeps; the record says where they went. The current films are not in there. Whether or not a
             film is found: the record tells them apart
   renders   video files under out/ that are not the film: drafts, video-only renders, segments, patches (*.mp4 *.mov *.webm
-            *.mkv *.m4v *.avi), with their .render.json, .mux.json and .lock beside them. Only once a film is found (below)
+            *.mkv *.m4v *.avi), with their .render.json, .mux.json and .lock beside them; never a film an open keep holds
+            (bin/vh versions keep: the current film too, beside another final), and none at all while the keeps record, or
+            the versions record with keeps open, cannot be read. Only once a film is found (below)
   sound     sound files directly in audio/ that are not the narration in use (voiceover.wav, voiceover.<lang>.wav and its
             .raw.wav original, any of wav, mp3, m4a, flac, aac; <lang> like zh, en or zh-CN), not a mix (mix*, *_mix*) and not
             named in any of the project's text files (a page's <audio src>, a timeline, the notes); audio/takes/; and stem
@@ -33,6 +35,8 @@ by item around it).
 What stays besides: .ovh/packs.lock, out/review/, every other file in out/ that is not a video, timelines, scripts, src/,
 assets/, lookdev/, tools/, the markdown, any folder below the project that is a project of its own (has a BRIEF.md), and
 whatever the asset ledger has on record (bin/vh assets; a file moved by hand fails bin/vh assets check: run it after).
+What the keeps hold is read again under the versions and keeps locks just before the renders and versions move, so a keep
+added meanwhile is kept; a version that goes is marked trashed in its record.
 A folder directly in out/ that this tool has no word for (out/ch01, out/samples: one the project made) is treated like
 the rest of out/, its videos go and its other files stay, and it is listed with what would go and what would stay. So
 run it without --yes first, and read the list.
@@ -317,6 +321,31 @@ def versions_to_go(root, keep_n, keeps):
     return out, None
 
 
+def held_files(root):
+    """The films open keeps hold (bin/vh versions keep), each where its version is now, with the files beside it
+    (.render.json, .mux.json, .lock), relative to the project. → (paths, None), or (None, why) when what they hold cannot be
+    placed: the keeps record cannot be read, or keeps are open and the versions record cannot be read."""
+    import keeps as K, versions as V
+    try:
+        hold = K.pinned(root)
+    except ValueError as e:
+        return None, f"{e}: no render or earlier version goes until it can"
+    if not hold:
+        return [], None
+    try:
+        L = V.listing(root)
+    except ValueError as e:
+        return None, f"{e}: open keeps hold versions it cannot place, so no render or earlier version goes"
+    out = []
+    for v in L["versions"]:
+        if v["id"] in hold and v.get("file") and v.get("state") in ("current", "kept"):
+            f = Path(v["file"])
+            out += [f] + [f.with_name(f.name + suf) for suf in (".render.json", ".mux.json", ".lock")]
+            if v.get("sidecar"):
+                out.append(Path(v["sidecar"]))
+    return out, None
+
+
 def live_locks(root):
     """Locks a running render or patch holds (bin/vh render: <film>.lock; bin/vh patch: <out>.patch.lock)."""
     held = []
@@ -426,10 +455,15 @@ def main():
     keep_av = sorted((d / f).relative_to(root) for d, _, _, fs in walk(chk) for f in fs if f.endswith((".av-review.json", ".av-review.raw.json"))) if chk else []
     own = subprojects(root)
     ledgered = on_ledger(root)
-    items = candidates(root, film, keeps + film + [r for r, _, _ in sent] + keep_vid + keep_rec + keep_av + own + ledgered)
     if a.keep_versions < 0:
         print("clean: --keep-versions N: a number ≥ 0", file=sys.stderr); sys.exit(2)
-    vgo, vnote = versions_to_go(root, a.keep_versions, keeps + film + [r for r, _, _ in sent])
+    held, hnote = held_files(root)   # what a person said must stay: its film stays wherever it is
+    items = candidates(root, film, keeps + film + [r for r, _, _ in sent] + keep_vid + keep_rec + keep_av + own + ledgered + (held or []))
+    if held is None:   # what the keeps hold cannot be placed: no render goes (versions_to_go keeps out/versions too)
+        items = [(k, p) for k, p in items if k != "renders"]
+    vgo, vnote = versions_to_go(root, a.keep_versions, keeps + film + [r for r, _, _ in sent] + (held or []))
+    if held is None:
+        vgo = []
     items += [("versions", q) for q in vgo]
     sizes = {p: size(p) for _, p in items}
     total = sum(sizes.values())
@@ -459,7 +493,12 @@ def main():
     if not film:
         print("  no film found (out/final/, out/final*.<video>, media/, bin/vh deliver's records): its videos and sound stay; name the film with --final <file> to clear them"
               + (" (the earlier versions below are told apart by their record)" if vgo else ""))
-    if vnote:
+    if hnote:
+        print(f"  ! {hnote}")
+    hv = [f for f in held or [] if f.suffix.lower() in VIDEO]
+    if hv:
+        print("  stays, held by an open keep (bin/vh versions keep list): " + ", ".join(str(f) for f in hv[:6]) + (" …" if len(hv) > 6 else ""))
+    if vnote and vnote != hnote:
         print(f"  ! {vnote}")
     for kind in ("rebuilt", "renders", "sound", "versions"):
         xs = [p for k, p in items if k == kind]
@@ -483,7 +522,9 @@ def main():
     if not doing:
         sys.exit(0)
     failed, trashed, deleted, vgone = 0, 0, 0, []
-    for kind, p in items:
+
+    def move(kind, p):
+        nonlocal failed, trashed, deleted
         try:
             if a.delete and kind == "rebuilt":
                 remove(p, root); deleted += sizes[p]
@@ -497,11 +538,31 @@ def main():
                 trashed += sizes[p]; vgone.append(p)
             else:
                 to_trash(p); trashed += sizes[p]
+                if kind == "renders":
+                    vgone.append(p)
         except OSError as e:
             failed += 1; print(f"  ✗ {p.relative_to(root)}: {e}")
-    if vgone:
-        import versions as V
-        V.mark_trashed(root, vgone, "bin/vh clean")
+
+    import contextlib, keeps as K, versions as V
+    for kind, p in items:
+        if kind not in ("renders", "versions"):
+            move(kind, p)
+    # the renders and the earlier versions under the versions and keeps locks (the order bin/vh versions keep add takes
+    # them in), what the keeps hold read again first: a keep added since the list was made is kept
+    with V.Locked(root) if V.store(root).is_dir() else contextlib.nullcontext(), K.guard(root):
+        again, why = held_files(root)
+        hold = None if again is None else V.held(root)
+        now = {low(f) for f in again or []}
+        for kind, p in items:
+            if kind not in ("renders", "versions"):
+                continue
+            rel = p.relative_to(root)
+            if again is None or hold is None or (kind == "renders" and low(rel) in now) or (kind == "versions" and p.name in hold):
+                print(f"  · {rel} stays: " + (why or "an open keep holds it now (bin/vh versions keep list)"))
+                continue
+            move(kind, p)
+        if vgone and V.store(root).is_dir():   # no versions record, no version among them
+            V.mark_trashed(root, vgone, "bin/vh clean", locked=True)
     print(f"clean: {human(deleted)} deleted, {human(trashed)} moved to the Trash" + (f", {failed} could not be cleared" if failed else "") +
           f"; {root.name} is {human(size(root))} now")
     n = local_snapshots() if deleted or trashed else 0
