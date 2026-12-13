@@ -457,6 +457,10 @@
        },
        "snr": {
         "type": "number"
+       },
+       "why": {
+        "type": "string",
+        "description": "Why this region cannot be told for sure (beside a span within the codec's reach, the end of a lossy sound), or why the whole picture counts as changed (shown turned or mirrored)."
        }
       }
      }

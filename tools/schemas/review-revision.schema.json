@@ -29,7 +29,9 @@
     "size": {"type": "integer"},
     "mtime_ns": {"type": "string"},
     "duration": {"type": "number"},
-    "audio": {"type": "boolean"}
+    "audio": {"type": "boolean"},
+    "version": {"type": "string", "pattern": "^v[0-9]+$", "description": "Optional: the version the copy was taken of, as bin/vh versions --json listed it."},
+    "film": {"type": "string", "description": "Optional: that version's film, its path in the project."}
    }
   }
  }

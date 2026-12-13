@@ -1,7 +1,9 @@
 """Makes the cuts bin/vh versions audit is held to: a project at <dir>/p with a film A and its other cuts, built from the same
 sources the way bin/vh patch builds a film (the film cut on its keyframes, one GOP encoded again with the same settings,
 the parts joined without encoding, the sound put back as it was), and a versions record that says B was patched from A.
-Pure ffmpeg; nothing here draws in a browser.
+Pure ffmpeg; nothing here draws in a browser. Beside them, cuts that do not line up the way a patch keeps them: sound in
+PCM with its channels swapped, 40 ms short, or changed before a span; another sound track played first; a picture turned
+by its display matrix (only when this ffmpeg can set one: -display_rotation), tagged full range, or shown at uneven times.
 
 usage: python3 make_cuts.py <dir>    → prints the project's path
 """
@@ -82,20 +84,45 @@ def main(d):
        "-filter_complex", "[0:v][1:a][2:v][2:a]concat=n=2:v=1:a=1[v][a]", "-map", "[v]", "-map", "[a]", *X264, "-c:a", "aac", "-b:a", "128k", "longer.mp4", cwd=w)
     for f in ("copy", "sound_in_span", "sound_replaced", "reencoded", "moved", "no_sound", "longer"):
         shutil.move(w / f"{f}.mp4", p / "cuts" / f"{f}.mp4")
-    # the versions record: v1 (A) kept; v2, patched from v1, the current film; v3, another patch of v1, kept
+    # B saved as another file: the box in blue, from v1 (a patch's default output beside the film)
+    regop(w, "a.mp4", "alt.mp4", 40, f"{BOX.replace('red', 'blue')}:enable='between(n,42,47)'")
+    shutil.move(w / "alt.mp4", p / "out" / "film.alt.mp4")
+    # sound that does not line up the way a patch keeps it: PCM, so every sample can be told
+    tone, high = "0.15*sin(2*PI*440*t)", "0.15*sin(2*PI*880*t)"
+    for name, src, secs_ in (("lr", f"{tone}|{high}", SECONDS), ("rl", f"{high}|{tone}", SECONDS), ("lr_short", f"{tone}|{high}", SECONDS - 0.04),
+                             ("mono", tone, SECONDS), ("mono_before", f"if(between(t\\,1.31\\,1.33)\\,0.8\\,1)*{tone}+if(between(t\\,1.31\\,1.33)\\,0.3\\,0)*sin(2*PI*870*t)", SECONDS)):
+        ff("-i", "pic.mp4", "-f", "lavfi", "-i", f"aevalsrc={src}:s=48000:d={secs_}", "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "pcm_s16le",
+           str(p / "cuts" / f"{name}.mov"), cwd=w)
+    # a second sound track, played first (its default) or not
+    for name, first in (("second_first", 1), ("second_after", 0)):
+        ff("-i", "a.mp4", "-i", "other.m4a", "-map", "0:v:0", "-map", "0:a:0", "-map", "1:a:0", "-c", "copy",
+           f"-disposition:a:{first}", "default", f"-disposition:a:{1 - first}", "0", str(p / "cuts" / f"{name}.mp4"), cwd=w)
+    # the same packets, shown otherwise: turned (when this ffmpeg can say so), tagged full range
+    if subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-display_rotation:v:0", "90", "-i", "a.mp4", "-map", "0", "-c", "copy",
+                       str(p / "cuts" / "turned.mp4")], cwd=w, capture_output=True).returncode:
+        (p / "cuts" / "turned.mp4").unlink(missing_ok=True)
+    ff("-i", "a.mp4", "-map", "0", "-c", "copy", "-bsf:v", "h264_metadata=video_full_range_flag=1", str(p / "cuts" / "full_range.mp4"), cwd=w)
+    # a variable frame rate: the same times in both, frame 42 changed (shown at 2.1 s, not 42/30 s)
+    for name, box in (("uneven", ""), ("uneven_42", "drawbox=t=fill:color=red:enable='eq(n,42)',")):
+        ff("-f", "lavfi", "-i", f"color=black:s={SIZE}:r={FPS}:d={SECONDS}", "-vf", box + "settb=1/90000,setpts='if(lt(N,60),N*4500,270000+(N-60)*1500)'",
+           "-fps_mode", "vfr", "-enc_time_base", "1/90000", "-c:v", "libx264", "-preset", "ultrafast", "-g", "1", "-crf", "0", str(p / "cuts" / f"{name}.mp4"), cwd=w)
+    # the versions record: v1 (A) kept; v2, patched from v1, the current film; v3, another patch of v1, kept; v4, a patch of v1
+    # saved as another file
     shutil.move(w / "a.mp4", p / "out" / "versions" / "v1" / "film.mp4")
     shutil.move(w / "patched.mp4", p / "out" / "film.mp4")
     shutil.move(w / "beside.mp4", p / "out" / "versions" / "v3" / "film.mp4")
-    st = {k: os.stat(p / f) for k, f in (("v1", "out/versions/v1/film.mp4"), ("v2", "out/film.mp4"), ("v3", "out/versions/v3/film.mp4"))}
+    st = {k: os.stat(p / f) for k, f in (("v1", "out/versions/v1/film.mp4"), ("v2", "out/film.mp4"), ("v3", "out/versions/v3/film.mp4"), ("v4", "out/film.alt.mp4"))}
     patch = {"whole": False, "frames": [[42, 47]], "seconds": [[1.4, 1.6]], "drawn": [[40, 49]], "shots": []}
     base = {"film": "out/film.mp4", "sidecar": None, "note": None, "check": None, "frames": FPS * SECONDS, "fps": FPS, "pixels": [320, 180], "span": [0, SECONDS]}
-    rec = {"version": 1, "next": 4, "events": [], "versions": [
+    rec = {"version": 1, "next": 5, "events": [], "versions": [
         dict(base, id="v1", n=1, t=1.0, at="2026-12-13T10:00:00+0800", file="out/versions/v1/film.mp4", made_by="render", **{"from": None},
              changed={"whole": True}, size=st["v1"].st_size, mtime=round(st["v1"].st_mtime, 6)),
         dict(base, id="v2", n=2, t=2.0, at="2026-12-13T10:05:00+0800", file="out/film.mp4", made_by="patch", **{"from": "v1"},
              changed=patch, size=st["v2"].st_size, mtime=round(st["v2"].st_mtime, 6)),
         dict(base, id="v3", n=3, t=3.0, at="2026-12-13T10:10:00+0800", file="out/versions/v3/film.mp4", made_by="patch", **{"from": "v1"},
-             changed=patch, size=st["v3"].st_size, mtime=round(st["v3"].st_mtime, 6))]}
+             changed=patch, size=st["v3"].st_size, mtime=round(st["v3"].st_mtime, 6)),
+        dict(base, id="v4", n=4, t=4.0, at="2026-12-13T10:15:00+0800", film="out/film.alt.mp4", file="out/film.alt.mp4", made_by="patch", **{"from": "v1"},
+             changed=patch, size=st["v4"].st_size, mtime=round(st["v4"].st_mtime, 6))]}
     (p / "out" / "versions" / "versions.json").write_text(json.dumps(rec, indent=1), encoding="utf-8")
     shutil.rmtree(w)
     print(p)
