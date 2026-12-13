@@ -2509,11 +2509,12 @@
     },
     {
       "name": "versions",
-      "summary": "Every film render and patch made in a project, one version each; compare two at a time t, or make an earlier one current again.",
-      "when": "comparing a fix with the film before it, or going back",
+      "summary": "Every film render and patch made in a project, one version each; compare two at a time t, audit what changed between two, or make an earlier one current again.",
+      "when": "comparing a fix with the film before it, checking a fix changed only what was asked, or going back",
       "stages": ["8", "7"],
       "reads": [
-        "<project>/out/versions/versions.json"
+        "<project>/out/versions/versions.json",
+        "<project>/out/review/revisions/<id>.json and its two copies (audit --revision)"
       ],
       "writes": [
         "<project>/out/check/versions/<vA>-<vB>-t<s>.png (compare)",
@@ -2528,12 +2529,25 @@
             "frame at --t of two versions side by side or as a wipe PNG, with the PSNR (from the encoded films);",
             "use: an earlier version is the current film again, the one there now kept (tools/versions.py)"
           ]
+        },
+        {
+          "synopsis": "versions audit <project> <A> <B> [--span s-e]... [--change picture|sound|both] [--level packets|full] [--min-psnr 40] [--json] | versions audit <project> --revision <id> [--change ...] [--level ...] [--json]",
+          "text": [
+            "what changed between two cuts (versions or video files), picture and sound apart: where, against",
+            "the seconds asked to change (--span, or a review revision's), what was drawn again only to reach",
+            "the keyframes, sound moved or encoded again, and what could not be told; the packets first, then",
+            "decoding where they differ; read only, exit 0 whatever it found (tools/versions_audit.py)"
+          ]
         }
       ],
       "subcommands": [
         {
           "name": "compare",
           "summary": "two versions' frame at t, side by side or as a wipe, with the PSNR"
+        },
+        {
+          "name": "audit",
+          "summary": "what changed between two cuts, picture and sound apart, against what was asked"
         },
         {
           "name": "use",

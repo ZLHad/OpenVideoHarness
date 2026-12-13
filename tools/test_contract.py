@@ -21,7 +21,7 @@ import schemalite   # noqa: E402
 import packs_lock   # noqa: E402
 
 SCHEMAS = HERE / "schemas" / "output"
-ALL = ("status", "activity", "versions", "check", "av-review", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
+ALL = ("status", "activity", "versions", "versions-audit", "check", "av-review", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
        "history-save", "history-diff", "history-restore", "gate", "new", "proxy", "thumbs", "words", "settings", "version", "studio",
        "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage", "settings-keys",
        "pack-list", "pack-init", "pack-check", "pack-remove", "pack-verify", "style-list", "strategy-add", "strategy-near", "strategy-list")
@@ -164,6 +164,7 @@ def outputs(vh, p, z, e, has_film, t, browser):
         runs.append(("peaks", ["peaks", f"{p}/out/final.mp4", "--bins", "8"]))
         runs.append(("proxy", ["proxy", f"{p}/out/final.mp4"]))
         runs.append(("thumbs", ["thumbs", f"{p}/out/final.mp4", "--every", "0.5"]))
+        runs.append(("versions-audit", ["versions", "audit", p, "v1", "out/final.upload.mp4", "--span", "0.2-0.4"]))
         av_project = Path(t) / "av-project"
         av_film = av_project / "out" / "final.mp4"
         av_replay = Path(t) / "av-replay"
@@ -203,6 +204,8 @@ def failures(t, p, browser):
         ("status", 2, "usage", False), ("status nope", 2, "no_project", True), (f"status {plain}", 2, "no_project", True),
         ("activity", 2, "usage", False), ("activity nope", 2, "no_project", True), (f"activity {plain}", 2, "no_project", True),
         ("versions", 2, "usage", True), ("versions nope", 2, "no_project", True), (f"versions {broken}", 2, "invalid", True), (f"versions compare {p} v8 v9 --t 1", 1, "not_found", True), (f"versions {p} --bogus", 2, "usage", True),
+        (f"versions audit {p} v8 v9", 1, "not_found", True), (f"versions audit {p} v1", 2, "usage", True), (f"versions audit {p} v1 v1 --span 2-1", 2, "usage", True),
+        ("versions audit nope v1 v2", 2, "no_project", True), (f"versions audit {broken} v1 v2", 2, "invalid", True),
         ("check", 2, "usage", False), ("check --bogus", 2, "usage", True), (f"check {t}/nofile.mp4", 2, "not_found", True), (f"check {plain}", 2, "no_project", True), (f"check {broken}/out/x.mp4 --bogus", 2, "usage", True),
         (f"check {broken}/out/x.mp4 --against {t}/nofile.mp4", 2, "not_found", True), (f"check {t}/projects/e", 2, "not_found", True),
         ("av-review", 2, "usage", False), ("av-review --bogus", 2, "usage", True), (f"av-review {t}/nofile.mp4", 2, "not_found", True),

@@ -4,6 +4,7 @@ client does with them: compare a moment of two, and make an earlier one the curr
 usage: bin/vh versions <project> [--json]
        bin/vh versions compare <project> <vA> <vB> --t <seconds> [--wipe [0.5]] [--out f.png] [--json]
        bin/vh versions use <project> <vN>
+       bin/vh versions audit <project> <A> <B> [--span s-e]… [--change picture|sound|both] [--level packets|full] [--json]
 <project> is a folder (or a file inside it), or a name under $OVH_PROJECTS / projects/ (the date prefix optional).
 
 The record is <project>/out/versions/versions.json. Each render or patch of a video inside a project adds a version: an id
@@ -23,6 +24,9 @@ shots and chapters they cross), an optional --note, and the check record of that
             thrown away) and its check record goes with it, vN's file goes back with its .render.json and its own check
             record: the record at the path is vN's or none. Refused while bin/vh render or an in-place patch writes that
             film (their locks). Nothing is deleted
+  audit     what changed between two versions or two films, picture and sound apart: where, against the seconds a person
+            asked to change (--span), what was drawn again with the keyframes, and what could not be told; packets
+            first, decoding only where they differ (tools/versions_audit.py; bin/vh versions audit -h)
 Earlier films are kept by moving them (no copy, no time): when a render or a patch replaces a film, the one it replaces
 goes to out/versions/<id>/ with its .render.json and its check record. A disk-aware default: the replaced film is kept
 while the disk keeps at least twice its size and 5 GB free after it, and up to OVH_KEEP_VERSIONS (default 3) earlier
@@ -883,6 +887,12 @@ def main(argv):
         except Exception as e:   # moved_away: the film at the path left it (kept or in the Trash), so the new one may take it
             print(json.dumps({"error": f"{type(e).__name__}: {e}", "moved_away": bool(moved.get("away"))}, ensure_ascii=False))
             return 1
+    if argv and argv[0] == "audit":   # its own options and help (tools/versions_audit.py)
+        import versions_audit
+        try:
+            return versions_audit.main(argv[1:])
+        except versions_audit.Usage as e:
+            raise Usage(str(e)) from None
     if not argv or "-h" in argv or "--help" in argv:
         print(__doc__.strip())
         return 0 if argv else 2

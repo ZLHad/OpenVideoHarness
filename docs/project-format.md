@@ -334,6 +334,23 @@ JSON 的格式：
 
 `bin/vh versions compare <项目> <vA> <vB> --t <秒> [--wipe [0.5]] [--out f.png] [--json]`：两版在 `--t` 秒显示的那一帧（第 floor(t·fps) 帧），并排（vA 在左）或擦除对比（线左 vA、线右 vB，默认在一半处），每边最宽 1920 px；默认写到 `out/check/versions/<vA>-<vB>-t<秒>.png`。PSNR（dB，RGB；尺寸不同时把 vB 缩到 vA 的大小）是从两支编码后的片子解出来的帧算的，两边都带着 x264 的损失，所以它说的是两支片子在那一刻差多远，不是两版页面画得差多远。`--json`：`{"version", "project", "t", "a": {"id", "file", "frame", "fps"}, "b", "psnr"（数，或 `"inf"`）, "layout", "wipe", "image", "from": "the encoded films"}`。
 
+`bin/vh versions audit <项目> <A> <B> [--span s-e]… [--change picture|sound|both] [--level packets|full] [--min-psnr 40] [--json]`，或 `bin/vh versions audit <项目> --revision <id>`：两版之间改了什么，画面和声音分开说：改在哪，和人点名要改的那几秒（`--span`，按 A 的时间，可以给几段；`--revision` 取复审记录的 `span`、意见原话和两份副本）比有没有越界，哪些地方没法下结论。A、B 是版本号（`v3`）或视频文件。`--change` 说点名的那几秒里哪一轨可以变（默认 `picture`；在那几秒里、但这一轨本该不动的变化照样算越界，`in_span` 为真）。只读，什么文件都不写；找到什么退出码都是 0。
+
+证据从便宜到贵，每一轨分开取：
+1. **时间线**：帧数、帧率、尺寸，声音的起点和长度。对不上的一轨不逐秒比，记 `unverified` 并写明原因；只有一种例外：声音的每个包字节都相同、整体挪了同一段时间，记 `moved`（秒，B 比 A 晚为正）。
+2. **包**：一个 GOP 的包（字节和时间；H.264、HEVC 按 Annex B 带着参数集算摘要，所以从关键帧切开再接回去的片子和原片算得一样）全都相同、前一个 GOP 也相同，这些帧就是同样的帧；声音的一个包相同、前一个包也相同，这一段就是同样的样本。
+3. **解码**，只在包不同的地方：每帧对 A 的同一帧算 PSNR（∞ 是像素相同；不低于 `--min-psnr` 是 `close`，重新编码过、肉眼看不出；更低是 `changed`）；声音转成 16 kHz 单声道，每 0.1 s 比一次 B − A 比 A 低多少（静音是样本相同；低 15 dB 以上是 `close`；不到是 `changed`）。点名的秒数对声音前后各放宽 0.05 s，那是 AAC 一帧和它的重叠本来就会牵连到的。`--level packets` 不解码，包不同的地方记 `unchecked`，长片几秒就完。
+4. **版本记录**只解释、不证明：B 是从 A 一路 patch 来的，点名之外、只为对上关键帧而重画的帧记成 `beside`（变了照样算）；B 是 render 出来的，整支都重画过。
+
+`--json`：`{"version": 1, "project", "level", "a", "b", "revision", "asked", "timeline", "picture", "sound", "seek"}`。
+- `a`、`b`：`file`、`version`（认不出是哪一版就是 `null`；`--revision` 的副本按片子路径、大小和修改时间认）、`made_by`、`duration`、`picture`（`codec`、`size`、`fps`、`frames`）、`sound`（`codec`、`rate`、`channels`、`start`、`duration`），没有的那一轨是 `null`。
+- `revision`：`{"id", "said", "target"}`，没给 `--revision` 是 `null`；`asked`：`seconds`（`[[s, e]…]`）、`change`（可以变的轨）、`said`（意见原话）。
+- `timeline`：`same`、`notes`（两版对不上的地方，一句一条）。
+- `picture`、`sound`（两边都没有这一轨是 `null`）：`verdict` 只看点名范围以外：`differs`（有一处变了、声音挪了、一轨没了或多了）、`unverified`（没有变的，但有地方没查，或时间线对不上）、`unchanged`；`exact`（`unchanged`，而且没有一处重新编码过）；`moved`（只有声音有）；`asked`（`changed`：点名的地方变了没有，`false` 是原样回来，`null` 是没查；`redrawn`：点名的地方是不是重新出过；`seconds`；没点名或这一轨不许变是 `null`）；`redrawn`（记录说的重画：`how` 是 `patch` 或 `render`，`frames`、`seconds`；说不出是 `null`）；`regions`（不相同的地方：`seconds`、画面另有 `frames`、`where`（`asked`、`beside`、`outside`）、`kind`（`close`、`changed`、`unchecked`、`gone`、`added`、`moved`）、`in_span`、`psnr` 或 `snr`（这一段最差的一处，dB））；`checked`（证明过的范围和凭什么：`packets`、`decoded`）；`unverified`（`seconds`、`why`）。
+- `seek`：点名范围以外要看、要听的地方，按时间排：`t`、`track`、`where`、`kind`。
+
+复审记录的副本不见了、或者不再是写意见时那份字节（大小和修改时间），两轨都是 `unverified`，`timeline.notes` 说是哪一份。退出码：0 查完了，不管查到什么；1 版本或文件不在、ffmpeg 失败；2 用法错、没有这个项目、按版本号点名时记录读不了。`audit` 只读，不记进活动记录。
+
 `bin/vh versions use <项目> <vN>`：让 vN 重新成为它路径上的当前片子。路径上现在的那支先挪进 `out/versions/` 留着（这里从不进废纸篓，也不按数量修剪），它在 `out/check/` 的检查记录跟着挪走；vN 的文件、`.render.json` 和它自己的检查记录放回原处。所以换完以后，这个路径的检查记录要么是 vN 自己的，要么没有，不会把别的片子的结论算在 vN 头上。render 或原地 patch 正在写这支片子时（它们的锁）拒绝。什么都不删。退出码：0；1 这一版不在项目里（进了废纸篓或不见了）、ffmpeg 失败；2 用法错、没有这个项目、记录读不了。`compare` 和 `use` 记进活动记录，列表不记。
 
 ### 拖动用的代理和缩略图：`bin/vh proxy`、`bin/vh thumbs`

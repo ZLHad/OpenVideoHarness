@@ -327,12 +327,12 @@ render_checks() {
     vh render "$x" --gop 15 --workers 2 --out "$x/out/film.mp4" >/dev/null 2>&1
     ffmpeg -v error -nostdin -y -i "$x/out/film.mp4" -f lavfi -i "sine=frequency=440:duration=3" -map 0:v -map 1:a -c:v copy -c:a aac -shortest "$x/out/final.mp4"
     sed 's/colour: "#3c3"/colour: "#cc3"/' tools/film/fixture/shots.html > "$x/film.html"
-    vh patch "$x/out/final.mp4" --sidecar "$x/out/film.mp4.render.json" --shot S02 --in-place >/dev/null 2>&1
+    p1=$(vh patch "$x/out/final.mp4" --sidecar "$x/out/film.mp4.render.json" --shot S02 --in-place 2>&1)
     a=$(vh proxy "$x/out/final.mp4" --size 90 2>&1); rc=$?
     b=$(vh proxy "$x/out/final.mp4" --size 90 2>&1); rc2=$?
     c=$(vh thumbs "$x" --every 0.5 --width 80 2>&1); rc3=$?
     sed 's/colour: "#c33"/colour: "#c3c"/' "$x/film.html" > "$x/f2.html" && mv "$x/f2.html" "$x/film.html"
-    vh patch "$x/out/final.mp4" --shot S01 --in-place >/dev/null 2>&1
+    p2=$(vh patch "$x/out/final.mp4" --shot S01 --in-place 2>&1)
     d=$(vh proxy "$x/out/final.mp4" --size 90 2>&1); rc4=$?
     e=$(vh thumbs "$x" --every 0.5 --width 80 --json 2>&1); rc5=$?
     cp "$x/out/proxy/final.mp4" "$t/refreshed.mp4"
@@ -342,6 +342,13 @@ render_checks() {
       && python3 "$ROOT/tools/ci/py/render_checks/proxy_thumbs.py" "$x" "$t/refreshed.mp4" "$e" </dev/null
     then ok "proxy and thumbs: a small short-GOP copy with its sound, a tile sheet, a picture a shot and the map; up to date when the film is; after a patch in place only its window is encoded again and its tiles taken"
     else bad "proxy and thumbs (exit $rc:$rc2:$rc3:$rc4:$rc5): $(printf '%s' "$a$b$c$d" | tail -c 900)"; fi
+    # the two patches above put the film's sound back as it was (tools/film/tracks.mjs), and bin/vh versions audit says so
+    # of each against the film it came from, and of both at once: what was asked changed, what was drawn again only to
+    # reach the keyframes is close, the rest is proven by its packets, the sound is the film's own packet for packet
+    n=$(printf '%s\n%s' "$p1" "$p2" | grep -c "sound track: the film's own packets at the film's own times ✓")
+    if [ "$n" = 2 ] && a=$(python3 "$ROOT/tools/ci/py/render_checks/patch_audit.py" "$x" </dev/null 2>&1)
+    then ok "patch puts a film's sound back packet for packet, at its own times; versions audit on two patches in place: the frames asked changed, those drawn again to the keyframes close, the rest proven by their packets, the sound exact"
+    else bad "patch with sound, then versions audit ($n of 2 patches said the sound is the film's own): $(printf '%s' "$p1$p2" | grep -i 'track' | tail -c 400) | $(printf '%s' "${a:-}" | tail -c 900)"; fi
     mkdir -p "$t/nofilm" && cp tools/film/fixture/shots.html "$t/nofilm/film.html" && printf '# BRIEF\n' > "$t/nofilm/BRIEF.md"
     a=$(vh thumbs "$t/nofilm" --every 1 2>&1); rc=$?; b=$(vh proxy "$t/nofilm" 2>&1); rc2=$?; c=$(vh proxy "$x" --size x 2>&1); rc3=$?
     mkdir -p "$x/out/review/proxy" && cp "$x/out/film.mp4" "$x/out/review/proxy/kept.mp4"   # a folder of that name deeper down is the person's own
