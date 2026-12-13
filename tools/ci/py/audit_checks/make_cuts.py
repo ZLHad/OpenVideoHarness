@@ -84,6 +84,17 @@ def main(d):
        "-filter_complex", "[0:v][1:a][2:v][2:a]concat=n=2:v=1:a=1[v][a]", "-map", "[v]", "-map", "[a]", *X264, "-c:a", "aac", "-b:a", "128k", "longer.mp4", cwd=w)
     for f in ("copy", "sound_in_span", "sound_replaced", "reencoded", "moved", "no_sound", "longer"):
         shutil.move(w / f"{f}.mp4", p / "cuts" / f"{f}.mp4")
+    # Same packets and timestamps but different samples: PCM byte order, or Opus
+    # decoder gain in the stream header (when the encoder and filter are installed).
+    ff("-i", "master.wav", "-ac", "1", "-f", "s16le", "samples.raw", cwd=w)
+    for fmt in ("s16le", "s16be"):
+        mux(w, "pic.mp4", "samples.raw", str(p / "cuts" / f"{fmt}.mov"), "-f", fmt, "-ar", "48000", "-ac", "1")
+    def available(flag, name):
+        return name in subprocess.check_output(["ffmpeg", "-hide_banner", flag], text=True)
+    if available("-encoders", "libopus") and available("-bsfs", "opus_metadata"):
+        opus = str(p / "cuts" / "opus.mp4")
+        ff("-i", str(p / "cuts" / "s16le.mov"), "-map", "0", "-c:v", "copy", "-c:a", "libopus", opus, cwd=w)
+        ff("-i", opus, "-map", "0", "-c", "copy", "-bsf:a", "opus_metadata=gain=-1536", str(p / "cuts" / "quieter.mp4"), cwd=w)
     # B saved as another file: the box in blue, from v1 (a patch's default output beside the film)
     regop(w, "a.mp4", "alt.mp4", 40, f"{BOX.replace('red', 'blue')}:enable='between(n,42,47)'")
     shutil.move(w / "alt.mp4", p / "out" / "film.alt.mp4")

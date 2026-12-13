@@ -84,7 +84,7 @@ def frac(s):
 
 def probe(path):
     """The video track, the sound tracks and the one a player plays first (the default one, else the first), the length."""
-    j = json.loads(run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)], f"ffprobe {path.name}") or "{}")
+    j = json.loads(run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-show_data_hash", "sha256", "-of", "json", str(path)], f"ffprobe {path.name}") or "{}")
     streams = j.get("streams") or []
     v = next((s for s in streams if s.get("codec_type") == "video" and not (s.get("disposition") or {}).get("attached_pic")), None)
     audios = [s for s in streams if s.get("codec_type") == "audio"]
@@ -97,6 +97,17 @@ def probe(path):
 
 
 ANNEXB = {"h264": "h264_mp4toannexb", "hevc": "hevc_mp4toannexb"}
+
+
+def same_decoder(a, b):
+    """Equal payloads need the same interpretation, e.g. PCM byte order or Opus output gain."""
+    if not a.get("codec_name") or a["codec_name"] != b.get("codec_name"):
+        return False
+    if a["codec_name"] in ANNEXB:   # the parameter sets are already in the packet comparison
+        return True
+    if any(s.get("extradata_size") and not s.get("extradata_hash") for s in (a, b)):
+        return False
+    return a.get("extradata_hash") == b.get("extradata_hash")
 
 
 def packets(path, streams):
@@ -130,14 +141,15 @@ def packets(path, streams):
         parts = [x.strip() for x in line.split(",")]
         if line.startswith("#") or len(parts) < 6 or not parts[0].isdigit() or int(parts[0]) not in hashes:
             continue
-        hashes[int(parts[0])].append(parts[5])
+        # Keep the payload separate: a stream shifted as a whole can lose an AAC skip-samples marker.
+        hashes[int(parts[0])].append((parts[5], tuple(parts[6:])))
     res = {}
     for o, s in enumerate(streams):
         m, h, t = meta[s["index"]], hashes[o], tb[s["index"]]
         if len(m) != len(h):
             raise RuntimeError(f"{path.name}: stream {s['index']} has {len(m)} packets, {len(h)} hashed")
-        res[s["index"]] = [{"t": None if pts is None else pts * t, "dur": dur * t, "key": fl[:1] == "K", "discard": fl[1:2] == "D", "h": hh}
-                           for (pts, dur, fl), hh in zip(m, h)]
+        res[s["index"]] = [{"t": None if pts is None else pts * t, "dur": dur * t, "key": fl[:1] == "K", "discard": fl[1:2] == "D", "h": hh, "side": side}
+                           for (pts, dur, fl), (hh, side) in zip(m, h)]
     return res
 
 
@@ -313,7 +325,8 @@ def picture(fa, pa, fb, pb, PA, PB, spans, allow, story, level, min_psnr, tmp):
         return [(frozenset(f), tuple(s)) for f, s in out]
 
     GA, GB = gops(PA, rank), {f: s for f, s in gops(PB, rank_b)}
-    same = [GB.get(f) == s for f, s in GA]
+    compatible = same_decoder(va, vb)
+    same = [compatible and GB.get(f) == s for f, s in GA]
     proven = [False] * n   # by packets: a GOP the same, after one the same (an open GOP's first frames lean on the one before)
     after = [False] * n    # the same packets, after a GOP that is not: not proven by packets alone
     for g, (f, _) in enumerate(GA):
@@ -499,9 +512,13 @@ def sound(fa, pa, fb, pb, PA, PB, spans, allow, level, tmp):
 
     sp = [(F(s), F(e)) for s, e in spans]
     # the same bytes all moved by one amount: exact, whatever the timeline
-    if len(PA) == len(PB) and all((p["h"], p["dur"]) == (q["h"], q["dur"]) for p, q in zip(PA, PB)):
+    compatible = same_decoder(aa, ab)
+    def packet(p):
+        return p["h"], p["dur"], p["discard"], p["side"]
+
+    if compatible and len(PA) == len(PB) and all((p["h"], p["dur"]) == (q["h"], q["dur"]) for p, q in zip(PA, PB)):
         shift = {q["t"] - p["t"] for p, q in zip(PA, PB)}
-        if len(shift) == 1:
+        if len(shift) == 1 and (0 not in shift or all(packet(p) == packet(q) for p, q in zip(PA, PB))):
             d = shift.pop()
             res["checked"] = [{"seconds": whole(PA), "how": "packets"}]
             if d == 0:
@@ -526,8 +543,8 @@ def sound(fa, pa, fb, pb, PA, PB, spans, allow, level, tmp):
         return res, notes + shape
     reach = REACH if lossy(aa) or lossy(ab) else Fraction(0)
     # packets: one that is the same as B's at that time, after one that is too, is the same samples there
-    at_b = {q["t"]: (q["h"], q["dur"]) for q in PB}
-    ok = [at_b.get(p["t"]) == (p["h"], p["dur"]) for p in PA]
+    at_b = {q["t"]: packet(q) for q in PB} if compatible else {}
+    ok = [at_b.get(p["t"]) == packet(p) for p in PA]
     merged = []
     for a, b in sorted((p["t"], p["t"] + p["dur"]) for i, p in enumerate(PA) if ok[i] and (i == 0 or ok[i - 1])):
         if merged and a <= merged[-1][1]:
@@ -615,6 +632,8 @@ def sound(fa, pa, fb, pb, PA, PB, spans, allow, level, tmp):
         notes.append(f"B's sound ends at {float(len_b):.3f} s, A's at {float(len_a):.3f} s")
     res["checked"] = [{"seconds": [secs(segs[x][0]), secs(segs[y][1])], "how": h} for x, y, h in runs(how)]
     why = "the packets differ here; not decoded (--level packets)" if level == "packets" else "this sound could not be decoded to compare"
+    if not compatible and not decode:
+        why = "the sound codec or decoder settings differ; not decoded (--level packets)"
     res["unverified"] += [{"seconds": [secs(segs[x][0]), secs(segs[y][1])], "why": why} for x, y, _ in runs([True if kind[i] == "unchecked" else None for i in range(len(segs))])]
     out = [r for r in res["regions"] if r["where"] != "asked"]
     res["verdict"] = close_out("differs" if any(r["kind"] in ("changed", "gone", "added") and "why" not in r for r in out) else

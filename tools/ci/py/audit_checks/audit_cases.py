@@ -71,6 +71,21 @@ if r:
            (r["picture"]["verdict"], r["picture"]["exact"], r["picture"]["asked"]["changed"], r["sound"]["verdict"], r["sound"]["exact"])
            == ("unchanged", True, False, "unchanged", True) and r["b"]["version"] is None and r["picture"]["redrawn"] is None)
 
+# Packet equality alone cannot establish sound equality across decoder configurations.
+pairs = [("s16le.mov", "s16be.mov")]
+if (P / "cuts/opus.mp4").is_file():
+    pairs.append(("opus.mp4", "quieter.mp4"))
+for a, b in pairs:
+    for mode, verdict in (("packets", "unverified"), ("full", "differs")):
+        r = audit("cuts/" + a, "cuts/" + b, "--level", mode)
+        if r:
+            snd = r["sound"]
+            expect(f"{a} -> {b}, {mode}: same picture, sound {verdict}: {snd}", r["picture"]["exact"] and
+                   snd["verdict"] == verdict and not snd["exact"] and
+                   # An Opus encoder can pad the tail with near silence.
+                   (any(g["kind"] == "changed" and g["seconds"][0] <= 0.1 and g["seconds"][1] >= 3.9
+                        for g in snd["regions"]) if mode == "full" else bool(snd["unverified"])))
+
 # sound changed in the span (AAC), the picture to change there: the sound is outside what was asked. Asked to change sound, the
 # span is asked, and what AAC carries past its ends (0.05 s) is beside: changed there is unverified (listen), never asked
 for change in ("picture", "sound"):
