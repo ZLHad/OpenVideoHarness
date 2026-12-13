@@ -58,13 +58,17 @@ def choices(data):
     """A decision on a plan must be answerable explicitly, without a default."""
     options = {}
     for d in data.get("decisions", []):
-        key = d["id"]
-        ids = [o["id"] if isinstance(o, dict) else o for o in d["options"]]
+        key = d.get("id")
+        if not isinstance(key, str) or "=" in key or not isinstance(d.get("options"), list):
+            raise ValueError("each decision needs an id without '=' and a list of options; use decisions: [] for a single proposal")
+        ids = [o.get("id") if isinstance(o, dict) else o for o in d["options"]]
         if (not ids or key in options or not all(isinstance(k, str) and k.strip() == k and k
                                                  and k not in ("__proto__", "constructor", "prototype") for k in [key, *ids])
                 or len(set(ids)) != len(ids)):
             raise ValueError("give each plan decision and its options distinct, nonempty string ids")
-        options[key] = ids
+        options[key] = [k for k, opt in zip(ids, d["options"]) if not (isinstance(opt, dict) and opt.get("needs_note") is True)]
+        if not options[key]:
+            raise ValueError("a plan needs an option that can be approved without changes")
     return options
 
 
@@ -270,7 +274,7 @@ def state(project, records=None, review=None):
                   and all(item["decisions"][k] in opts for k, opts in options.items())):
                 # The client saves both records before signalling the watcher. An orphan JSON
                 # must not reinstate approval when its decision or the person's words are lost.
-                if f.name not in F.answered(project, review, require_words=True):
+                if f.name not in F.answered(project, review, require_words=True, approval=item):
                     return dict(result, reason="reply")
                 actions.add("approved")
         if "revise" in actions:

@@ -37,17 +37,29 @@ def check(p):
         run("bash", ROOT / "bin/vh", "gate", p, rid, "--confirm", version, *args, rc=rc)
 
     write(out / "gate-1.json", page)
-    first = vh("gate", p, "1", "--chat")["plan_version"]
+    release = vh("gate", p, "1", "--chat")
+    first = release["plan_version"]
+    assert "no note means" not in release["message"]
+    assert ' checked data-rec=' not in (out / "gate-1.html").read_text(encoding="utf-8")
+    review.write_text(old + "\n## 暂停 · 2026-12-13\n", encoding="utf-8")
+    confirm("1", first, *answer, rc=2)
+    review.write_text(old, encoding="utf-8")
+    live = vh("review", p, "1", "--body", "--live")
+    assert not live["take_all"] and " checked data-rec=" not in live["html"] and "g-submit" not in live["html"]
     verify("waiting")
     confirm("1", first, "--said", "Yes", rc=2)  # no silent defaults
     confirm("1", first, *answer)
     verify("approved")
     assert vh("gate", p, "1")["plan_version"] == first
     verify("approved")
+    page["decisions"][0]["options"][1]["needs_note"] = True
     write(out / "gate-1b.json", page)
     run("bash", ROOT / "bin/vh", "review", p, "1b")
     second = vh("status", p)["review"]["plan"]["version"]
     assert second != first
+    html = (out / "gate-1b.html").read_text(encoding="utf-8")
+    assert 'data-settled="done"' not in html and ' disabled data-rec=' not in html
+    confirm("1b", second, "--said", "Make changes first", "--choice", "opening=B", rc=2)
     confirm("1", first, *answer, rc=2)
     with review.open("a", encoding="utf-8") as f:
         f.write("\n## 关卡 1b\n- 原话：把画面换成海岸\n- 定了：已修改，等人再看。\n")
@@ -55,6 +67,10 @@ def check(p):
     confirm("1b", second, *answer)
     confirm("1b", second, "--said", "Use B", "--choice", "opening=B", rc=2)
     verify("approved")
+    write(out / "gate-1b.json", dict(page, decisions=[{"id": "x", "question": "Bad?", "options": []}]))
+    run("bash", ROOT / "bin/vh", "gate", p, "1b", rc=1)
+    verify("stale")
+    write(out / "gate-1b.json", page)
     brief.write_text(body.replace("Moon", "Sea"), encoding="utf-8")
     verify("stale")
     third = vh("gate", p, "1b")["plan_version"]

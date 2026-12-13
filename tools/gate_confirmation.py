@@ -43,6 +43,9 @@ def confirm(project, rid, version, words, choices):
         if path.is_symlink():
             raise ValueError("REVIEW.md must be a regular file in this project")
         prior = path.read_text(encoding="utf-8") if path.exists() else "# REVIEW\n"
+        import project_reader
+        if project_reader._history(gatecheck.strip_comments(prior))[1]:
+            raise ValueError("this project is paused")
         src = project / P.FILE.parent / f"gate-{rid}.json"
         data = review.merge_includes(project, json.loads(src.read_text(encoding="utf-8-sig")))
         options = P.choices(data)

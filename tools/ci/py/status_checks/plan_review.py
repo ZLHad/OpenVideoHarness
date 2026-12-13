@@ -147,6 +147,20 @@ def check(p):
     review.write_text(old + f"## Review desk feedback · Gate 1b · now\n- Page: out/review/feedback/{name}\n"
                       "- Verbatim: B\n- Decided: Approved this plan.\n", encoding="utf-8")
     verify("approved", "agent", render=0)
+    import hashlib
+    item = json.loads((notes / name).read_text(encoding="utf-8"))
+    reply_text = f"Approve this plan\nPlan version {accepted}\n- Decision opening: B"
+    item["approval_sha256"] = hashlib.sha256(json.dumps([accepted, item["decisions"], reply_text],
+                                                        ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    write(notes / name, item)
+    recorded = review.read_text(encoding="utf-8").replace("Verbatim: B\n", f"Verbatim:\n```text\n{reply_text}\n```\n")
+    review.write_text(recorded.replace(reply_text, "Header only"), encoding="utf-8")
+    verify("stale", "agent", reason="reply")
+    review.write_text(recorded, encoding="utf-8")
+    write(notes / name, dict(item, decisions={"opening": "A"}))
+    verify("stale", "agent", reason="reply")
+    write(notes / name, item)
+    verify("approved", "agent", render=0)
     assert vh("status", p)["review"]["unread"][0]["file"].endswith(name)
     write(notes / ".consumed", {"files": [note, name]})
     assert not vh("status", p)["review"]["unread"]

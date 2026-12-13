@@ -81,7 +81,21 @@ def per_submission(item):
     return item.get("decision_scope") == "submission" or isinstance(item.get("plan"), dict)
 
 
-def answered(project, review_text=None, *, require_words=False):
+def _intact_approval(item, lines):
+    """Check the exact words in this section against the submitted choices, without parsing UI translations."""
+    import hashlib
+    if not item or "approval_sha256" not in item:
+        return True   # older clients
+    quoted = [line for line, code in lines if code]
+    if len(quoted) < 3:
+        return False
+    body = "\n".join(quoted[1:-1]).strip()
+    payload = [item["plan"]["version"], item["decisions"], body]
+    sha = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return sha == item["approval_sha256"]
+
+
+def answered(project, review_text=None, *, require_words=False, approval=None):
     """Names of the submissions whose REVIEW.md section (the one naming the .json) has a 定了: an agent read it
     and wrote what was decided, however it read it."""
     import gatecheck as G
@@ -108,7 +122,7 @@ def answered(project, review_text=None, *, require_words=False):
         if decided and (said or not require_words):
             # A plan approval needs the explicit original-file field, not a passing
             # mention of its name. Older ordinary clients did not always emit it.
-            if len(refs) == 1:
+            if len(refs) == 1 and _intact_approval(approval, lines):
                 out.update(refs)
             if not require_words:
                 legacy.update((mentions | refs) - out)

@@ -893,7 +893,7 @@ def collect(project, now=None, light=False):
     proposal = G.current_plan(project, review_text, subs) if proj["effort"] != "quick" else None
     st, cur = stops(project, review_text, review_mtime, proj["effort"], asked, proj["lang"], no_record,
                     subs=subs, consumed=took, decisions=decisions)
-    if proposal and not (proposal["state"] == "stale" and R.refusal(project, proposal["round"]) is not None):
+    if proposal:
         import plan_review
         first = next(s for s in st if s["id"] == "1")
         state = proposal["state"]
@@ -910,6 +910,8 @@ def collect(project, now=None, light=False):
             "stale": plan_review.stale_note(proposal) if state == "stale" else None,
             "draft": "finish the plan and publish it with bin/vh gate --page",
         }.get(state)
+        if state == "stale" and R.refusal(project, proposal["round"]) is not None:
+            first.update(state="in_progress", note="bin/vh gate refused this page; fix it and send it again")
     # in_progress: the first stop with nothing yet after the last one that has something (a skipped stop has nothing of
     # its own), once every stop before it is done or skipped; the ones passed over, and those after a stop that still
     # waits, stay not_started
