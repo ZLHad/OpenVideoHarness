@@ -13,6 +13,7 @@ OpenVideoHarness 做出来的每支片子是一个文件夹，这个文件夹就
 | 人写的文档 | `BRIEF.md`、`STORYBOARD.md`、`SCRIPT.md`、`NOTES.md`、`DECISIONS.md`、`REVIEW.md`、`PACKAGING.md` | 人和 agent | 不能；读法见下面"人写的文档怎么读" |
 | 机器记录 | `shots.json`、`edit.json`、`out/review/gate-<n>.json`、`audio/timeline.<lang>.json`、`assets/ledger.json`、`out/versions/versions.json`…… | agent 和 `bin/vh` 的命令 | 大多不能；有 schema 的按 schema 写 |
 | 产物 | `out/` 下的渲染、代理、缩略图、检查记录 | `bin/vh` 的命令 | 能（`bin/vh clean` 知道哪些能删） |
+| 人的决定 | `.ovh/keeps.json`：人说要保留的部分（`bin/vh versions keep`） | `bin/vh versions keep`，带着人的原话 | 不能；结束的也留着 |
 | 日志和历史 | `.ovh/activity.jsonl`、`.ovh/history/` | `bin/vh` | 不能，只追加 |
 
 每一类文件的路径、格式、谁写谁读、何时必须有、版本字段叫什么、schema 在哪、怎么判断过期，只有一份机读的来源：`tools/artifacts.json`。`bin/vh artifacts spec [--json]` 打印它，`bin/vh artifacts list <项目> --json` 拿一支片子对着它查。其中 `made_by` 是 `app` 的几类由客户端写，`bin/vh` 只读。记录的 schema 在 `tools/schemas/*.schema.json`，各带好坏样例（`tools/schemas/fixtures/`）。
@@ -128,6 +129,12 @@ OpenVideoHarness 做出来的每支片子是一个文件夹，这个文件夹就
 1. 请修改只提交有实际文字的意见，`decisions` 为空，文字版不附任何默认同意声明。助手收到后在这份反馈对应的 REVIEW 节写 `- 已处理：具体改了什么` 或 `- Handled: …`，再发布新版。处理记录不批准任何方案。
 2. 确认只提交本人明确选定的全部选项，不夹带修改意见。选项标有 `needs_note: true` 时应走修改流程。Studio 在原件顶层另存 `approval_sha256`，对 `[plan.version, decisions, 原话围栏内去首尾空白的正文]` 用 Python 的 `json.dumps(…, ensure_ascii=False, sort_keys=True)` 序列化后取 UTF-8 的 SHA-256。核对时原话或所选答案不一致，先恢复对应记录。旧客户端无此字段时继续核对版本、答复、原件引用及原话。确认原话和决定随这份提交一次记入 REVIEW。等待的助手仍会收到这份确认一次。只有当前版本对应的确认才通过立意检查，历史轮的决定、推荐值和普通聊天均不代替它。预算、其他审阅点及工具权限照原规则。
 
+## 从样片开始
+
+接口 11 起，`bin/vh new --samples --json` 返回内置样片目录。每项有稳定的 `id`、内置类型 `type`、中英文 `title`、参考风格 `style`（可为 null）、画面尺寸、帧率、秒数和镜头数。样片源目录 `source`、海报 `poster` 和本地视频 `video` 都相对于 Core 根目录。视频没装时 `video` 为 null，仍可看海报和新建项目。客户端在提供文件前应检查路径和文件类型。
+
+例如，`bin/vh new --sample launch my-demo --no-install --json` 按产品发布片的七镜节奏建立独立项目。新建结果多一个 `sample` 字段。客户端用 `artifacts read` 读回 `shots.items`，或用 `timeline --resolved` 取帧号。镜头时间和改编提示只维护在新项目的 `shots.json` 里。按新主题重写每镜的 reads，再按声音和读时调整镜头。原片的时长只供参考，预算、审阅、场景代码、旁白和素材都不从原片带过来。旧 Core 仍可用普通 `new`。
+
 ## 客户端写什么
 
 客户端只写 `tools/artifacts.json` 里 `made_by: "app"` 的那几类，加上 `REVIEW.md` 里的一节。最主要的是**一份提交**：人在客户端里看完一页、点评完、交出去，客户端按这个顺序写：
@@ -177,6 +184,7 @@ JSON 的格式：
 | 要什么 | 哪条命令 | 只读吗 |
 |---|---|---|
 | 这个 Core 是哪一版、讲第几版格式 | `bin/vh version --json` | 是 |
+| 可用的样片和分镜 | `bin/vh new --samples --json` 列目录，`bin/vh new --sample <id> <slug> --json` 新建 | 列目录只读 |
 | 这台机器上所有项目，各自到哪了 | `bin/vh projects --json` | 是（`--assign` 写 id） |
 | 只要一支（或几支）片子的那一行 | `bin/vh projects <项目>… --json` | 是（`--assign` 写 id） |
 | 一个项目的全貌和下一步 | `bin/vh status <项目> --json`；不读素材台账、cast、调研的快的一份：加 `--light` | 是 |
@@ -339,9 +347,11 @@ JSON 的格式：
 
 人在客户端里拿一条意见和两版成片对照复审时，客户端写这份记录（`made_by: "app"`，schema 是 `tools/schemas/review-revision.schema.json`），两版成片的完整副本放在 `out/review/revisions/media/`，按内容摘要复用，以后重渲染同名文件，已经发去复审的一对仍能播放。复审通过或要求再改，和其他提交一样进 `out/review/feedback/` 和 `REVIEW.md`。`bin/vh status --json` 的 `review.revisions` 带上每条的答复和文件状态；`bin/vh clean` 保留记录和副本。
 
+`before`、`after` 各是一份副本：`file`（副本，文件名是它的 sha256）、`source`（从哪个文件复制来，相对项目）、`sha256`、`size` 和 `mtime_ns`（副本自己的）、`duration`、`audio`；可选的 `version`（复制时它是哪一版，照 `bin/vh versions --json` 写，如 `v1`）和 `film`（那一版的片子路径）。`bin/vh versions audit --revision` 先核对副本还是记录里那份字节（大小、修改时间，再算 sha256），再认它是哪一版：写了 `version` 就用它，要那一版的片子正是副本这份字节（原版已不在时记为 `null`，继续比较副本，不据文件大小认版）；没写，就在复制来的位置（那里现在的版本、片子路径是它的版本、`out/versions/<id>/` 里的那一版）里找字节相同的唯一一版。认不出就是 `null`。
+
 ### 版本：`bin/vh versions <项目> [--json]`
 
-项目里的视频每经 `bin/vh render`、`bin/vh patch` 出一次，就是这支片子的一版（`tools/versions.py`），记在 `<项目>/out/versions/versions.json`。项目外的视频不记；`OVH_VERSIONS=off` 也不记，这时 render 照旧直接盖掉原来的文件。
+项目里的视频每经 `bin/vh render`、`bin/vh patch` 出一次，就是这支片子的一版（`tools/versions.py`），记在 `<项目>/out/versions/versions.json`。项目外的视频不记；`OVH_VERSIONS=off` 也不记，这时 render 照旧直接盖掉原来的文件，但保留项仍在保护当前版时会拒绝覆盖。
 
 - **旧的片子怎么留**：render 或 `patch --in-place` 要盖掉的那支片子，先整个挪进 `out/versions/<id>/`（连同 `.render.json` 和它的检查记录；只是改名，不复制，不花时间）。路径上原有的文件不是这两条命令出的（`mux` 出的、手放的、有记录之前渲的），先记成一版 `found` 再留。`out/versions/` 里的东西从不被覆盖（编号也跳过那里已有的文件夹），记录跟着字节走：片子一挪就记它的新位置。路径上是一个链接时，换掉的是链接本身，它指向的文件不动（和有版本之前一样，`OVH_VERSIONS=off` 也是）。输出落在 `out/versions/` 里的 render 和 patch 在画之前就拒绝（退出码 2）。`patch --in-place` 只在路径上还是它切开的那支片子时（大小和修改时间）才放进去；中途被换过就不动它，新片放在旁边，退出码 1。新片放不进去时放在旁边一个没人用的名字（`<stem>.new.mp4`、`.new-2.mp4`……）。
 - **默认按磁盘留**：挪走之后磁盘还剩它两倍大小、并且至少 5 GB，才留在项目里；每支片子最多留 `OVH_KEEP_VERSIONS`（默认 3）个旧版，多出来的最旧那个、或者磁盘留不下的，移到废纸篓（`<项目名> v2` 这样一个文件夹），在命令的输出、活动记录和这份记录里都写明；从不直接删。`bin/vh clean` 按它的规矩修剪旧版（先列出，`--yes` 才移到废纸篓，`--keep-versions N` 每支片子留最新的 N 个）。
@@ -350,6 +360,35 @@ JSON 的格式：
 - **`--json`** 输出 `{"version": 1, "project", "record", "keep", "current": {片子路径: id}, "kept_bytes", "versions", "events"}`；每版另算 `state`：`current`（它的路径上就是这些字节）、`kept`（在 `out/versions/` 里）、`trashed`、`gone`（不在记录说的地方了）、`changed`（它的路径上现在是别的字节：在 render 和 patch 之外被换掉了），按文件大小和修改时间判断；`check` 是它的检查记录摘要（当前版取 `out/check/` 里属于它的那份：记录里的 `size` 和 `mtime_ns` 和它现在的一样，没有这两个字段的老记录看是不是比它新；留着的版本，记录若带着这两个字段而和它们不一样就不给）：`verdict`、`at`、`counts`、`record`。读不了的记录：退出码 2；render 和 patch 遇到它会把它改名成 `versions.json.bad-<时间>` 留着，另起一份，不因此失败。
 
 `bin/vh versions compare <项目> <vA> <vB> --t <秒> [--wipe [0.5]] [--out f.png] [--json]`：两版在 `--t` 秒显示的那一帧（第 floor(t·fps) 帧），并排（vA 在左）或擦除对比（线左 vA、线右 vB，默认在一半处），每边最宽 1920 px；默认写到 `out/check/versions/<vA>-<vB>-t<秒>.png`。PSNR（dB，RGB；尺寸不同时把 vB 缩到 vA 的大小）是从两支编码后的片子解出来的帧算的，两边都带着 x264 的损失，所以它说的是两支片子在那一刻差多远，不是两版页面画得差多远。`--json`：`{"version", "project", "t", "a": {"id", "file", "frame", "fps"}, "b", "psnr"（数，或 `"inf"`）, "layout", "wipe", "image", "from": "the encoded films"}`。
+
+从接口 12 起，`bin/vh versions audit <项目> <A> <B> [--span s-e]… [--change picture|sound|both] [--level packets|full] [--min-psnr 40] [--json]`，或 `bin/vh versions audit <项目> --revision <id>`：两版之间改了什么，画面和声音分开说：改在哪，和人点名要改的那几秒（`--span`，按 A 的时间，可以给几段；`--revision` 取复审记录的 `span`、意见原话和两份副本）比有没有越界，哪些地方没法下结论。A、B 是版本号（`v3`）或视频文件。`--change` 说点名的那几秒里哪一轨可以变（默认 `picture`；在那几秒里、但这一轨本该不动的变化照样算越界，`in_span` 为真）。只读，什么文件都不写；找到什么退出码都是 0。
+
+证据从便宜到贵，每一轨分开取：
+1. **时间线**：帧数、帧率、尺寸；每帧显示的时间要从 0 起、按帧率等距（可变帧率的帧号对不上秒，不往下比，记 `unverified`）；播放器怎么显示它：显示矩阵转了、镜像了，或像素宽高比和 A 不同，每一帧看上去都变了，记 `differs`；色彩标记不同，光看像素说不准看起来怎样，记 `unverified`。声音：有几条音轨、先播哪一条（标为默认的，没有就是第一条），比的就是两边先播的那条，有不止一条时其余的没比，记 `unverified`；采样率、声道数和声道布局，不同就不逐样本比；起点和长度。对不上的一轨不逐秒比，记 `unverified` 并写明原因；例外两种：声音的每个包字节都相同、整体挪了同一段时间，记 `moved`（秒，B 比 A 晚为正）；声音的结尾相差不超过 0.05 s，前面照比，只有一边有的那一截记 `gone` 或 `added`（有损编码的结尾可能是编码器补的空白，那就是 `unverified`，要去听）。
+2. **包**：一个 GOP 的包（字节和时间；H.264、HEVC 按 Annex B 带着参数集算摘要，所以从关键帧切开再接回去的片子和原片算得一样）全都相同、前一个 GOP 也相同，这些帧就是同样的帧；声音还核对编码、解码配置、包的附带数据和丢弃标记。字节序或解码增益不同，单靠包不能认定声音相同。
+3. **解码**，只在包不同的地方：每帧对 A 的同一帧算 PSNR（∞ 是像素相同；不低于 `--min-psnr` 是 `close`；更低是 `changed`）；声音按它自己的采样率、逐个声道解码，按时间戳从 0 排好，以百分之一秒为一小段、十小段合起来判断（点名范围的两端会把它切开）：每个声道的 B − A 都是静音，就是样本相同；每个声道都比 A 低 15 dB 以上是 `close`；不到是 `changed`。`close` 只说按这个量度差得少，不说是不是重新编码造成的，也不替人判断看不看得出、听不听得出。有损编码会把一处改动带到前后 0.05 s：声音可以改的点名范围，只有完全落在范围里的小段才是 `asked`，范围两端 0.05 s 以内的是 `beside`，在那里变了记 `unverified`（可能是编码带过去的，也可能真改了，要去听）；无损编码（PCM、FLAC 等）只有被范围端点切开的那一小段是 `beside`。`--level packets` 不解码，包不同的地方记 `unchecked`，长片几秒就完。
+4. **版本记录**只解释、不证明：B 是从 A 一路 patch 来的（盖在原片上，或另存成别的文件，沿每一版的 `from` 往回找），点名之外、只为对上关键帧而重画的帧记成 `beside`（变了照样算）；B 是 render 出来的，整支都重画过。
+
+`--json`：`{"version": 1, "project", "level", "a", "b", "revision", "asked", "timeline", "picture", "sound", "keeps", "seek"}`。
+- `a`、`b`：`file`、`version`（认不出是哪一版就是 `null`；`--revision` 的副本怎么认见"复审记录"）、`made_by`、`duration`、`picture`（`codec`、`size`、`fps`、`frames`）、`sound`（先播那条音轨的 `codec`、`rate`、`channels`、`start`、`duration`），没有的那一轨是 `null`。
+- `revision`：`{"id", "said", "target"}`，没给 `--revision` 是 `null`；`asked`：`seconds`（`[[s, e]…]`）、`change`（可以变的轨）、`said`（意见原话）。
+- `timeline`：`same`、`notes`（两版对不上的地方，一句一条）。
+- `picture`、`sound`（两边都没有这一轨是 `null`）：`verdict` 只看点名范围以外：`differs`（有一处变了、声音挪了、一轨没了或多了、画面显示得不一样了）、`unverified`（没有这些，但有地方没查或说不准）、`unchanged`；`exact`（`unchanged`，而且处处是同样的字节或样本）；`moved`（只有声音有）；`asked`（`changed`：点名的地方变了没有，`false` 是原样回来，`null` 是没查；`redrawn`：点名的地方是不是重新出过；`seconds`；没点名或这一轨不许变是 `null`）；`redrawn`（记录说的重画：`how` 是 `patch` 或 `render`，`frames`、`seconds`；说不出是 `null`）；`regions`（不相同的地方：`seconds`、画面另有 `frames`、`where`（`asked`、`beside`、`outside`）、`kind`（`close`、`changed`、`unchecked`、`gone`、`added`、`moved`）、`in_span`、`psnr` 或 `snr`（这一段最差的一处，dB）、`why`（这一段为什么说不准，或为什么整支都算变了，有才写））；`checked`（证明过的范围和凭什么：`packets`、`decoded`）；`unverified`（`seconds`、`why`）。
+- `keeps`（接口 13 起提供）：`known`、`why`、`items`。保留项按片子认：B 那一版（认不出就按 A）沿 `from` 前后连起来、加上同一个路径上的各版，是同一支片子；另存成别的文件的 patch 也算，另起路径、从头 render 的不算。`known` 为假是说不准哪些保留项管得着 B：两边都不是项目里的版本、也不在哪支片子的路径上，复审副本认不出是哪一版，保留记录或版本记录读不了；`why` 说为什么，这时 `items` 可能不全（为空不等于没有）。`known` 为真、`items` 为空，才是查过、没有管得着的保留项。`items` 是这支片子每一条没结束的保留项，拿它那一版的这条轨、这几秒和 B 比，不管点名改的是哪里：`id`、`film`、`track`、`seconds`、`version`、`lasts`、`said`，加上 `status`（`held`：包相同或样本、像素相同；`held_close`：差得少，按 PSNR 或电平，要去看、去听；`broken`：变了，`regions` 说在哪、怎么变的；`unverified`：没法下结论，`why` 说为什么，比如那一版不在项目里了、时间线对不上、`--level packets` 没解码）、`regions`（`seconds`、画面另有 `frames`、`kind`、`psnr` 或 `snr`、`why`）、`why`。
+- `seek`：点名范围以外要看、要听的地方，按时间排：`t`、`track`、`where`、`kind`。
+
+复审记录的副本不见了、或者不再是写意见时那份字节（大小、修改时间或 sha256），两轨都是 `unverified`，`timeline.notes` 说是哪一份；记录里的 `id` 不是它的文件名，就不读它（退出码 2）。退出码：0 查完了，不管查到什么；1 版本或文件不在、ffmpeg 失败；2 用法错、没有这个项目、按版本号点名时记录读不了。`audit` 只读，不记进活动记录。
+
+从接口 13 起，`bin/vh versions keep add <项目> <vN> --track picture|sound [--seconds s-e] [--lasts film|round] --said "<原话>" [--by <谁记的>] [--json]`、`keep list <项目> [--all] [--json]`、`keep end <项目> <kN> --how released|round-over --said "<原话>" [--by …] [--json]`：人说要保留的部分，记在 `.ovh/keeps.json`（schema `tools/schemas/keeps.schema.json`）。一条保留项说的是：哪支片子（`film`，版本记录里的路径）、哪条轨（`picture` 要给 `--seconds`；`sound` 不给就是整条）、以 vN 的样子为准、管多久（`film`：直到人说可以动；`round`：这一轮修改，人收下一版或放弃这一轮时由客户端结束）、人的原话（`said`，照抄，谁记的写在 `by`，助手代记也要原话）、什么时候。`end` 记下什么时候、怎么结束的（`released` 人说可以动了，`round-over` 这一轮结束了）和原话；什么都不删，`list --all` 连结束的一起列。`round-over` 只结束管这一轮的保留项：客户端在人收下一版或放弃这一轮后，按这一轮自己建的 id 逐条结束，重复调用无害（已结束的照样返回，退出码 0）；管整支片子的保留项拒绝 `round-over`（退出码 2，`code` 是 `refused`），只有人说可以动了才用 `released` 结束。
+- 保留项管的是一支片子，不只是一个路径：它那一版沿 `from` 前后连起来的各版、加上同一个路径上的各版（render 盖掉的、`patch` 另存成别的文件的、`use` 放回去的，都是这支片子的一版）；另起路径、从头 render 的片子是另一支，不受管。
+- 路径大小写不同时，先核实磁盘上是不是同一个文件。`patch` 另存按实际读的源片找上一版，其他片子即便大小和修改时间都一样也不会串进来。源片中途移走时，只在原路径的版本里找。若有保留项要继承却认不准上一版，保留现有输出，把这次生成的片子放到旁边。
+- 旧记录可以没有 `from`。中间版已清理，只要版本记录还在，仍能往回查。明确写了上版却找不到、版本号重复或引用成环时，`patch` 先保护所有生效的画面保留项，`audit` 会给出 `keeps.known: false` 和原因。
+- 有保留项时，清理和替换前还会核对原版文件与版本记录。索引缺失、记录残缺、原片时间戳对不上或不能唯一确认原版时，暂停清理，拒绝覆盖。先检查原片和 `out/versions/versions.json`，别用重新渲染覆盖现有记录。渲染器会把已生成的新版另存到原片旁边。
+- 没结束的保留项钉住它那一版：`OVH_KEEP_VERSIONS`、磁盘不够、`bin/vh clean` 都不会把它挪进废纸篓（`bin/vh versions --json` 里这一版带 `held_by`）；它是当前片子时也一样，旁边另有成片（`out/final.mp4`）时 `clean` 也不把它当草稿挪走。`clean` 在挪草稿和旧版之前，在版本锁下再读一遍保留记录；`add` 也要先拿这把锁，所以期间新加的保留项照样算数。
+- `bin/vh patch` 被点名要画的帧落进一条管得着这支片子的画面保留项，就在画之前拒绝（退出码 2），说出是哪一条、怎么结束它。只为对上关键帧多画的那一截碰到它不拒绝：那些帧本来就要原样回来（PSNR 检查管着），`audit` 也会报。整片 `render` 不拦。版本记录读不了、说不准这是哪支片子时，每一条没结束的画面保留项都算数。
+- `versions audit` 拿每一条管得着 B 的保留项和 B 比（上面的 `keeps`）。
+- `--json`：`add` 和 `end` 是 `{"version": 1, "project", "record", "keep"}`，`list` 是 `{"version": 1, "project", "record", "keeps"}`；每一条是记录里的样子，加上 `state`（`open`、`ended`）、`version_state`（那一版在版本记录里的状态，查不到是 `unknown`）、`version_file`。退出码：0；1 版本、轨或保留项不在（进了废纸篓的版本没有东西可留）；2 用法错（`said` 是空的、画面没给秒数、秒数超出片长）、没有这个项目、记录读不了、`round-over` 碰上管整支片子的保留项。
+- 保留记录整份读，不全就是读不了：每一条要有 `id`（`k` 加数字，不重复）、`film`、`track`、`version`、`lasts`、`said`、`at`，`seconds` 是 `[s, e]`（画面必须有），`ended` 有 `at`、`how`、`said`。读不了时文件原样留着、说出哪里不对好去修；`add`、`end` 拒绝，`patch` 拒绝，修剪和 `bin/vh clean` 一个旧版、一支草稿都不动，`audit` 照样比两版，`keeps.known` 为假、`why` 说原因。版本记录读不了而有没结束的保留项时，`clean` 也不动草稿和旧版（它认不出哪支是被保留的）。`add` 和 `end` 记进活动记录，`list` 不记。
 
 `bin/vh versions use <项目> <vN>`：让 vN 重新成为它路径上的当前片子。路径上现在的那支先挪进 `out/versions/` 留着（这里从不进废纸篓，也不按数量修剪），它在 `out/check/` 的检查记录跟着挪走；vN 的文件、`.render.json` 和它自己的检查记录放回原处。所以换完以后，这个路径的检查记录要么是 vN 自己的，要么没有，不会把别的片子的结论算在 vN 头上。render 或原地 patch 正在写这支片子时（它们的锁）拒绝。什么都不删。退出码：0；1 这一版不在项目里（进了废纸篓或不见了）、ffmpeg 失败；2 用法错、没有这个项目、记录读不了。`compare` 和 `use` 记进活动记录，列表不记。
 

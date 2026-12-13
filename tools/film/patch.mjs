@@ -67,6 +67,7 @@ import { commit, moveBeside, there } from "./versions.mjs";   // the project's v
 import { findTable, readTable, tidyShots } from "./shot_source.mjs";   // the project's shot table (tools/shot_source.py's mirror)
 import { frameFrom } from "./timegrid.mjs";                           // seconds to frames (tools/timegrid.py)
 import { concatChunks } from "./join.mjs";                            // the pieces joined, one DTS step a frame
+import { compareTracks, hashPackets } from "./tracks.mjs";             // the other tracks against the film's, packet by packet
 import { allFacts, build as buildEdit, chaptersOf, differences, editProject, shotsOf } from "./edit.mjs";   // edit lists (engines/EDIT.md)
 
 process.stdout.on("error", (e) => { if (e.code !== "EPIPE") throw e; });
@@ -241,6 +242,26 @@ for (const [a, b] of asked) {
 }
 const span = (x, y) => `${x}–${y}`, list = (xs) => xs.map(([x, y]) => span(x, y)).join(", ");
 const askedList = list(asked), winList = wins.map((w) => span(w.A, w.B - 1)).join(", "), nDrawn = wins.reduce((s, w) => s + w.B - w.A, 0);
+// what a person said must stay (bin/vh versions keep, .ovh/keeps.json): frames asked for inside an open picture keep of this
+// film are refused before anything is drawn. The film is every version this one ties to (tools/keeps.py for_film: by from,
+// either way, and a path they share), so a patch saved as another file is still held. Frames drawn again only to reach the
+// keyframes may cross one: they must come back as they were (the PSNR check below), and bin/vh versions audit says whether
+// the keep held. A keeps record that cannot be read stops the patch: whether these frames were said to stay cannot be told
+if (project && fs.existsSync(path.join(project, ".ovh", "keeps.json"))) {
+  const PYTHON = process.env.OVH_PYTHON || (process.platform === "win32" ? "python" : "python3");
+  const r = spawnSync(PYTHON, [path.join(HERE, "..", "keeps.py"), "_for", project, film], {
+    encoding: "utf8", maxBuffer: 1 << 24, windowsHide: true, env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" } });
+  let got = null;
+  try { got = r.status === 0 ? JSON.parse((r.stdout || "").trim().split("\n").pop()) : null; } catch { got = null; }
+  if (!got || !Array.isArray(got.keeps))
+    die(`${((r.stderr || "").trim().split("\n").pop() || (r.error && r.error.message) || `tools/keeps.py exit ${r.status}`)}: whether these frames were said to stay cannot be told; patch stops`, 2);
+  const hits = got.keeps.filter((k) => k.track === "picture" && Array.isArray(k.seconds) && k.seconds.length === 2
+    && asked.some(([a, b]) => a / fps < k.seconds[1] - 1e-9 && (b + 1) / fps > k.seconds[0] + 1e-9));
+  if (hits.length)
+    die(`frames ${askedList} reach into what was said to stay: ${hits.map((k) => `${k.id}, ${k.seconds[0]}–${k.seconds[1]} s of ${k.version}'s picture (“${k.said}”)`).join("; ")}` +
+      `${got.why ? ` (${got.why})` : ""}. Name other frames; or, once the person says it may change, end it first: bin/vh versions keep end <project> ${hits[0].id} --how released --said "<their words>"`, 2);
+  if (got.why) console.log(`patch: keeps: ${got.why}; none of the open keeps meets frames ${askedList}`);   // said, not taken for none
+}
 // an edit list's film: every frame the edit list now draws otherwise than the film's was drawn falls inside the windows
 const drawnAbs = (f) => wins.some((w) => f >= w.A + ff0 && f < w.B + ff0);
 if (editRoot) {
@@ -434,6 +455,17 @@ for (let i = 0; i < N && i < newP.length; i++) {
   if (oldP[i][5] === newP[i][5] && oldP[i][1] === newP[i][1] && oldP[i][2] === newP[i][2]) same++; else moved++;
 }
 if (moved) failures.push(`${moved} packet(s) outside frames ${winList} are not the film's own (bytes or times)`);
+// the sound and subtitle tracks put back: the film's own packets at the film's own times (the same bytes later would play
+// out of step with the picture, and a check of the bytes alone would not see it)
+const trackNames = others.map((s, i) => { const kind = { audio: "sound", subtitle: "subtitle" }[s.codec_type] || s.codec_type || "other";
+  const n = others.filter((x, j) => j <= i && x.codec_type === s.codec_type).length;
+  return `${kind} track${others.filter((x) => x.codec_type === s.codec_type).length > 1 ? ` ${n}` : ""}`; });
+let trackProblems = [];
+if (others.length) {
+  try { trackProblems = compareTracks(hashPackets(film, others.map((s) => `0:${s.index}`)), hashPackets(joined, others.map((_, i) => `0:${i + 1}`)), trackNames); }
+  catch (e) { trackProblems = [`the ${trackNames.join(" and ")} could not be compared with the film's: ${e.message}`]; }
+  failures.push(...trackProblems);
+}
 // decoded, one GOP either side of each window: the same pixels outside them, no decode errors
 const around = [];
 for (const w of wins) { const w0 = Math.max(0, w.A - gop), w1 = Math.min(N, w.B + gop), l = around[around.length - 1]; if (l && w0 <= l[1]) l[1] = Math.max(l[1], w1); else around.push([w0, w1]); }
@@ -488,6 +520,7 @@ if (o.verify === "full") {
 const secs2 = (Date.now() - T0) / 1000;
 console.log(`  frames: ${after.length} (the film: ${N})${after.length === N ? " ✓" : " ✗"}`);
 console.log(`  packets outside ${winList}: ${same} the film's own${moved ? `, ${moved} not ✗` : " ✓"}; decoded ${around.map(([x, y]) => span(x, y - 1)).join(", ")} around the joins: ${pixDiff ? `${pixDiff} frames differ ✗` : "the same pixels outside the new frames (PSNR ∞) ✓"}${decErr ? " · decode errors ✗" : ", no decode errors ✓"}`);
+if (others.length) console.log(`  ${trackNames.join(", ")}: ${trackProblems.length ? "not the film's own ✗" : "the film's own packets at the film's own times ✓"}`);
 if (!psnrErr.length) console.log(`  against the film: frames ${askedList} ${askedP.length ? `${fmt(Math.min(...askedP))}–${fmt(Math.max(...askedP))} dB` : "—"} (what changed)` +
   (kept.length ? `; frames drawn again only to reach the keyframes at least ${fmt(minKept)} dB${minKept >= o.minPsnr ? " ✓" : " ✗"}` : ""));
 if (o.verify === "full") console.log(`  the whole new film decodes${failures.some((f) => f.startsWith("decoding the whole")) ? " with errors ✗" : " without an error ✓"}`);

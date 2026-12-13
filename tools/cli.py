@@ -827,6 +827,24 @@ def cmd_hf_init(args, _act, *, out=sys.stdout):
 def cmd_new(args, act):
     if any(x in ("-h", "--help") for x in args):
         return _usage("new")
+    typed = list(args)
+    sample = None
+    if args[:1] in (["--samples"], ["--sample"]):
+        import showcase_starters
+        if args[0] == "--samples":
+            if args[1:] not in ([], ["--json"]):
+                return _fail("usage", "usage: bin/vh new --samples [--json]")
+            showcase_starters.print_list("--json" in args)
+            return 0
+        if len(args) < 3 or not args[1] or args[1].startswith("-") or not args[2] or args[2].startswith("-"):
+            return _fail("usage", "usage: bin/vh new --sample <id> <slug> [options]")
+        sample = showcase_starters.find(args[1])
+        if not sample:
+            return _fail("usage", f"unknown sample: {args[1]}", "bin/vh new --samples lists them")
+        if any(c in args[2] for c in "/\\:"):
+            return _fail("usage", "--sample needs a single folder name as slug; use --dir for its parent")
+        # Choose the Core type even when a local pack supplies the same short name.
+        args = ["@core/builtin:" + sample["type"], *args[2:]]
     usage_str = (
         "usage: bin/vh new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] "
         "[--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] "
@@ -851,7 +869,6 @@ def cmd_new(args, act):
     vtype, doc = kind["id"], kind["reference"]
     slug = args[1]
     t0 = time.time()
-    typed = list(args)
 
     style = effort = aspect = parent = watch = outres = lang = engine = from_arg = ""
     three = want_json = noinst = local_deps = False
@@ -908,6 +925,10 @@ def cmd_new(args, act):
             return _fail("usage", f"unknown option: {a}")
 
     out = sys.stderr if want_json else sys.stdout
+    if sample and from_arg:
+        return _fail("usage", "--sample and --from cannot be combined")
+    if sample and sample["style"] and not style:
+        style = "@core/builtin:" + sample["style"]
     fromdir = None
     from_frame = ""
     given_list = []
@@ -1042,6 +1063,8 @@ def cmd_new(args, act):
         brief_p.write_text(btxt, encoding="utf-8")
 
         style_refs.attach(proj, styles, kind=kind, out=out)
+        if sample:
+            showcase_starters.seed(proj, sample, lang or "zh")
         if fromdir:
             sr = _run([sys.executable, str(ROOT / "tools" / "series.py"), "carry", str(fromdir), str(proj), "--given", ",".join(given_list)], capture=True)
             if sr.returncode != 0:
@@ -1074,6 +1097,8 @@ def cmd_new(args, act):
                 "scaffold": {"ok": not todo, "finish": todo or None, "skipped": bool(noinst and todo)},
                 "next": next_step,
             }
+            if sample:
+                payload["sample"] = sample["id"]
         created = False   # finalized: do not remove on exit
     except BaseException as exc:
         if created and proj.exists():
@@ -1098,7 +1123,10 @@ def cmd_new(args, act):
         print(f"{NO} created {_rel(proj)}, but its engine's scaffold did not finish; this finishes it: {todo}", file=out)
     else:
         print(f"{OK} created {_rel(proj)}", file=out)
-    print(f"   type doc : {doc}", file=out)
+    first = "" if engine == "page" else video_types.opening_hint(doc, eff == "quick")
+    print(f"   type doc : {doc}{first}", file=out)
+    if sample:
+        print(f"   sample   : {sample['id']} · {len(sample['shots'])} editable shots in shots.json · reference: {sample['source']}", file=out)
     if wh:
         fdesc = spec["frame_desc"]
         print(f"   frame    : {wh}{f' ({fdesc})' if fdesc else ''}", file=out)

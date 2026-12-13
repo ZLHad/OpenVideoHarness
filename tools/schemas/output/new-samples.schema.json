@@ -1,0 +1,37 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/new-samples.schema.json",
+ "title": "bin/vh new --samples --json",
+ "description": "Built-in reference films with editable shot plans. Paths are relative to Core.",
+ "type": "object",
+ "required": ["version", "tool", "samples"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"enum": ["new"]},
+  "samples": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id", "type", "title", "width", "height", "fps", "duration", "shot_count", "style", "source", "poster", "video"],
+    "properties": {
+     "id": {"type": "string"},
+     "type": {"type": "string"},
+     "title": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "properties": {"zh": {"type": "string"}, "en": {"type": "string"}}
+     },
+     "width": {"type": "integer"},
+     "height": {"type": "integer"},
+     "fps": {"type": "number"},
+     "duration": {"type": "number"},
+     "shot_count": {"type": "integer"},
+     "style": {"type": ["string", "null"]},
+     "source": {"type": "string"},
+     "poster": {"type": "string"},
+     "video": {"type": ["string", "null"]}
+    }
+   }
+  }
+ }
+}

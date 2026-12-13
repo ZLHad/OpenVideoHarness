@@ -37,6 +37,7 @@
      "edit": {},
      "problems": {},
      "gone": {},
+     "held_by": {"type": "array", "items": {"type": "string"}, "description": "The open keeps that hold this version (bin/vh versions keep): only when there are any."},
      "state": {"type": "string"},
      "check": {
       "type": ["object", "null"],

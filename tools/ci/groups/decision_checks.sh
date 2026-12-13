@@ -254,7 +254,7 @@ SH
   python3 -c 'import json, sys; f = sys.argv[1]; d = json.load(open(f)); d["tracks"][0]["entries"][0]["camera"] = 5; json.dump(d, open(f, "w"))' "$t/camp/edit.json"
   d=$(vh edit check "$t/camp" 2>&1); rc=$?
   if [ "$(cams "$t/sbcam/review.json")" = "大远景 · 仰拍 · 推 | 特写 · 守轴线 | XL · 拉" ] && [ "$(cams "$t/sbcam-en/review.json")" = "EWS · low · push-in | CU · hold | XL · pull-out" ] \
-     && [ "$(cams "$t/sbcam-edit/review.json" 2>/dev/null)" = "大远景 · 仰拍 · 推 | 特写 · 守轴线 | XL · 拉" ] && grep -q "C3 size 'XL'" <<<"$a" && ! grep -q "C1" <<<"$a$b" \
+     && [ "$(cams "$t/sbcam-edit/review.json" 2>/dev/null)" = "大远景 · 仰拍 · 推 | 特写 · 守轴线 | XL · 拉" ] && grep -q "C3 size 'XL'" <<<"$a" && ! grep -Eq "camera values .*: .*C1 (size|angle|move|axis) " <<<"$a$b" \
      && [ "$(codes "$t/sbcam/review.json")" = "$(codes "$t/sbcam-en/review.json")" ] \
      && [ "$(codes "$t/sbcam/review.json")" = '[{"angle": "low", "move": "push-in", "size": "EWS"}, {"axis": "hold", "size": "CU"}, {"move": "pull-out", "size": "XL"}]' ] \
      && grep -q 'C3: camera.size "XL": no shot-grammar card' <<<"$c" && ! grep -q "C1: camera" <<<"$c" && [ "$rc" = 1 ] && grep -q "C1: camera 5: a sentence, or" <<<"$d"

@@ -20,6 +20,7 @@
   "next"
  ],
  "properties": {
+  "sample": {"type": "string"},
   "version": {
    "enum": [
     1

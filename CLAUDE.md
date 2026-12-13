@@ -9,10 +9,10 @@
 ## 接到"做视频"的请求时
 
 0. **定档位、停在哪和导演模式**。按下文定 `quick` / `standard` / `studio`、人工关卡和用户亲自拍板的事。`quick` 照 `playbook/quick.md` 做，自写页面走 `engines/page/README.md`。
-1. **先定策略，再挑类型包**。用自己的话先拟好六轴策略（目的、谁在说、观众和情境、素材、时间由谁定、领域红线，`playbook/12-ideation.md` 第 0 节），建项目后写进 `BRIEF.md`。想立意前查仓库外台账里的相似决策（项目未建时传轴参数，建好后用 `bin/vh strategy near <项目> --json`），再用 `bin/vh pack list` 和 `bin/vh know` 查已装的 `taste` / `domains` 包。再从路由表选常见组合，或用 `bin/vh types` 选外部 `types` 包，也可用 `--engine page` 自写页面（`engines/page/README.md`）。类型正文读全，「来源」只在核对事实时查，「Prompt 增量块」想完自己的立意再读。`quick` 只读「工作流」和「禁止」，`--engine page` 按需查类型文档。跨类型（如竖屏论文讲解）时两份都读，以主类型为准。关卡 ① 最多问 3 个影响制作的问题，目的或讲述者不清且会改变全片时先问这一项。`quick` 没有关卡，需求有歧义时最多问 1 个，也按这个顺序。画幅、分辨率、帧率、时长和「在哪看」按 `playbook/01-pipeline.md` 的「规格」补。平台未定且会改变画幅或字号下限时才问发在哪。
+1. **先定策略，再挑类型包**。用自己的话先拟好六轴策略（目的、谁在说、观众和情境、素材、时间由谁定、领域红线，`playbook/12-ideation.md` 第 0 节），建项目后写进 `BRIEF.md`。先用 `bin/vh pack list` 和 `bin/vh know` 查已装的 `taste` / `domains` 包。续集、同品牌的上支片和人点名的参考，开工就看。再从路由表选常见组合，或用 `bin/vh types` 选外部 `types` 包，也可用 `--engine page` 自写页面（`engines/page/README.md`）。`standard` 和 `studio` 读类型正文，03 先读「引擎」「工作流」「禁止」，写下自己的方向再读其余部分。「Prompt 增量块」都留到立意之后，「来源」只在核对事实时查。`quick` 只读「工作流」和「禁止」，`--engine page` 按需查类型文档。跨类型（如竖屏论文讲解）时两份都读，以主类型为准。关卡 ① 最多问 3 个影响制作的问题，目的或讲述者不清且会改变全片时先问这一项。`quick` 没有关卡，需求有歧义时最多问 1 个，也按这个顺序。画幅、分辨率、帧率、时长和「在哪看」按 `playbook/01-pipeline.md` 的「规格」补。平台未定且会改变画幅或字号下限时才问发在哪。
 2. **读流程和自查**。开工前只读 `playbook/01-pipeline.md` 的「总表」和「规格」（`bin/vh know --show "playbook/01-pipeline.md#..规格"`），有配音或音乐再读 `playbook/04-audio.md`。建好项目跑 `bin/vh effort <档位>` 看该档的一列和底线。其余每到一站按 `bin/vh status <项目>` 的 `next:` 下的 `read:` 读（`bin/vh know --show "<文件>#<节>"` 只打印一节）。关卡 ① 查「每处交什么」「审阅页」，写场景前查 `playbook/02-verification.md` 的「七层检查」「预算」「各引擎的取帧命令」，长片和导演拍板分别查 01 的「长片」「导演模式」。
 3. **建项目**。`bin/vh new <type> <slug>` 在 `projects/<日期>-<slug>/` 复制模板（选项见 `bin/vh new -h`），填入拟好的策略。手绘类还复制引擎、装依赖，其他引擎的初始化见 `engines/README.md`。`bin/vh commands --stage <阶段> --brief` 查总表 0–9 各阶段的命令。用户不用中文时加 `--lang en` 出英文审阅页，旁白和字幕用用户的语言。字幕规格见 `video-types/02-knowledge-short.md` 第 5 步（英文一行 ≤ 42 字符、≤ 20 字符/秒）和 `playbook/03-motion-design.md` 第 2 节，命令见 `playbook/04-audio.md` 的「配音」。
-4. **先想立意，再看参考**。先读材料，把独有的数字、原话、物件记进 `NOTES.md` 的素材清单，再自己想几个方向（`playbook/12-ideation.md` 第 3 节）。直接、准确、有情绪地组织材料也能成立。装置让内容难懂就直接讲。自己的点子写下来再看 Prompt 增量块、`styles/`、`recipes/` 和案例（同文第 4 节）。要人选就出几张有实际差异的卡，通常两三张。用户已给立意就写进 BRIEF，最多附一个备选。拿不准分镜或节奏时用 `bin/vh recipes list` 查配方，把采用的 id 写进 STORYBOARD，写代码前读全文。
+4. **先想立意，再看参考**。先读材料，把独有的数字、原话、物件记进 `NOTES.md` 的素材清单。用户已给立意就按它写进 BRIEF。未定时自己想几个方向（`playbook/12-ideation.md` 第 3 节）。直接、准确、有情绪地组织材料也能成立。装置让内容难懂就直接讲。在 `NOTES.md` 或 `DECISIONS.md` 写下自己的方向，再用 `bin/vh strategy near <项目> --json` 查以往的取舍，挑定方向或交卡前核对理由是否还适用。这时再看「常见做法」、`styles/`、`recipes/` 和案例（同文第 4 节）。要人选就交有实际差异的卡，通常两三张。只有一个方向合适可交一张，其他试过的方向和放弃理由各附一行。拿不准分镜或节奏时用 `bin/vh recipes list` 查配方，把采用的 id 写进 STORYBOARD，写代码前读全文。
 5. **停下来给人审**。按计划的关卡交 ① 立意和大纲、② 分镜、③ 初版。每次最多要人定 3 件事，交付物和出页方法见 `playbook/01-pipeline.md` 的「每处交什么」和「审阅页」。发本地审阅页路径和 `bin/vh gate` 打印的消息后**停下来等回复**（关卡 ① 的例外见「停在哪」）。把回复逐字记进 `REVIEW.md` 再继续。常规和精制影片发布关卡 ① 后，只认本人对这一版的明确确认。在 Studio 确认，或本人在对话里确认后用 `bin/vh gate <项目> 1 --confirm <发布时的完整版本号> --said "<原话>"` 记录，有选项时逐题加 `--choice 题号=选项`。只提修改意见就改好再发，不能用「定了」代替确认。用户亲口说「不用审、直接出」时，原话附日期也记在这里。
 
 ## 努力程度（effort）
@@ -36,7 +36,7 @@
 
 静音、闪白、读时、遮字、许可、预算、规格和确定性以 `bin/vh check`、`qa`、`readcheck`、`textcheck`、`assets check`、`determinism` 和付费命令的检查为准，报失败就修到通过，不绕开。还要自己核对事实和引文是否符合原文、许可真伪、当事人同意、平台和法律红线、文件里是否有 key、字号能否在目标屏读清。
 
-`quick` 只省轮数和审阅。**底线（以上清单和「规则冲突时」第 2 条）之外都是参考**。清单未标【底线】的条目、运动默认值、类型文档的语域和节拍、镜头配方和风格预设可在立意未定时作起点。需要别的做法可以直接用，有协作价值的决定记进 `DECISIONS.md`（`playbook/12-ideation.md` 第 6 节）。
+`quick` 只省轮数和审阅。**底线（以上清单和「规则冲突时」第 2 条）之外都是参考**。清单未标【底线】的条目、运动默认值、类型文档的语域和节拍、镜头配方和风格预设可在自己想过方向后选用。需要别的做法可以直接用，有协作价值的决定记进 `DECISIONS.md`（`playbook/12-ideation.md` 第 6 节）。
 
 ## 停在哪：看下一步贵不贵
 
@@ -88,7 +88,7 @@
 | 婚礼、旅行、年度或纪念日回顾 / 用户的照片和片段（实验性） | `video-types/11-photo-recap.md` | canvas-film + 剪辑表（`engines/EDIT.md`） |
 | 教软件或产品的安装、上手、使用 / 用代码重做操作（免录屏） | `video-types/12-product-tutorial.md` | canvas-film + `ui-stage` |
 | 写实人物、物理或实拍感 / 视频模型出画面（也可做全片，自录真人素材走 09） | `playbook/05-hybrid-genvideo.md` 加对应类型文档 | 生成式视频 + 代码叠加 |
-| 3D 场景、着色器短片 / Three.js | 用 `video-types/03-product-promo.md` 的运动规则，查 `playbook/08-vfx-and-motion-sources.md`。路径追踪、物理模拟或真实景深查 `engines/blender.md`（部分验证，先渲 3–5 帧估时）。样板见 `showcase/04-intro-film/` | HyperFrames + Three.js 层，重光影用 Blender |
+| 3D 场景、着色器短片 / Three.js | 构思后可参考 `video-types/03-product-promo.md` 的镜头建议，查 `playbook/08-vfx-and-motion-sources.md`。路径追踪、物理模拟或真实景深查 `engines/blender.md`（部分验证，先渲 3–5 帧估时）。样板见 `showcase/04-intro-film/` | HyperFrames + Three.js 层，重光影用 Blender |
 | 学参考视频怎么做 / 拉片 | `playbook/07-reverse-engineer.md` | —（产出 `cases/` 拆解） |
 
 案例见类型文档的「可参考的案例」和 `cases/README.md`。跨类型指南按需查。

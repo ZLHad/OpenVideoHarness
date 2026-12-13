@@ -30,6 +30,7 @@ projects_checks 8
 contract_checks 30
 cancel_checks 25
 peaks_checks 6
+audit_checks 8
 resolved_checks 6
 history_checks 8
 know_checks 6

@@ -1,0 +1,672 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/versions-audit.schema.json",
+ "title": "bin/vh versions audit <project> <A> <B> --json",
+ "description": "What changed between two cuts of a film, picture and sound apart: where, against the seconds a person asked to change, and what could not be told (tools/versions_audit.py; docs/project-format.md 版本).",
+ "type": "object",
+ "required": [
+  "version",
+  "project",
+  "level",
+  "a",
+  "b",
+  "revision",
+  "asked",
+  "timeline",
+  "picture",
+  "sound",
+  "keeps",
+  "seek"
+ ],
+ "properties": {
+  "version": {
+   "enum": [
+    1
+   ]
+  },
+  "project": {
+   "type": "string"
+  },
+  "level": {
+   "enum": [
+    "packets",
+    "full"
+   ]
+  },
+  "a": {
+   "$ref": "#/$defs/cut"
+  },
+  "b": {
+   "$ref": "#/$defs/cut"
+  },
+  "revision": {
+   "anyOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object",
+     "required": [
+      "id",
+      "said",
+      "target"
+     ],
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "said": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "target": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "asked": {
+   "type": "object",
+   "required": [
+    "seconds",
+    "change",
+    "said"
+   ],
+   "properties": {
+    "seconds": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/span"
+     }
+    },
+    "change": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "picture",
+       "sound"
+      ]
+     }
+    },
+    "said": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "timeline": {
+   "type": "object",
+   "required": [
+    "same",
+    "notes"
+   ],
+   "properties": {
+    "same": {
+     "type": "boolean"
+    },
+    "notes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "picture": {
+   "anyOf": [
+    {
+     "type": "null"
+    },
+    {
+     "$ref": "#/$defs/track"
+    }
+   ]
+  },
+  "sound": {
+   "anyOf": [
+    {
+     "type": "null"
+    },
+    {
+     "$ref": "#/$defs/track"
+    }
+   ]
+  },
+  "seek": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "t",
+     "track",
+     "where",
+     "kind"
+    ],
+    "properties": {
+     "t": {
+      "type": "number"
+     },
+     "track": {
+      "enum": [
+       "picture",
+       "sound"
+      ]
+     },
+     "where": {
+      "enum": [
+       "beside",
+       "outside"
+      ]
+     },
+     "kind": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "keeps": {
+   "type": "object",
+   "description": "The open keeps (bin/vh versions keep) that hold for the film B is a cut of: by from, either way, and a path the film had.",
+   "required": [
+    "known",
+    "why",
+    "items"
+   ],
+   "properties": {
+    "known": {
+     "type": "boolean",
+     "description": "Whether which keeps hold for B could be told. false: neither cut is tied to a film, a review copy's version cannot be told, or a keeps or versions record cannot be read; items may then be short, and empty is not none."
+    },
+    "why": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "Why known is false; null when it is true."
+    },
+    "items": {
+     "type": "array",
+     "description": "Each open keep of the film B is a cut of (tools/keeps.py) held against B: its version's track over its span.",
+     "items": {
+      "type": "object",
+      "required": [
+       "id",
+       "film",
+       "track",
+       "seconds",
+       "version",
+       "lasts",
+       "said",
+       "status",
+       "regions",
+       "why"
+      ],
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "film": {
+        "type": "string"
+       },
+       "track": {
+        "enum": [
+         "picture",
+         "sound"
+        ]
+       },
+       "seconds": {
+        "anyOf": [
+         {
+          "type": "null"
+         },
+         {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         }
+        ]
+       },
+       "version": {
+        "type": "string"
+       },
+       "lasts": {
+        "enum": [
+         "film",
+         "round"
+        ]
+       },
+       "said": {
+        "type": "string"
+       },
+       "status": {
+        "enum": [
+         "held",
+         "held_close",
+         "broken",
+         "unverified"
+        ],
+        "description": "held: the same packets, samples or pixels; held_close: a small difference by PSNR or level (look or listen); broken: changed, regions say where; unverified: why says why."
+       },
+       "regions": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": [
+          "kind"
+         ],
+         "properties": {
+          "seconds": {
+           "type": [
+            "array",
+            "null"
+           ],
+           "items": {
+            "type": "number"
+           }
+          },
+          "frames": {
+           "type": [
+            "array",
+            "null"
+           ],
+           "items": {
+            "type": "integer"
+           }
+          },
+          "kind": {
+           "enum": [
+            "close",
+            "changed",
+            "unchecked",
+            "gone",
+            "added",
+            "moved"
+           ]
+          },
+          "psnr": {
+           "type": [
+            "number",
+            "string"
+           ]
+          },
+          "snr": {
+           "type": "number"
+          },
+          "why": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "why": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "$defs": {
+  "span": {
+   "type": "array",
+   "items": {
+    "type": "number"
+   }
+  },
+  "cut": {
+   "type": "object",
+   "required": [
+    "file",
+    "version",
+    "made_by",
+    "duration",
+    "picture",
+    "sound"
+   ],
+   "properties": {
+    "file": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "version": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "made_by": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "duration": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "picture": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "required": [
+        "codec",
+        "size",
+        "fps",
+        "frames"
+       ],
+       "properties": {
+        "codec": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "size": {
+         "type": "array"
+        },
+        "fps": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "frames": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        }
+       }
+      }
+     ]
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "required": [
+        "codec",
+        "rate",
+        "channels",
+        "start",
+        "duration"
+       ],
+       "properties": {
+        "codec": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "rate": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        },
+        "channels": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        },
+        "start": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "duration": {
+         "type": [
+          "number",
+          "null"
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "track": {
+   "type": "object",
+   "required": [
+    "verdict",
+    "exact",
+    "asked",
+    "redrawn",
+    "regions",
+    "checked",
+    "unverified"
+   ],
+   "properties": {
+    "verdict": {
+     "enum": [
+      "unchanged",
+      "differs",
+      "unverified"
+     ]
+    },
+    "exact": {
+     "type": "boolean"
+    },
+    "moved": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Sound only: seconds every packet of B is later (negative: earlier) than A's, the bytes the same."
+    },
+    "asked": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "required": [
+        "changed",
+        "redrawn",
+        "seconds"
+       ],
+       "properties": {
+        "changed": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "redrawn": {
+         "type": "boolean"
+        },
+        "seconds": {
+         "type": "array",
+         "items": {
+          "$ref": "#/$defs/span"
+         }
+        }
+       }
+      }
+     ]
+    },
+    "redrawn": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "required": [
+        "how",
+        "frames",
+        "seconds"
+       ],
+       "properties": {
+        "how": {
+         "enum": [
+          "patch",
+          "render"
+         ]
+        },
+        "frames": {
+         "type": "array",
+         "items": {
+          "$ref": "#/$defs/span"
+         }
+        },
+        "seconds": {
+         "type": "array",
+         "items": {
+          "$ref": "#/$defs/span"
+         }
+        }
+       }
+      }
+     ]
+    },
+    "regions": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "seconds",
+       "where",
+       "kind",
+       "in_span"
+      ],
+      "properties": {
+       "seconds": {
+        "type": [
+         "array",
+         "null"
+        ],
+        "items": {
+         "type": "number"
+        }
+       },
+       "frames": {
+        "type": [
+         "array",
+         "null"
+        ],
+        "items": {
+         "type": "integer"
+        }
+       },
+       "where": {
+        "enum": [
+         "asked",
+         "beside",
+         "outside"
+        ]
+       },
+       "kind": {
+        "enum": [
+         "close",
+         "changed",
+         "unchecked",
+         "gone",
+         "added",
+         "moved"
+        ]
+       },
+       "in_span": {
+        "type": "boolean"
+       },
+       "psnr": {
+        "type": [
+         "number",
+         "string"
+        ]
+       },
+       "snr": {
+        "type": "number"
+       },
+       "why": {
+        "type": "string",
+        "description": "Why this region cannot be told for sure (beside a span within the codec's reach, the end of a lossy sound), or why the whole picture counts as changed (shown turned or mirrored)."
+       }
+      }
+     }
+    },
+    "checked": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "seconds",
+       "how"
+      ],
+      "properties": {
+       "seconds": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        }
+       },
+       "frames": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        }
+       },
+       "how": {
+        "enum": [
+         "packets",
+         "decoded"
+        ]
+       }
+      }
+     }
+    },
+    "unverified": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "seconds",
+       "why"
+      ],
+      "properties": {
+       "seconds": {
+        "type": [
+         "array",
+         "null"
+        ],
+        "items": {
+         "type": "number"
+        }
+       },
+       "why": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

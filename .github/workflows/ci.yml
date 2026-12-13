@@ -214,6 +214,7 @@ jobs:
           python tools/ci/py/static_checks/packs_portable.py
           python tools/ci/py/static_checks/sound_packs_portable.py
           python tools/ci/py/static_checks/video_types_portable.py
+          python tools/ci/py/static_checks/showcase_starters_portable.py
           python tools/ci/py/assets_checks/sfx_pack_place.py python (Join-Path $PWD 'tools/cli.py')
       - name: Run native Win64 shared HyperFrames cache checks
         if: steps.scope.outputs.run_e2e == 'true'

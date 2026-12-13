@@ -327,12 +327,12 @@ render_checks() {
     vh render "$x" --gop 15 --workers 2 --out "$x/out/film.mp4" >/dev/null 2>&1
     ffmpeg -v error -nostdin -y -i "$x/out/film.mp4" -f lavfi -i "sine=frequency=440:duration=3" -map 0:v -map 1:a -c:v copy -c:a aac -shortest "$x/out/final.mp4"
     sed 's/colour: "#3c3"/colour: "#cc3"/' tools/film/fixture/shots.html > "$x/film.html"
-    vh patch "$x/out/final.mp4" --sidecar "$x/out/film.mp4.render.json" --shot S02 --in-place >/dev/null 2>&1
+    p1=$(vh patch "$x/out/final.mp4" --sidecar "$x/out/film.mp4.render.json" --shot S02 --in-place 2>&1)
     a=$(vh proxy "$x/out/final.mp4" --size 90 2>&1); rc=$?
     b=$(vh proxy "$x/out/final.mp4" --size 90 2>&1); rc2=$?
     c=$(vh thumbs "$x" --every 0.5 --width 80 2>&1); rc3=$?
     sed 's/colour: "#c33"/colour: "#c3c"/' "$x/film.html" > "$x/f2.html" && mv "$x/f2.html" "$x/film.html"
-    vh patch "$x/out/final.mp4" --shot S01 --in-place >/dev/null 2>&1
+    p2=$(vh patch "$x/out/final.mp4" --shot S01 --in-place 2>&1)
     d=$(vh proxy "$x/out/final.mp4" --size 90 2>&1); rc4=$?
     e=$(vh thumbs "$x" --every 0.5 --width 80 --json 2>&1); rc5=$?
     cp "$x/out/proxy/final.mp4" "$t/refreshed.mp4"
@@ -342,6 +342,36 @@ render_checks() {
       && python3 "$ROOT/tools/ci/py/render_checks/proxy_thumbs.py" "$x" "$t/refreshed.mp4" "$e" </dev/null
     then ok "proxy and thumbs: a small short-GOP copy with its sound, a tile sheet, a picture a shot and the map; up to date when the film is; after a patch in place only its window is encoded again and its tiles taken"
     else bad "proxy and thumbs (exit $rc:$rc2:$rc3:$rc4:$rc5): $(printf '%s' "$a$b$c$d" | tail -c 900)"; fi
+    # the two patches above put the film's sound back as it was (tools/film/tracks.mjs), and bin/vh versions audit says so
+    # of each against the film it came from, and of both at once: what was asked changed, what was drawn again only to
+    # reach the keyframes is close, the rest is proven by its packets, the sound is the film's own packet for packet
+    n=$(printf '%s\n%s' "$p1" "$p2" | grep -c "sound track: the film's own packets at the film's own times ✓")
+    if [ "$n" = 2 ] && a=$(python3 "$ROOT/tools/ci/py/render_checks/patch_audit.py" "$x" </dev/null 2>&1)
+    then ok "patch puts a film's sound back packet for packet, at its own times; versions audit on two patches in place: the frames asked changed, those drawn again to the keyframes close, the rest proven by their packets, the sound exact"
+    else bad "patch with sound, then versions audit ($n of 2 patches said the sound is the film's own): $(printf '%s' "$p1$p2" | grep -i 'track' | tail -c 400) | $(printf '%s' "${a:-}" | tail -c 900)"; fi
+    # a keep (bin/vh versions keep): frames a patch is asked for inside an open picture keep of the film are refused before
+    # anything is drawn, with the way to end it; once ended, nothing holds them
+    c=$(vh versions "$x" --json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["current"].get("out/final.mp4", ""))')
+    vh versions keep add "$x" "$c" --track picture --seconds 0-1 --said "开头很好，以后别动" >/dev/null 2>&1
+    a=$(vh patch "$x/out/final.mp4" --shot S01 --in-place 2>&1); rc=$?
+    vh versions keep end "$x" k1 --how released --said "开头可以改了" >/dev/null 2>&1
+    case "$rc:$a" in
+      2:*"reach into what was said to stay: k1, 0–1 s of $c's picture ("*"开头很好，以后别动"*"bin/vh versions keep end <project> k1 --how released"*)
+        ok "patch refuses frames asked for inside an open picture keep, before it draws anything, and says how to end the keep" ;;
+      *) bad "patch and a keep (exit $rc, the current version ${c:-none}): $(printf '%s' "$a" | tail -c 500)" ;;
+    esac
+    # the keep holds for the film, not its path: a patch saved as another file (the default) is a cut of the same film, so
+    # patching that file's opening is refused too; and the keep comes back from audit of the two, by their versions
+    vh versions keep add "$x" "$c" --track picture --seconds 0-1 --said "开头以后都别动" >/dev/null 2>&1
+    a=$(vh patch "$x/out/final.mp4" --shot S02 2>&1); rc=$?
+    b=$(vh patch "$x/out/final.patched.mp4" --shot S01 --in-place 2>&1); rc2=$?
+    k=$(vh versions audit "$x" "$c" out/final.patched.mp4 --level packets --json 2>/dev/null | python3 -c 'import json, sys; k = json.load(sys.stdin)["keeps"]; print(k["known"], [(i["id"], i["status"]) for i in k["items"]])')
+    vh versions keep end "$x" k2 --how released --said "开头可以改了" >/dev/null 2>&1
+    case "$rc:$rc2:$b:$k" in
+      0:2:*"reach into what was said to stay: k2, 0–1 s of $c's picture"*:"True [('k2', 'held')]")
+        ok "a keep holds for the film: a patch saved as another file is a cut of it, so its opening is refused there too, and audit holds the keep against it" ;;
+      *) bad "a keep and a patch saved as another file (exit $rc:$rc2, keeps $k): $(printf '%s' "$a$b" | tail -c 600)" ;;
+    esac
     mkdir -p "$t/nofilm" && cp tools/film/fixture/shots.html "$t/nofilm/film.html" && printf '# BRIEF\n' > "$t/nofilm/BRIEF.md"
     a=$(vh thumbs "$t/nofilm" --every 1 2>&1); rc=$?; b=$(vh proxy "$t/nofilm" 2>&1); rc2=$?; c=$(vh proxy "$x" --size x 2>&1); rc3=$?
     mkdir -p "$x/out/review/proxy" && cp "$x/out/film.mp4" "$x/out/review/proxy/kept.mp4"   # a folder of that name deeper down is the person's own
