@@ -537,7 +537,7 @@ def _rounds(project, warnings):
             warnings.append(f"out/review/{g.name}: {e}")
         out.append({"id": rid, "gate": (re.match(r"^(E\d|\d)", rid) or [None, rid])[1], "data": d,
                     "page": _rel(project, g.with_suffix(".html")) if g.with_suffix(".html").exists() else ""})
-    if any(r["data"].get("plan_review") is True for r in out):
+    if any(r["id"].startswith("1") for r in out):
         import plan_review
         plan_review.attach(project, out)
     for r in out:

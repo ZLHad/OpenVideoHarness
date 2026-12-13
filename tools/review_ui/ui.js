@@ -163,6 +163,11 @@
       const k = $(".g-reply-k", root), v = $(".g-reply-v", root); if (!k || !v) return;
       if (k.dataset.take == null) k.dataset.take = k.textContent;
       const r = reply(); v.textContent = r;
+      if (root.hasAttribute("data-explicit")) {
+        const incomplete = decs.some((d) => !$("input:checked", d));
+        const copyButton = $(".g-copy", root);
+        if (copyButton) copyButton.disabled = incomplete;
+      }
       k.textContent = r === root.dataset.takeall ? k.dataset.take : k.dataset.yours || k.dataset.take;
       k.classList.toggle("changed", r !== root.dataset.takeall);
     }

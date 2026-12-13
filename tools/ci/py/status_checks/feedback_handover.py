@@ -26,7 +26,7 @@ def check(project):
     notes.mkdir(parents=True)
     first = notes / "1-20261213-100000.json"
     second = notes / "1-20261213-100000-2.json"
-    submit = {"round": "1", "submitted_at": "2026-12-13T10:00:00+08:00", "general": "Shorten the opening"}
+    submit = {"decision_scope": "submission", "round": "1", "submitted_at": "2026-12-13T10:00:00+08:00", "general": "Shorten the opening"}
     first.write_text(json.dumps(submit), encoding="utf-8")
     taken = notes / ".consumed"
     text = ("## Gate 1\n- Verbatim: Pick A\n- Decided: A\n"
@@ -70,6 +70,18 @@ def check(project):
     result = status(project)
     assert result["waiting_on"] == "nobody" and result["now"]["code"] == "delivered", result
 
+    # Legacy clients recorded some decisions in ## Gate 1 and marked the submission taken.
+    # A newly submitted note in the very same project must still be settled separately.
+    legacy = {k: v for k, v in submit.items() if k != "decision_scope"}
+    first.write_text(json.dumps(legacy), encoding="utf-8")
+    for light in (False, True):
+        for tail, who in (("", "person"), (delivery, "nobody")):
+            review.write_text(text + tail, encoding="utf-8")
+            assert status(project, light)["waiting_on"] == who
+    taken.write_text(json.dumps({"files": [first.name, second.name]}), encoding="utf-8")
+    review.write_text((text + delivery).replace("定了：结尾保留", "定了："), encoding="utf-8")
+    assert status(project)["waiting_on"] == "agent"
+
 
 def check_checkpoint(project):
     """The first answer was written directly in REVIEW.md. Only the second went through the client."""
@@ -83,7 +95,7 @@ def check_checkpoint(project):
     text = "## Gate 1\n- Verbatim: Pick A\n- Decided: A\n"
     for i, decision in enumerate(("保留", ""), 1):
         name = f"E1-20261213-10000{i}.json"
-        submit = {"round": "E1", "submitted_at": f"2026-12-13T10:00:0{i}+08:00", "general": f"第{i}条"}
+        submit = {"decision_scope": "submission", "round": "E1", "submitted_at": f"2026-12-13T10:00:0{i}+08:00", "general": f"第{i}条"}
         (notes / name).write_text(json.dumps(submit), encoding="utf-8")
         if i == 1:
             # Cross-references in a decision are not decisions on the other submission.

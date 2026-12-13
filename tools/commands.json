@@ -1315,7 +1315,7 @@
       "writes": [
         "<project>/out/review/gate-<n>.html",
         "<project>/out/review/index.html",
-        "<project>/out/review/.plan.json (explicit plan review)",
+        "<project>/out/review/.plan.json (published gate 1), REVIEW.md (--confirm)",
         "<project>/out/review/.current",
         "<project>/out/review/.gate-<n>.refused.json (a page that breaks a rule: what is wrong, until a run of it goes through)"
       ],
@@ -1369,6 +1369,13 @@
           "text": [
             "builds the local HTML page, makes it this round and prints the message to send to the person",
             "review on the page (default) or in the chat (LOCAL.md's 审阅方式); the person replies in the chat"
+          ]
+        },
+        {
+          "synopsis": "gate <project> <n> --confirm VERSION --said WORDS [--choice id=option ...]",
+          "text": [
+            "record only the person's explicit approval of the publication they saw, using its plan_version and a choice for every decision",
+            "a change request needs another review, never pass it to --confirm"
           ]
         },
         {

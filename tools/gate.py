@@ -2,6 +2,7 @@
 
 usage: bin/vh gate <project> [<n>] [--page | --chat] [--json]
        bin/vh gate <project> <n> --init [--plan] [--json]
+       bin/vh gate <project> <n> --confirm VERSION --said WORDS [--choice id=option ...]
   <n>       1 | 2 | 3 | E0–E5 | 2b …, or the current round when left out.
   --page    review the local HTML page (the default). The person replies in the chat.
   --chat    review in the chat. The same local HTML page is available as a reference.
@@ -185,12 +186,27 @@ def main(argv):
         how.add_argument(f"--{channel}", dest="channel", action="store_const", const=channel, help=f"review in the {channel} this time")
     ap.add_argument("--init", action="store_true", help="write out/review/gate-<n>.json as a skeleton to fill in, and stop")
     ap.add_argument("--plan", action="store_true", help="with --init: review this version of the concept and outline in Studio")
+    ap.add_argument("--confirm", metavar="VERSION", help="record the person's approval of the version sent to them")
+    ap.add_argument("--said", help="the person's verbatim approval, with --confirm")
+    ap.add_argument("--choice", action="append", default=[], metavar="ID=OPTION", help="one explicit answer per decision")
     ap.add_argument("--json", action="store_true", help="the record on stdout, the lines a person reads on stderr")
     a = ap.parse_args(argv)
     project = review.find_project(a.project)
     if not project:
         jsonerr.mark("no_project")
         return 2
+    if a.confirm is not None:
+        if a.init or a.channel or a.plan or a.json:
+            return jsonerr.fail("usage", "use --confirm with the round, --said and explicit --choice answers only")
+        import gate_confirmation, plan_review
+        try:
+            gate_confirmation.confirm(project, a.gate, a.confirm, a.said, a.choice)
+        except plan_review.INVALID as e:
+            return jsonerr.fail("refused", f"gate: {e}")
+        print(f"Confirmed gate {a.gate} · {a.confirm[:12]}")
+        return 0
+    if a.said is not None or a.choice:
+        return jsonerr.fail("usage", "--said and --choice require --confirm VERSION")
     if a.init:
         if a.channel:
             return jsonerr.fail("usage", "gate: --init only writes the skeleton: choose --page or --chat when you send it")
@@ -222,13 +238,18 @@ def main(argv):
         channel, channel_source = "page", "Studio plan"
         print("  Wait for the person's reply to this version in Studio. For changes, record Handled: (已处理：) "
               "under that feedback in REVIEW.md, then publish a new plan round. Never infer approval from a note.", file=sys.stderr)
+    publication = getattr(page, "publication", None)
+    if publication:
+        print(f"  Published version: {publication}\n  Only after the person explicitly confirms this version: "
+              f"bin/vh gate {a.project} {page.gate} --confirm {publication} --said '<their words>' "
+              "[--choice id=option …]. Changes require a fresh review.", file=sys.stderr)
     lines = [page.chat(page_path)]
     if stop_of(page.gate) == "1" and effort_of(project)[0] != "quick":   # the first stop says where the film stops
         lines.append(gatecheck.plan_words(gatecheck.plan_of(project), page.lang, lambda g: review.gate_name(g, page.lang)))   # the person reads it: names, no codes
     print(f"  this stop is reviewed on the {channel} ({channel_source})", file=sys.stderr)
     if a.json:
         print(json.dumps({"version": 1, "tool": "bin/vh gate", "project": str(project), "gate": page.gate, "page": str(page_path), "channel": channel, "url": None,
-                          "message": "\n".join(lines)}, ensure_ascii=False), flush=True)
+                          "message": "\n".join(lines), **({"plan_version": publication} if publication else {})}, ensure_ascii=False), flush=True)
     else:
         print("\n".join(lines), flush=True)
     activity.note(f"{review.gate_title(page.gate, 'en')}: {len(page.d['decisions'])} decision(s) on the {channel}", [page_path])

@@ -115,6 +115,12 @@ review_checks() {
   t=$(mktemp -d "${TMPDIR:-/tmp}/vh-ci.XXXXXX")
   gate_stop_checks "$t"
   mkdir "$t/root" && cp -R tools/fixtures/review/zh tools/fixtures/review/demo "$t/root/"
+  # Republish after an explicit choice: the static copy must show a settled page, never an old approval.
+  for g in demo zh; do
+    a=$(vh gate "$t/root/$g" 1 --json 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["plan_version"])')
+    b="concept=A"; [ "$g" = zh ] && b="look=L1"
+    vh gate "$t/root/$g" 1 --confirm "$a" --said "Approved as shown" --choice "$b" >/dev/null || bad "confirm $g before reviewing the later pages"
+  done
   rc=0; for g in 1 2 3; do vh review "$t/root/demo" "$g" > "$t/demo$g.out" 2> "$t/demo$g.err" || rc="$rc $g"; done
   vh review "$t/root/zh" 1 >/dev/null 2>&1 || rc="$rc zh"
   if python3 "$ROOT/tools/ci/py/review_checks/gate_view_static.py" "$t/root" "$rc" "$(cat "$t"/demo*.err)" </dev/null

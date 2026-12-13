@@ -331,6 +331,7 @@ class Page:
     def __init__(self, project: Path, src: Path, data: dict, gate: str, link=None, live=False):
         self.project, self.src, self.d, self.gate = project, src, data, gate
         self.link, self.live, self._extra, self._normal = link, live, None, False
+        self.versioned = self.d.get("plan_review") is True
         self.past = False   # the console showing a page that is no longer this round: what no longer matches is said quietly
         self.settled = None   # the static page of a stop settled since (stop_settled): a record, nothing to pick
         self.out = project / "out" / "review"
@@ -593,6 +594,8 @@ class Page:
         return next((o["label"] for o in dec["options"] if o["id"] == dec["recommend"] and o["label"]), "")
 
     def take_all(self):
+        if self.versioned:
+            return ""
         return " · ".join(f"{i} {dec['recommend']}" for i, dec in enumerate(self.d["decisions"], 1))
 
     def all_shots(self):
@@ -803,7 +806,7 @@ class Page:
             full = re.sub(r"[`*]", "", " · ".join(x for x in (o["label"], o["pro"], o["con"], titles, o.get("cover", "")) if x))
             name = re.sub(r"[`*]", "", f'{o["id"]} {o["label"]}'.strip()) + (f' · {t["rec"]}' if pick else "")
             opts.append(f'<label class="g-opt" title="{esc(full)}"><input type="radio" name="dec-{esc(dec["id"])}" value="{esc(o["id"])}"'
-                        f'{" checked" if pick and not self.settled else ""}{" disabled" if self.settled else ""} data-rec="{"1" if pick else ""}" aria-label="{esc(name)}"'
+                        f'{" checked" if pick and not self.settled and not self.versioned else ""}{" disabled" if self.settled else ""} data-rec="{"1" if pick else ""}" aria-label="{esc(name)}"'
                         + (f' aria-describedby="{oid}"' if pc else "") + f'>{pic}'
                         f'<span class="row"><span class="dot" aria-hidden="true"></span><span class="id">{esc(o["id"])}</span><span class="lab">{self.text(o["label"]) or esc(o["id"])}</span>'
                         + (f'<span class="rec">{t["rec"]}</span>' if pick else "") + f"</span>{pc}</label>")
@@ -835,6 +838,8 @@ class Page:
         return f'<section class="g-critic">{"".join(parts)}</section>'
 
     def act(self):
+        if self.versioned and self.settled:
+            return f'<div class="g-act"><p class="note">{self.t["settled_note"]}</p></div>'
         if self.d.get("plan_review") is True:
             return f'<div class="g-act"><p class="note">{self.plan_note()}</p></div>'
         t, decs = self.t, self.d["decisions"]
@@ -846,8 +851,11 @@ class Page:
         if self.settled:
             return f'<div class="g-act"><p class="note">{t["settled_note"]}</p></div>'
         if not decs:
-            return f'<div class="g-act"><p class="note">{t["nothing"]}</p></div>'
-        allr = esc(self.take_all())
+            return f'<div class="g-act"><p class="note">{self.plan_note() if self.versioned else t["nothing"]}</p></div>'
+        if self.versioned:
+            t = dict(t, take_all=t["yours"], unanswered="")
+            rest = self.plan_note()
+        allr = "" if self.versioned else esc(self.take_all())
         return (f'<div class="g-act"><div class="g-reply"><span class="g-reply-k" data-yours="{esc(t["yours"])}">{t["take_all"]}</span>'
                 f'<code class="g-reply-v">{allr}</code><button type="button" class="btn g-copy" data-done="{t["copied"]}">{t["copy"]}</button></div>'
                 f'<p class="note">{t["unanswered"]}{rest}</p></div>')
@@ -908,7 +916,7 @@ class Page:
                        f'<h3>{self.text(s["title"])}</h3><span class="meta">{" · ".join(m for m in meta if m)}</span>{badge}</div>{note}'
                        f'<div class="g-shots" style="--ar:{ratio:.4f};--shot-w:{width}px">{"".join(cards)}</div>{extra}</section>')
         hint = self.example_shot()
-        caption = self.plan_note() if self.d.get("plan_review") is True else t["pass_all"].format(shot=esc(hint)) if hint else t["rest_plain"]
+        caption = self.plan_note() if self.versioned else t["pass_all"].format(shot=esc(hint)) if hint else t["rest_plain"]
         return (f'<section class="g-board"><h2 class="g-h">{t["board"]}<span class="n">{len(self.all_shots())}</span></h2>'
                 f'<p class="cap">{caption}</p>{"".join(out)}</section>')
 
@@ -1071,14 +1079,15 @@ class Page:
         src = os.path.relpath(self.src, self.project).replace(os.sep, "/")
         foot.append(f'<span title="{esc(src)}">{t["src"]}</span>')   # where it was made: for whoever keeps the files, not in the text
         attrs = (f'data-gate="{esc(self.gate)}" data-lang="{self.lang}" data-takeall="{esc(self.take_all())}"'
+                 + (" data-explicit" if self.versioned else "")
                  + (" data-live" if self.live else " data-static") + (f' data-settled="{self.settled}"' if self.settled else ""))
         more = self.more(files)   # before the head: every missing file is in its warning
         return (f'<article class="gate" {attrs}>{self.head()}{grid}{more}'
                 f'<footer class="g-foot">{"".join(x for x in foot if x)}</footer></article>')
 
-    def render(self):
+    def render(self, *, fresh=False):
         """Render a standalone page that opens from disk."""
-        self.settled = stop_settled(self.project, self.gate)
+        self.settled = None if fresh else stop_settled(self.project, self.gate)
         body = self.body()
         t, title, film = self.t, self.name(), brief_title(self.project) or self.project.name
         return (f'<!doctype html><html lang="{t["html_lang"]}"><head><meta charset="utf-8">'
@@ -1094,6 +1103,11 @@ class Page:
                 f'<script>{static_file("ui.js")}</script></body></html>\n')
 
     def plan_note(self):
+        if self.d.get("plan_review") is not True:
+            if not self.d.get("decisions"):
+                return "请回复「确认这版」，或说说希望怎么改。" if self.lang == "zh" else "Confirm this version or tell us what to change."
+            return ("请逐项选择，再把选择发回对话里确认这版。想修改可以直接说，提意见不会确认方案。" if self.lang == "zh" else
+                    "Choose each answer, then send your choices in chat to confirm this version. A request for changes does not approve it.")
         return ("请在 Studio 查看本版方案，提出修改或确认。确认方案不会增加制作预算。" if self.lang == "zh" else
                 "Review this version in Studio to request changes or confirm the plan. Confirmation does not increase the budget.")
 
@@ -1109,7 +1123,9 @@ class Page:
             r = dec["recommend"] + (t["quoted"].format(x=self.rec_label(dec)) if self.rec_label(dec) else "")
             why = t["why"].format(w=plain(dec["why"])) if dec["why"] else ""
             lines.append(t["chat_item"].format(i=i, q=plain(dec["question"]), r=plain(r), why=why, reply=plain(dec["reply"])))
-        if decs:
+        if self.versioned:
+            lines.append(self.plan_note())
+        elif decs:
             lines.append(t["chat_all"].format(all=self.take_all()))
         if self.d["least_sure"]:
             red = t["chat_red"] if any(it["id"] in self.shot_ids for it in self.d["least_sure"]) else ""
@@ -1299,6 +1315,9 @@ def page_for(project, gate, link=None, live=False, lang=None):
     data = merge_includes(project, data)
     if placeholders(data):
         raise ValueError(f"{src.name}: placeholders still to fill in")
+    import plan_review
+    if plan_review.ROUND.fullmatch(src.stem[5:]) and plan_review.marked(src.with_suffix(".html")):
+        data["plan_review"] = True
     page = Page(project, src, data, src.stem[5:], link=link, live=live)
     if lang in T:
         page.lang, page.t = lang, T[lang]
@@ -1443,6 +1462,8 @@ def main():
     rc, page, page_path = publish(project, a.gate, a.project)
     if rc:
         return rc
+    if getattr(page, "publication", None):
+        print(f"  Published version: {page.publication} (bin/vh gate --confirm after explicit approval)", file=sys.stderr)
     print(page.chat(page_path))
     import activity   # tools/activity.py: this run's line in the project's log, when bin/vh ran us
     activity.note(f"{gate_title(page.gate, 'en')}: {len(page.d['decisions'])} decision(s), {len(page.d['segments'])} segment(s)", [page_path])
@@ -1506,7 +1527,8 @@ def publish(project, gate_arg=None, shown=None):
         print(f"{src}: {e}", file=sys.stderr)
         return 2, None, None
     import plan_review
-    if "plan_review" in data or (project / plan_review.FILE).exists() or plan_review.state(project):
+    ordinary = (plan_review.ROUND.fullmatch(gate) and (project / "BRIEF.md").is_file())
+    if ordinary or "plan_review" in data or (project / plan_review.FILE).exists() or plan_review.state(project):
         try:
             with plan_review.lock(project):
                 import gatecheck
@@ -1517,10 +1539,14 @@ def publish(project, gate_arg=None, shown=None):
                     book = plan_review.prepare(project, gate, data)
                 elif gatecheck.effort_of(project)[0] != "quick":
                     rv = project / "REVIEW.md"
-                    active = gatecheck.current_plan(project, gatecheck.strip_comments(gatecheck.read(rv)) if rv.is_file() else "")
-                    if active and plan_review.ROUND.fullmatch(gate):
-                        raise ValueError("keep plan_review: true when revising a plan")
-                    if active and active["state"] != "approved":
+                    words = gatecheck.strip_comments(gatecheck.read(rv)) if rv.is_file() else ""
+                    active = gatecheck.current_plan(project, words)
+                    if ordinary and not gatecheck.waiver(words):
+                        prior = plan_review.read(project)
+                        if prior and not prior["pages"].get(prior["round"], {}).get("ordinary"):
+                            raise ValueError("keep plan_review: true when revising a plan")
+                        return _publish(project, src, data, gate, ordinary=True)
+                    elif active and active["state"] != "approved":
                         raise ValueError("wait for confirmation of the current plan in Studio before publishing another page")
                 return _publish(project, src, data, gate, book)
         except plan_review.INVALID as e:
@@ -1529,15 +1555,30 @@ def publish(project, gate_arg=None, shown=None):
     return _publish(project, src, data, gate)
 
 
-def _publish(project, src, data, gate, book=None):
+def _publish(project, src, data, gate, book=None, *, ordinary=False):
     rdir = src.parent
-    page = Page(project, src, data, gate)
+    # Page normalizes its input. Keep the exact merged source for a successful publication.
+    import copy
+    page = Page(project, src, copy.deepcopy(data) if ordinary else data, gate)
     try:
-        doc = page.render()
+        page.versioned = ordinary or book is not None
+        if page.versioned:
+            import plan_review
+            previous = plan_review.state(project)
+            fresh = not previous or previous["round"] != gate or previous["state"] != "approved"
+        else:
+            fresh = False
+        doc = page.render(fresh=fresh)
     except (AttributeError, KeyError, TypeError, ValueError) as e:   # a field of the wrong shape, e.g. a string for a list
         print(f"{src}: a field has the wrong shape ({type(e).__name__}: {e}); compare with playbook/01-pipeline.md, 审阅页",
               file=sys.stderr)
         return 2, None, None
+    if ordinary and not page.errors:
+        import plan_review
+        book = plan_review.prepare(project, gate, data, ordinary=True)
+    data = page.d
+    if book is not None:
+        doc = "<!-- ovh:versioned-gate -->\n" + doc
     page_path = rdir / f"gate-{gate}.html"
     try:
         for p in (page_path, rdir / "index.html"):
@@ -1565,6 +1606,7 @@ def _publish(project, src, data, gate, book=None):
         if book is not None:
             import plan_review
             plan_review.write(project, book)
+            page.publication = book["pages"][gate]["version"]
         (rdir / ".current").write_text(gate + "\n", encoding="utf-8")
         _refused_file(project, gate).unlink(missing_ok=True)
     except OSError as e:

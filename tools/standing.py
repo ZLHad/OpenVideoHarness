@@ -608,6 +608,11 @@ def of(project, o, now=None, un=None, unrecorded=()):
 
     if o.get("paused"):
         return say("paused", who, "decide", both("paused"), act=act_tell(both("act.carry"), both("say.resume")))
+    plan = (o.get("review") or {}).get("plan")
+    if plan and plan["state"] == "stale":
+        import plan_review
+        head = two(plan_review.stale_note(plan, zh=True), plan_review.stale_note(plan))
+        return say("notes_left", "agent", "nudge", head, [], head)
     revs = [r for r in (o.get("review") or {}).get("revisions") or [] if r.get("state") == "pending" and r.get("available")]
     if revs:
         return say("revision_ready", who, "decide", both("revision_ready"), [both("revision_ready.more")],
@@ -650,7 +655,6 @@ def of(project, o, now=None, un=None, unrecorded=()):
             (None if outside else act_tell(both("act.fetch"), both("say.fetch")))
         return say(code, "agent", "nudge", head, [who_line, also], both(code + ".short"), act,
                    tone="you", unread=len(un), late=len(late), live=False, outside=outside, program=prog)
-    plan = (o.get("review") or {}).get("plan")
     if wait and wait["id"] == "1" and plan and plan["state"] == "waiting" and not unrecorded:
         head = two("方案已送达，等你确认。", "Your plan is ready to review.")
         return say("waiting_you", who, "decide", head,

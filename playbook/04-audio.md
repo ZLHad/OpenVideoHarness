@@ -52,7 +52,7 @@ bin/vh beats <任意音乐文件>                          # 外来音乐的节�
 
 **先定谁在讲。** 在分镜里注明引用、旧片和补录要不要换人。沿用同一讲述者时，旧片只取画面，把原声里要保留的话写进整稿一起念。要听见当事人原话时，标明原声出入点。横竖版同稿同节奏，共用一条 `voiceover.<lang>.wav` 和对应的 `timeline.<lang>.json`，按同一份词级时间重排画面。
 
-单人旁白优先一口气录完。`bin/vh tts` 默认的 `--join auto` 对 MiniMax 和明确选了 `--align local` 或 `--align gemini` 的 Gemini 优先整稿，长稿先按空行、必要时按句分开。整段内的句界按词级时间还原。逐句卡拍、逐句指定 MiniMax 情绪或没有合适的对齐方式时保留逐句合成，句长实测。也可指定 `--join none` 逐句录（详见 `tools/audio/README.md` 的“整段合成”）。
+单人旁白优先一口气录完。已有项目不带 `--resume` 重新合成时也用这项默认。带 `--resume` 会沿用上回的分法。`bin/vh tts` 默认的 `--join auto` 对 MiniMax 和明确选了 `--align local` 或 `--align gemini` 的 Gemini 优先整稿，长稿先按空行、必要时按句分开。整段内的句界按词级时间还原。逐句卡拍、逐句指定 MiniMax 情绪或没有合适的对齐方式时保留逐句合成，句长实测。也可指定 `--join none` 逐句录（详见 `tools/audio/README.md` 的“整段合成”）。
 
 局部补录带上相邻句，沿用音色、语气和速度，换好后重对词级时间。用下文的 `bin/vh pace <项目> zh --listen` 连听接缝前后。
 
