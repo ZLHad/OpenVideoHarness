@@ -211,7 +211,8 @@ def applying(project, vids, files=(), record=None, *, active=None):
             record, broken = {"versions": []}, str(e)
     files = {f for f in files if f}
     vs = record.get("versions") or []
-    ids = V.work(record, [v for v in vids if v] + [e["id"] for e in vs if e.get("film") in files])
+    ids = V.work(record, [v for v in vids if v] + [e["id"] for e in vs if e.get("film") in files],
+                 held=[k["version"] for k in ks])
     films = files | {e.get("film") for e in vs if e.get("id") in ids}
     hold = [k for k in ks if k.get("version") in ids or k.get("film") in films]
     if broken:
@@ -229,15 +230,15 @@ def for_film(project, film):
     if not ks:
         return [], None
     import versions as V
-    try:
-        verify_links(project, ks)
-        L = V.listing(project)
-    except ValueError as e:
-        return ks, f"which film this is cannot be told, the versions record cannot be read ({e}): every open keep holds"
     here = Path(film).resolve()
-    vid = next((v["id"] for v in reversed(L["versions"]) if v.get("file") and v.get("state") in ("current", "kept")
-                and (Path(project) / v["file"]).resolve() == here), None)
-    known, why, hold = applying(project, [vid], [V.rel(project, here)], active=ks)
+    try:
+        record = V.read(project)
+        verify_links(project, ks, record)
+        name = V.rel(project, here)
+        src = V.current_at(project, record, name, kept=True)
+        known, why, hold = applying(project, [src["id"]] if src else [], [V.film_name(project, record, name)], record, active=ks)
+    except (ValueError, OSError) as e:
+        return ks, f"which film this is cannot be told, the versions record cannot be read ({e}): every open keep holds"
     if not known and not hold:
         why = f"{V.rel(project, here)} is no version in the record and at no film's path, so no keep is tied to it"
     return hold, None if known else why

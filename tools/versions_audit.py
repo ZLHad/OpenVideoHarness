@@ -202,7 +202,7 @@ def chain(record, a_id, b_id):
             return None
         drawn += [s for s in ch["drawn"] if isinstance(s, list) and len(s) == 2]
         asked += [s for s in ch.get("frames") or [] if isinstance(s, list) and len(s) == 2]
-        e = by.get(e.get("from"))
+        e = by.get(e.get("from")) if isinstance(e.get("from"), str) else None
     return {"how": "patch", "drawn": drawn, "asked": asked} if e and e.get("id") == a_id else None
 
 
@@ -665,11 +665,12 @@ def cut(project, arg, listing, broken=None):
         if v.get("state") not in ("current", "kept") or not v.get("file"):
             raise LookupError(f"{arg} is {v.get('state')}: its film is not in the project")
         return Path(project) / v["file"], arg
+    import versions as V
     p = Path(arg).expanduser()
     for q in ([p] if p.is_absolute() else [Path(project) / p, Path.cwd() / p]):
         if q.is_file():
             q = q.resolve()
-            vid = next((i for i, v in by.items() if v.get("file") and v.get("state") in ("current", "kept") and (Path(project) / v["file"]).resolve() == q), None)
+            vid = next((i for i, v in by.items() if v.get("file") and v.get("state") in ("current", "kept") and V.same_place((Path(project) / v["file"]).resolve(), q)), None)
             return q, vid
     raise LookupError(f"{arg}: no such version or file")
 
@@ -780,7 +781,7 @@ def audit(project, a, b, spans, change, level, min_psnr, listing=None, rev=None,
     else:
         # The question is what holds for B. A supplies provenance only when B
         # is an untracked export. Two independent films must not inherit each other's keeps.
-        b_path = rel(project, fb)
+        b_path = V.film_name(project, record, rel(project, fb)) if record else rel(project, fb)
         tracked = ib or any(e["film"] == b_path for e in (record or {}).get("versions", []))
         vids, files, unknown = ([ib], [b_path], None) if tracked else ([ia], [b_path, rel(project, fa)], None)
     try:

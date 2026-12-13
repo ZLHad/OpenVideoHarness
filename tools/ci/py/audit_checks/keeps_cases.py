@@ -7,7 +7,8 @@ each thing that is not as it should be.
 
 usage: python3 keeps_cases.py <project>
 """
-import hashlib, json, os, shutil, subprocess, sys
+import hashlib, json, os, shutil, subprocess, sys, tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -319,5 +320,113 @@ f.write_text("{not json", encoding="utf-8")
 r = versions("keep", "list", str(P), code=2)
 expect("a keeps record that is not JSON: invalid", r and (r.get("error") or {}).get("code") == "invalid")
 f.write_text(whole, encoding="utf-8")
+# Two unrelated films can have identical size and time. Make real save-as commits, then break only the middle
+# entry. The first cut stays held throughout. A patch checks its source and audit checks the target independently.
+with tempfile.TemporaryDirectory(dir=P.parent) as folder, patch.dict(os.environ, OVH_TRASH_DIR=str(TRASH),
+                                                                    OVH_KEEP_VERSIONS="0", OVH_VERSIONS="on"):
+    proj = Path(folder).resolve()
+    (proj / "BRIEF.md").write_text("# Test\n", encoding="utf-8")
+    out = proj / "out"
+    out.mkdir()
+    base, other, mid, last = (out / (x + ".mp4") for x in ("base", "other", "mid", "last"))
+
+    def save(dest, src=None, stamp=1720212121, expect_src=None):
+        tmp = proj / "next.mp4"
+        shutil.copyfile(P / "out/final.mp4", tmp)
+        os.utime(tmp, (stamp, stamp))
+        job = {"film": str(dest), "new": str(tmp), "made_by": "render"}
+        if src:
+            size, mtime = expect_src or V.identity(src)
+            job.update(source=str(src), expect={"size": size, "mtime": mtime},
+                       made_by="patch", changed={"drawn": [[1, 2]]})
+        return V.commit(job)
+
+    def held_at(film):
+        ks, note = K.for_film(proj, film)
+        return [k["id"] for k in ks], note
+
+    save(base)
+    K.add(proj, "v1", "picture", [0, 0.3], "film", "开头别动", "person")
+    save(other)
+    a = save(mid, base)
+    b = save(last, mid)
+    expect(f"same size and mtime: follow the named source, not an unrelated film: {a}, {b}",
+           a["from"] == "v1" and b["from"] == "v3" and held_at(last) == (["k1"], None) and held_at(other) == ([], None))
+    history = V.read(proj)
+    del history["versions"][0]["from"]   # older entries may have no parent field
+    history["versions"][2].update(state="trashed", file=None)
+    V.write(proj, history)
+    expect("a trashed intermediate and old root still join two cuts", held_at(last) == (["k1"], None))
+    for fault in ("missing", "duplicate", "loop", "invalid"):
+        rec = V.read(proj)
+        if fault == "missing":
+            del rec["versions"][2]
+        elif fault == "duplicate":
+            rec["versions"].append(rec["versions"][2])
+        else:
+            rec["versions"][2]["from"] = "v4" if fault == "loop" else []
+        V.write(proj, rec)
+        ids, note = held_at(last)
+        expect(f"{fault} parent: protect the cut and leave an unrelated film alone: {ids}, {note}",
+               ids == ["k1"] and note and "versions.json" in note and held_at(other) == ([], None))
+        check = versions("audit", str(proj), "v1", "v4", "--level", "packets")
+        expect(f"{fault} parent: audit reports uncertainty and still compares the cuts",
+               check and not check["keeps"]["known"] and "versions.json" in check["keeps"]["why"] and check["picture"])
+        V.write(proj, history)
+
+    # The disk decides whether the second spelling aliases the first or names a different film.
+    alias = out / "BASE.MP4"
+    if alias.exists():
+        check = versions("audit", str(proj), "v2", str(alias), "--level", "packets")
+        expect("case alias: patch and audit both see v1", held_at(alias) == (["k1"], None)
+               and check and check["b"]["version"] == "v1" and statuses(check) == {"k1": "held"})
+        with patch.dict(os.environ, OVH_VERSIONS="off"):
+            try:
+                save(alias, stamp=1720212130)
+                bad.append("case alias: OVH_VERSIONS=off must not replace v1")
+            except V.Refused:
+                pass
+    else:
+        a = save(alias)
+        expect("case-sensitive disk: a separate film is independent", a["from"] is None and held_at(alias) == ([], None))
+        alias = base
+    before = V.identity(base)
+    V.sidecar_of(base).write_text("{}", encoding="utf-8")
+    a = save(alias, stamp=1720212130)
+    kept = out / "versions/v1/base.mp4"
+    expect("replacing through either spelling keeps the original and its sidecar, even with retention at 0",
+           a["from"] == "v1" and kept.is_file() and V.sidecar_of(kept).is_file() and V.identity(kept) == before)
+    if (out / "VERSIONS").exists():
+        try:
+            save(out / "VERSIONS/v1/base.mp4", stamp=1720212135)
+            bad.append("case alias of the version store: must refuse to overwrite v1")
+        except V.Refused:
+            pass
+    save(out / "another.mp4")   # same size and time as v1, recorded later
+    a = save(out / "old.mp4", kept)
+    b = save(out / "moved.mp4", base, expect_src=before)
+    expect("patch from the store, or a film moved there while patch ran: both keep v1's lineage",
+           a["from"] == "v1" and b["from"] == "v1")
+
+    os.utime(base, (1720212140, 1720212140))   # deliberate external edit: keep by path, even via the alternate spelling
+    a = save(out / "adopted.mp4", alias)
+    expect("after external edit: patch and found version inherit the same film's keeps",
+           held_at(alias) == (["k1"], None) and held_at(out / "adopted.mp4") == (["k1"], None))
+    read = V.identity(base)
+    save(base, stamp=1720212150)
+    b = save(out / "trashed.mp4", base, expect_src=read)
+    expect("a source trashed during the patch: the record still names it", b["from"] == a["from"])
+    read = V.identity(base)
+    save(base, stamp=1720212150)
+    save(base, stamp=1720212160)
+    index = V.store(proj) / V.RECORD
+    intact = index.read_bytes(), V.identity(other)
+    try:
+        save(other, base, stamp=1720212170, expect_src=read)
+        bad.append("two matching earlier versions of the held film: do not guess or lose a keep")
+    except V.Refused:
+        expect("ambiguous source: stop before displacing the destination or changing versions",
+               intact == (index.read_bytes(), V.identity(other)) and (proj / "next.mp4").is_file())
+
 print("\n".join(bad) if bad else "ok")
 sys.exit(1 if bad else 0)

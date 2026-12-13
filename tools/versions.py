@@ -219,11 +219,40 @@ def state(project, e):
     return "current" if f == e["film"] else "kept"
 
 
-def current_at(project, r, film_rel):
-    """The version whose bytes are at this path now, or None."""
+def same_place(a, b):
+    """Same path, including alternate spellings on a case- or normalization-insensitive disk.
+    Fold only as a filter. On a sensitive disk the two files may be independent. Do not follow a final link."""
+    import unicodedata
+    a, b = os.fspath(a), os.fspath(b)
+    if a == b:
+        return True
+    if unicodedata.normalize("NFD", a).casefold() != unicodedata.normalize("NFD", b).casefold():
+        return False
+    try:
+        return os.path.samestat(os.lstat(a), os.lstat(b))
+    except FileNotFoundError:
+        return False
+
+
+def film_name(project, r, film_rel):
+    """Preserve a film's path even if an external edit changed the bytes at a different spelling of that path."""
+    p = absolute(project, film_rel)
+    return next((e["film"] for e in reversed(r["versions"]) if same_place(absolute(project, e["film"]), p)), film_rel)
+
+
+def current_at(project, r, film_rel, *, kept=False):
+    """The version at this path now, or None. A patch can also read an earlier version in the store."""
+    p = absolute(project, film_rel)
     for e in reversed(r["versions"]):
-        if e.get("file") == film_rel and state(project, e) == "current":
-            return e
+        if e.get("file") and same_place(absolute(project, e["file"]), p):
+            st = state(project, e)
+            if st == "current" or (kept and st == "kept"):
+                return e
+    if kept and inside_store(project, p):   # the record may not yet reflect a move interrupted before write()
+        for e in r["versions"]:
+            if (e.get("file") == e["film"] and same_place(store(project) / e["id"] / Path(e["film"]).name, p)
+                    and state(project, e) in ("gone", "changed") and _kept_fallback(project, e)):
+                return e
     return None
 
 
@@ -331,6 +360,7 @@ def describe_file(project, e):
 
 def adopt(project, r, film_rel, said):
     """A film already at the path with no version of its own: recorded as found, so it is kept like any."""
+    film_rel = film_name(project, r, film_rel)
     for e in r["versions"]:   # an entry that says it is here, but the bytes here are others: those bytes are gone
         if e.get("file") == film_rel and state(project, e) == "changed":
             e["state"], e["file"], e["gone"] = "gone", None, {"at": iso(time.time()), "why": "replaced outside bin/vh render and patch"}
@@ -438,20 +468,49 @@ def make_room(project, r, e, said):
     trash(project, e, why, said)
 
 
-def work(r, vids):
+def work(r, vids, held=()):
     """The ids of every version of the film these versions are cuts of: tied by from, either way, and by a path they share
     (a render over the film, a patch saved as another file, a film put back are all cuts of it; a film rendered at a path
-    of its own, from nothing, is another). r: the record. → set of ids (empty when none of vids is in it)."""
-    vs = r.get("versions") or []
-    by = {e["id"]: e for e in vs}
+    of its own, from nothing, is another). Validate the parents of held cuts too: a missing link can hide an ancestor
+    of a later keep. ValueError on a broken chain. → set of ids (empty when none of vids is in the record)."""
+    by, children, films = {}, {}, {}
+    for e in r.get("versions") or []:
+        by.setdefault(e["id"], []).append(e)
+        films.setdefault(e["film"], []).append(e["id"])
+        if isinstance(e.get("from"), str):
+            children.setdefault(e["from"], []).append(e["id"])
+
+    def entry(i):
+        if len(by[i]) != 1:
+            raise ValueError(f"versions.json: more than one entry for {i}")
+        e = by[i][0]
+        parent = e.get("from")
+        if parent is not None and (not isinstance(parent, str) or parent not in by):
+            raise ValueError(f"versions.json: {i} refers to a missing or invalid version ({parent})")
+        return e
+
+    # Follow only this film's component. Older records may omit from. A trashed cut still joins its neighbours.
     seen, todo = set(), [v for v in vids if v in by]
     while todo:
         i = todo.pop()
         if i in seen:
             continue
         seen.add(i)
-        e = by[i]
-        todo += [x for x in [e.get("from")] + [o["id"] for o in vs if o.get("from") == i or o["film"] == e["film"]] if x in by and x not in seen]
+        e = entry(i)
+        if e.get("from") is not None:
+            todo.append(e["from"])
+        todo.extend(children.get(i, []))
+        todo.extend(films.pop(e["film"], []))
+    # The directed parent links cannot loop even when two cuts share the same film path.
+    checked = set()
+    for i in seen | {h for h in held if h in by}:
+        path = set()
+        while i is not None and i not in checked:
+            if i in path:
+                raise ValueError(f"versions.json: circular version history at {i}")
+            path.add(i)
+            i = entry(i).get("from")
+        checked.update(path)
     return seen
 
 
@@ -483,7 +542,10 @@ class Refused(Exception):
 
 
 def inside_store(project, p):
-    return project is not None and (place(p).parent == store(project).resolve() or store(project).resolve() in place(p).parents)
+    if project is None:
+        return False
+    versions = store(project).resolve()
+    return any(same_place(d, versions) for d in place(p).parents)
 
 
 def matches(p, expect):
@@ -493,12 +555,35 @@ def matches(p, expect):
     return i is not None and i[0] == expect.get("size") and abs(i[1] - float(expect.get("mtime") or 0)) < 0.002
 
 
-def by_identity(project, r, expect):
-    """The version whose bytes expect describes, wherever they are now (current or kept), or None."""
-    for e in reversed(r["versions"]):
-        if e.get("size") == expect.get("size") and abs((e.get("mtime") or 0) - float(expect.get("mtime") or 0)) < 0.002 \
-                and state(project, e) in ("current", "kept"):
-            return e
+def patch_source(project, r, source, expect, said, pins):
+    """Name the version read by a save-as patch. Other films can share both size and timestamp."""
+    p = Path(source).resolve()
+    owner = project_of(p.parent)
+    if not owner or not same_place(owner, project):
+        return None
+    srel = rel(project, p)
+    if not expect or matches(p, expect):
+        src = current_at(project, r, srel, kept=True)
+        if src or not p.is_file() or inside_store(project, p):
+            return src
+        return adopt(project, r, srel, said)
+    # The source moved while the patch ran. A unique entry at that path, including one since trashed,
+    # still names its lineage. A version restored with "versions use" may have left its store path.
+    stored = inside_store(project, p)
+    origins = [e for e in r["versions"] if same_place(absolute(project, e["film"]), p)
+               or (stored and same_place(store(project) / e["id"] / Path(e["film"]).name, p))]
+    candidates = [e for e in origins if e.get("size") == expect.get("size")
+                  and abs((e.get("mtime") or 0) - float(expect.get("mtime") or 0)) < 0.002]
+    if len(candidates) == 1:
+        return candidates[0]
+    why = f"{srel} changed while the patch ran, and the version it read cannot be identified"
+    if pins and origins:
+        try:
+            if set(pins) & work(r, [e["id"] for e in origins], held=pins):
+                raise Refused(f"{why}: cannot carry its open keeps to a new cut")
+        except ValueError as e:
+            raise Refused(f"{why}: {e}") from e
+    said.append(f"  {why}")
     return None
 
 
@@ -571,11 +656,14 @@ def commit(job, moved=None):
         film_rel = rel(project, film)
         if job.get("made_by") == "patch" and job.get("expect") and not job.get("source") and not matches(film, job["expect"]):
             raise Refused(f"the film at {film_rel} is not the one the patch cut from (it changed while the patch ran: another render, patch or bin/vh versions use)")
+        src = patch_source(project, r, job["source"], job.get("expect"), said, pins) if job.get("source") else None
         prev = None
         if link:
             said.append(linked)
         elif os.path.lexists(film):
             prev = current_at(project, r, film_rel) or adopt(project, r, film_rel, said)
+            film_rel = prev["film"]   # keep the recorded spelling, including after the original goes into the store
+            film = absolute(project, film_rel)
             make_room(project, r, prev, said)
             if os.path.lexists(film):   # neither kept nor trashed (both failed): stop, the film as it was
                 write(project, r)
@@ -585,16 +673,6 @@ def commit(job, moved=None):
         os.replace(new, film)
         if side:
             os.replace(side, sidecar_of(film))
-        src = None
-        if job.get("source"):
-            sp = place(job["source"])
-            srel = rel(project, sp)
-            if project_of(sp.parent) == project:   # the version the patch read: by its bytes, wherever they are now
-                src = by_identity(project, r, job["expect"]) if job.get("expect") else None
-                if src is None and (not job.get("expect") or matches(sp, job["expect"])):   # still the film the patch read
-                    src = current_at(project, r, srel) or (adopt(project, r, srel, said) if sp.is_file() and not sp.is_symlink() else None)
-                elif src is None:
-                    said.append(f"  {srel} changed while the patch ran, and the film it read is not among the versions: where it came from is not known")
         e = new_entry(project, r, film_rel, job.get("made_by") or "render", note=job.get("note") or None, changed=job.get("changed"))
         e["from"] = (src or prev or {}).get("id")
         if job.get("problems"):
