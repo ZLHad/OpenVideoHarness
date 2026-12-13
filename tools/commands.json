@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 10,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, status.review.plan versioned plan rounds in artifacts read, and pace --listen.",
+  "interface": 11,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, gate --confirm, status.review.plan versioned plan rounds in artifacts read, and pace --listen. 11: new --samples lists built-in showcases and new --sample starts a project with editable shots.",
   "stages": [
     {
       "id": "env",
@@ -619,7 +619,8 @@
         "the type's engine in engines/",
         "engines/canvas-film/three/ (--three)",
         "engines/page/ (--engine page)",
-        "styles/<preset>/ (--style)",
+        "styles/<preset>/ (--style or a sample's default style)",
+        "tools/showcase_starters.json and local showcase media availability (--samples, --sample)",
         "<project>/BRIEF.md, STYLE.md, style-refs/, STORYBOARD.md, audio/*events*.json (--from)"
       ],
       "writes": [
@@ -627,6 +628,7 @@
         "<project>/.ovh/packs.lock, .ovh/.packs-write.lock (when using packs or scaffolding HyperFrames)",
         "projects/<date>-<slug>/ (or under --dir, $OVH_PROJECTS)",
         "<project>/BRIEF.md, STYLE.md, STORYBOARD.md, REVIEW.md, DECISIONS.md, NOTES.md, LESSONS.md, ENGINE_README.md, film.html, src/, node_modules/ (the type's templates and its engine's files)",
+        "<project>/shots.json (--sample)",
         "<project>/three/, style-refs/<id>/, series.json (with --three, --style, --from)"
       ],
       "usage": [
@@ -648,6 +650,23 @@
             "style refs, recipes and sound effects carried over (its frame and engine too, unless given), its content left",
             "behind; not its length and outline times, nor its Budget, Effort or Director (each film's own: what the earlier",
             "one had is said), nor its style when --style is given; series.json says what came (tools/series.py)"
+          ]
+        },
+        {
+          "synopsis": "new --samples [--json]",
+          "text": [
+            "list built-in sample shot plans without creating a project or fetching videos.",
+            "--json: version, tool, samples with id, type, title (zh, en), width, height, fps, duration in seconds, shot_count,",
+            "style (or null), source folder, poster and video (null if unavailable). Paths are relative to Core."
+          ]
+        },
+        {
+          "synopsis": "new --sample <id> <slug> [new options except --from]",
+          "text": [
+            "start a fresh project with the sample's built-in type, editable timings and viewing prompts in shots.json,",
+            "and a style reference where available. Supply --style to override it. --lang en selects English prompts.",
+            "No scene code, assets, approvals or budget from the sample are copied. Use --no-install to stay offline.",
+            "--json: the usual new fields plus sample (the selected id)."
           ]
         }
       ]

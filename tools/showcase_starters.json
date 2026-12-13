@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "samples": [
+    {
+      "id": "short",
+      "type": "short",
+      "title": {"zh": "竖屏科普 · 一张图讲清变化", "en": "Vertical science short · Track a change on one chart"},
+      "source": "showcase/02-short-leo-doppler",
+      "poster": "docs/site/img/02-doppler.jpg",
+      "style": null,
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "shots": [
+        {
+          "id": "S1", "end": 3.2,
+          "zh": ["画出反常现象", "让一个图形当场变给观众看，等变化看清了再说出它的名字。"],
+          "en": ["Show the surprise", "Let one shape change before our eyes. Name the effect once we can see it."]
+        },
+        {
+          "id": "S2", "end": 6.2,
+          "zh": ["拉远看全貌", "画出变化发生的环境，跟着运动的主体标出一个有单位的关键量。"],
+          "en": ["Pull back for context", "Show where the change happens. Follow the moving subject and label one key quantity with its unit."]
+        },
+        {
+          "id": "S3", "end": 9.25,
+          "zh": ["跟踪第一段变化", "选定一个观察点，先让人看清眼前的变化，再在下方画出对应的曲线。"],
+          "en": ["Trace the first change", "Fix a viewpoint. Let the change register in the scene, then plot it on a chart below."]
+        },
+        {
+          "id": "S4", "end": 11.2,
+          "zh": ["标出分界点", "动作放慢，主体经过关键位置时，圈出曲线上对应的点。"],
+          "en": ["Mark the crossing", "Slow the motion and circle the matching point on the curve as the subject crosses the threshold."]
+        },
+        {
+          "id": "S5", "end": 14.6,
+          "zh": ["画完另一半", "保留观察点，让主体越过分界，观众能顺着整条曲线对照前后。"],
+          "en": ["Complete the curve", "Keep the viewpoint fixed as the subject moves past the threshold. Hold the full curve for comparison."]
+        },
+        {
+          "id": "S6a", "end": 17.6,
+          "zh": ["放大读数", "把图表移到中央，交代读数从哪里来，再沿曲线标出一组有依据的数值。"],
+          "en": ["Read the scale", "Bring the chart to the centre. Show how to obtain a reading, then trace the curve with verified values."]
+        },
+        {
+          "id": "S6b", "end": 20.4,
+          "zh": ["只换一个条件", "换到两组数据共用的刻度，保留第一条曲线作参照，再画出第二条。"],
+          "en": ["Change one condition", "Rescale the chart to fit both cases. Keep the first curve visible as the second one draws in."]
+        },
+        {
+          "id": "S7", "end": 24.8,
+          "zh": ["用结果回答开场", "用虚线画出干预的作用，再让观众看到原来的变化最后成了什么样。"],
+          "en": ["Answer the opening", "Use a dashed line to show what the intervention contributes. Hold on the resulting curve."]
+        }
+      ]
+    },
+    {
+      "id": "math",
+      "type": "math",
+      "title": {"zh": "数学讲解 · 一步步逼近目标", "en": "Math explainer · Approach a target step by step"},
+      "source": "showcase/03-math-fourier",
+      "poster": "docs/site/img/03-fourier.jpg",
+      "style": "dark-math",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "shots": [
+        {
+          "id": "A", "end": 2.1,
+          "zh": ["勾出目标", "用浅色画出要逼近的形状，留一拍让人记住最难画的那一处。"],
+          "en": ["Trace the target", "Draw the target in a muted colour. Pause so viewers can pick out the hardest feature to match."]
+        },
+        {
+          "id": "B", "end": 4.3,
+          "zh": ["叠上第一次尝试", "在原图上画出最简单的近似，让两者的差距一眼可见。换色标记当前结果。"],
+          "en": ["Overlay a first attempt", "Draw the simplest approximation over the target to reveal the gap. Change its colour to mark the running result."]
+        },
+        {
+          "id": "C", "end": 6.9,
+          "zh": ["亮出完整算式", "让观众看清式子里重复出现的结构，随后将整行调暗。"],
+          "en": ["Reveal the expression", "Give viewers a moment to spot the repeating structure, then dim the whole line."]
+        },
+        {
+          "id": "D1", "end": 8.1,
+          "zh": ["把符号对到图上", "依次点亮目标和第一项，让符号沿用图中对应的颜色。"],
+          "en": ["Match symbols to shapes", "Light up the target and the first term in turn, each in the colour of its shape."]
+        },
+        {
+          "id": "D3", "end": 11,
+          "zh": ["演示一次叠加", "单独画出新的一项，移到已有结果上再合并，让人看清哪一处变得更贴近目标。"],
+          "en": ["Demonstrate one addition", "Draw the new term on its own, lift it onto the running result and merge them. Show where the fit improves."]
+        },
+        {
+          "id": "D5", "end": 13.1,
+          "zh": ["重复同一个动作", "沿用刚才的颜色和叠加顺序，稍微加快，让观众跟着下一项看形状怎样改变。"],
+          "en": ["Repeat the move", "Keep the colours and the order of operations. Pick up the pace as the next term reshapes the result."]
+        },
+        {
+          "id": "D7", "end": 14.9,
+          "zh": ["加快到下一项", "再缩短一次叠加动作，合并后短暂停住，让观众预判继续加下去的样子。"],
+          "en": ["Quicken the rhythm", "Compress the next addition. Pause after the merge so viewers can predict what more terms will do."]
+        },
+        {
+          "id": "Dmany", "end": 17.2,
+          "zh": ["连续增加项数", "让计数和图形同步变化，停在全图已经很像、局部仍有差异的一刻。"],
+          "en": ["Run up the count", "Advance the counter with the drawing. Stop when the overall fit looks close but a local gap is still visible."]
+        },
+        {
+          "id": "E", "end": 18.9,
+          "zh": ["放大局部差异", "先缩小全图，再框选差异最大的一处，从框内展开局部图，保留位置连线。"],
+          "en": ["Magnify the gap", "Shrink the full view, box the largest visible discrepancy and expand the inset from that box. Keep the guide lines."]
+        },
+        {
+          "id": "F", "end": 25,
+          "zh": ["量出最后的差距", "固定参考线，再增加项数。标出差距的大小，留足时间让观众分辨什么变了、什么没变。"],
+          "en": ["Measure the remaining gap", "Fix a reference line and add more terms. Label the gap and hold long enough to see what changes and what stays put."]
+        }
+      ]
+    },
+    {
+      "id": "handdrawn",
+      "type": "handdrawn",
+      "title": {"zh": "手绘短片 · 两次扑空，一次意外", "en": "Hand-drawn short · Two near misses and a surprise"},
+      "source": "showcase/01-handdrawn-clawd-leaf",
+      "poster": "docs/site/img/01-clawd.jpg",
+      "style": "watercolor-pastoral",
+      "width": 1920,
+      "height": 1080,
+      "fps": 24,
+      "shots": [
+        {
+          "id": "A", "end": 4,
+          "zh": ["快到手了", "从小物件拉远，露出盯着它的主角。环境先动一下，东西突然飞走，主角愣一拍再追。"],
+          "en": ["Almost within reach", "Pull back from a small object to reveal who wants it. Give a hint of movement in the surroundings, whisk the object away and let the chase begin after a startled pause."]
+        },
+        {
+          "id": "B", "end": 8.2,
+          "zh": ["第二次扑空", "接着追赶的方向横移，等目标落稳，让主角蹑手蹑脚靠近。再次失手后，顺着主角的目光推近手里的道具。"],
+          "en": ["Miss a second time", "Pan with the chase. Let the object settle and the lead tiptoe closer. When it slips away again, follow the puzzled gaze into the prop in hand."]
+        },
+        {
+          "id": "C", "end": 12,
+          "zh": ["换个视角揭晓", "从道具这边回看主角。让观众先看见目标自己落回来，主角晚一拍才发现，用表情收尾。"],
+          "en": ["Reverse the viewpoint", "Look back at the lead from the prop. Let viewers spot the returning object a beat before the lead does. End on the reaction."]
+        }
+      ]
+    },
+    {
+      "id": "launch",
+      "type": "promo",
+      "title": {"zh": "产品发布 · 三步看懂一次操作", "en": "Product launch · One task in three steps"},
+      "source": "showcase/00-promo-launch-film",
+      "poster": "docs/site/img/00-launch.jpg",
+      "style": "product-keynote",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "shots": [
+        {
+          "id": "A", "end": 2.5,
+          "zh": ["两行说清用途", "先写观众熟悉的工具或场景，第二行落在现在能完成的那件事上。"],
+          "en": ["State the promise in two lines", "Open with a familiar tool or setting. Let the second line name the task people can now complete."]
+        },
+        {
+          "id": "B", "end": 4.7,
+          "zh": ["点出一个难处", "让一句短话沿上个镜头的方向滑入，说出这件事通常卡在哪一步。"],
+          "en": ["Name one obstacle", "Carry the previous motion into a short line that pinpoints where people usually get stuck."]
+        },
+        {
+          "id": "C", "end": 8,
+          "zh": ["输入一次，看见结果", "一侧演示真实的起手操作，另一侧随操作显示它生成的东西。"],
+          "en": ["Pair input with output", "Show a real first action on one side and reveal what it produces on the other."]
+        },
+        {
+          "id": "D", "end": 11.3,
+          "zh": ["跟着一次选择", "把刚才的输入留在画面里，依次扫过可选项，最后只点亮与输入匹配的一项。"],
+          "en": ["Follow a decision", "Keep the input in sight. Scan the available options and leave the matching one highlighted."]
+        },
+        {
+          "id": "E", "end": 15,
+          "zh": ["推近看修正", "从一组结果里框出问题，推近到能看清细节，在同一位置切换修正前后的画面。"],
+          "en": ["Push in on the fix", "Pick out one flaw among the results. Move in close and show the detail before and after the fix in the same spot."]
+        },
+        {
+          "id": "F", "end": 17,
+          "zh": ["用数字作证", "并排亮出能核实的关键数字，给每个数字配上简短标签，停住让人读完。"],
+          "en": ["Back it up with numbers", "Place verified figures side by side, give each a short label and hold them still for a beat."]
+        },
+        {
+          "id": "G", "end": 20,
+          "zh": ["停在产品名上", "把产品名稳稳落在中央，等它停住再补一句用途，回到开场承诺。"],
+          "en": ["Land on the name", "Settle the product name in the centre. Once it holds still, add a line that recalls the opening promise."]
+        }
+      ]
+    }
+  ]
+}

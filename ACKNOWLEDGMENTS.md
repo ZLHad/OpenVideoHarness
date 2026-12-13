@@ -81,6 +81,7 @@ We read these, took ideas from them, and wrote our own docs and code; nothing of
 
 ### Repositories and skills
 
+- [OpenMotion](https://github.com/nexu-io/openmotion) and [v2](https://github.com/agentnativeinc/v2) inspired the path from a reference film to an editable starting point. Our starter plans use the shot timings of our own showcase films.
 - [PDoomVideo](https://github.com/JohnHeibel/PDoomVideo) (John Heibel; no licence declared, read only; *fetched*): contract files plus parallel chapter subagents; something happens in every shot (`cases/mv-pdoom.md`).
 - [functional-emotions-video](https://github.com/ledbetterljoshua/functional-emotions-video) (Joshua Ledbetter; MIT for the code, the song and audio excluded; *fetched*): a lyric-alignment pipeline, a reference chapter before the parallel ones, a GPU brushstroke renderer (`cases/mv-functional-emotions.md`).
 - [hyperframes-launches](https://github.com/heygen-com/hyperframes-launches) (HeyGen; Apache-2.0, bundled assets per its NOTICE; *fetched*): 20 production launch films with their storyboards and design systems (`cases/promo-hyperframes-launches.md`).

@@ -128,6 +128,12 @@ OpenVideoHarness 做出来的每支片子是一个文件夹，这个文件夹就
 1. 请修改只提交有实际文字的意见，`decisions` 为空，文字版不附任何默认同意声明。助手收到后在这份反馈对应的 REVIEW 节写 `- 已处理：具体改了什么` 或 `- Handled: …`，再发布新版。处理记录不批准任何方案。
 2. 确认只提交本人明确选定的全部选项，不夹带修改意见。选项标有 `needs_note: true` 时应走修改流程。Studio 在原件顶层另存 `approval_sha256`，对 `[plan.version, decisions, 原话围栏内去首尾空白的正文]` 用 Python 的 `json.dumps(…, ensure_ascii=False, sort_keys=True)` 序列化后取 UTF-8 的 SHA-256。核对时原话或所选答案不一致，先恢复对应记录。旧客户端无此字段时继续核对版本、答复、原件引用及原话。确认原话和决定随这份提交一次记入 REVIEW。等待的助手仍会收到这份确认一次。只有当前版本对应的确认才通过立意检查，历史轮的决定、推荐值和普通聊天均不代替它。预算、其他审阅点及工具权限照原规则。
 
+## 从样片开始
+
+接口 11 起，`bin/vh new --samples --json` 返回内置样片目录。每项有稳定的 `id`、内置类型 `type`、中英文 `title`、参考风格 `style`（可为 null）、画面尺寸、帧率、秒数和镜头数。样片源目录 `source`、海报 `poster` 和本地视频 `video` 都相对于 Core 根目录。视频没装时 `video` 为 null，仍可看海报和新建项目。客户端在提供文件前应检查路径和文件类型。
+
+例如，`bin/vh new --sample launch my-demo --no-install --json` 按产品发布片的七镜节奏建立独立项目。新建结果多一个 `sample` 字段。客户端用 `artifacts read` 读回 `shots.items`，或用 `timeline --resolved` 取帧号。镜头时间和改编提示只维护在新项目的 `shots.json` 里。按新主题重写每镜的 reads，再按声音和读时调整镜头。原片的时长只供参考，预算、审阅、场景代码、旁白和素材都不从原片带过来。旧 Core 仍可用普通 `new`。
+
 ## 客户端写什么
 
 客户端只写 `tools/artifacts.json` 里 `made_by: "app"` 的那几类，加上 `REVIEW.md` 里的一节。最主要的是**一份提交**：人在客户端里看完一页、点评完、交出去，客户端按这个顺序写：
@@ -177,6 +183,7 @@ JSON 的格式：
 | 要什么 | 哪条命令 | 只读吗 |
 |---|---|---|
 | 这个 Core 是哪一版、讲第几版格式 | `bin/vh version --json` | 是 |
+| 可用的样片和分镜 | `bin/vh new --samples --json` 列目录，`bin/vh new --sample <id> <slug> --json` 新建 | 列目录只读 |
 | 这台机器上所有项目，各自到哪了 | `bin/vh projects --json` | 是（`--assign` 写 id） |
 | 只要一支（或几支）片子的那一行 | `bin/vh projects <项目>… --json` | 是（`--assign` 写 id） |
 | 一个项目的全貌和下一步 | `bin/vh status <项目> --json`；不读素材台账、cast、调研的快的一份：加 `--light` | 是 |
