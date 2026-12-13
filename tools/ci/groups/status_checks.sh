@@ -191,6 +191,8 @@ next_step_checks() {
   if [ -z "$a$d$e$f" ] && [ "$c" = 1 ]; then ok "status next: gate ① names BRIEF's placeholders, --init and what to read; a skeleton says how many are left; a filled one says send it; a page out is the person's"
   else bad "status next through gate ①: $a | ${c} next line(s) in: $b | $d | $e | $f"; fi
   # gate ① decided: gate ②'s files and commands; gate ② decided: no film, a draft to check, one that failed, one that passed
+  python3 "$ROOT/tools/ci/py/status_checks/review_gate1_decided.py" "$p" </dev/null
+  if python3 tools/gatecheck.py "$p" --for render >/dev/null 2>&1; then bad "free-form decision approved a published plan"; fi
   confirm_ns() {
     local ver
     ver=$(vh gate "$p" 1 --page --json 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["plan_version"])')
