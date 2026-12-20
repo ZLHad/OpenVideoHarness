@@ -11,7 +11,7 @@ What is intentionally excluded (never captured, never overwritten or deleted on 
   - top-level REVIEW.md (chronological human review journal — never rolled back)
   - hidden files/folders (.*), *.env, *.lock, *.tmp, *.bak, *.pyc, *.pyo, *.swp
   - symlinks / Windows reparse points (junctions), and any non-binary file holding what looks like
-    an API key (reusing tools/history.py's holds_key check across streaming chunks)
+    an API key (checked across streaming chunks)
   - subprojects (subfolders holding their own BRIEF.md)
 
 Large files above MAX_FILE (default 64 MiB; OVH_SNAPSHOT_MAX_FILE overrides for tests) are not
@@ -23,7 +23,18 @@ import hashlib, json, os, re, shutil, stat, sys, tempfile, time, unicodedata
 from pathlib import Path
 import ovh_filelock
 
-import activity, history   # noqa: E402
+import activity   # noqa: E402
+
+# Same secret/API-key detector as tools/history.py (kept self-contained so snapshots.py does not pull artifacts/know/cases)
+_KEY_RE = re.compile(
+    r"""(?<![A-Za-z0-9_-])(?:sk-[A-Za-z0-9_-]{20,}|sk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|AQ\.[A-Za-z0-9_-]{20,}|gh[pous]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"""
+    r"""|glpat-[A-Za-z0-9_-]{16,}|xox[abposr]-[A-Za-z0-9-]{16,}|hf_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|ya29\.[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"""
+    r"""|(?i:bearer)\s+[A-Za-z0-9._~+/-]{16,})|(?i:api[_-]?key|secret|token|passw(?:or)?d)[A-Za-z0-9_-]*["']?\s*[:=]\s*["']?[A-Za-z0-9_./+=-]{16,}"""
+)
+
+
+def holds_key(data):
+    return any(re.search(r"[0-9]", m.group(0)) for m in _KEY_RE.finditer(data.decode("utf-8", "replace")))
 
 ID = re.compile(r"p[1-9][0-9]*\Z")
 SHA = re.compile(r"[0-9a-f]{64}\Z")
@@ -227,7 +238,7 @@ def _hash_and_scan_file(path, root, limit):
                 is_binary = b"\x00" in buf[:8192]
             if not is_binary and not has_key and total <= limit + CHUNK:
                 window = tail + buf
-                if history.holds_key(window):
+                if holds_key(window):
                     has_key = True
                 tail = buf[-KEY_OVERLAP:]
     return h.hexdigest(), total, has_key
