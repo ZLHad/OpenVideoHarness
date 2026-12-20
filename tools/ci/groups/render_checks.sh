@@ -380,6 +380,11 @@ render_checks() {
         *" out/review/proxy/kept.mp4 "*) ok "thumbs on a project with no film: from the page; proxy needs a film (exit 2); status lists neither out/proxy nor out/versions, but a proxy folder deeper down" ;;
         *) bad "status left out out/review/proxy/kept.mp4: $s" ;; esac ;;
       *) bad "thumbs from the page, proxy without a film (exit $rc:$rc2:$rc3): $(printf '%s' "$a$b$c" | tail -c 600)" ;; esac
+    # editable project snapshots bound to versions: restore v1 -> re-render reproduces v1 (not v2), undo to v2,
+    # save-as candidate & uncommitted workspace recovery, stale-window refusal, MP4-only/corrupt/key/large-ref boundaries
+    if a=$(python3 "$ROOT/tools/ci/py/render_checks/versions_editable_restore.py" "$t" </dev/null 2>&1)
+    then ok "versions editable restore: snapshots bound to render/patch, restore & re-render reproduces v1, undo, stale conflict refusal, MP4-only/key/ref honesty, keeps wording"
+    else bad "versions editable restore: $(printf '%s' "$a" | tail -c 900)"; fi
   fi
   rm -rf "$t"
 }

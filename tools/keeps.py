@@ -177,8 +177,11 @@ def verify_links(project, ks, record=None, *, require_files=True):
         matches = by.get(k["version"], [])
         if (len(matches) != 1 or matches[0]["film"] != k["film"]
                 or (require_files and V.entry_view(project, matches[0])["state"] not in ("current", "kept"))):
-            raise ValueError(f"{k['id']} holds {k['version']} of {k['film']}, but that version cannot be verified; "
-                             "check the film and out/versions/versions.json before changing or clearing versions")
+            raise ValueError(
+                f"{k['id']} holds {k['version']} of {k['film']}, but that version cannot be verified; "
+                f"check the film and out/versions/versions.json before changing or clearing versions, "
+                f"or end it with bin/vh versions keep end <project> {k['id']} --how released --said \"...\""
+            )
 
 
 def pinned(project, record=None):
@@ -233,12 +236,15 @@ def for_film(project, film):
     here = Path(film).resolve()
     try:
         record = V.read(project)
+    except (ValueError, OSError) as e:
+        return ks, f"which film this is cannot be told, the versions record cannot be read ({e}): every open keep holds"
+    try:
         verify_links(project, ks, record)
         name = V.rel(project, here)
         src = V.current_at(project, record, name, kept=True)
         known, why, hold = applying(project, [src["id"]] if src else [], [V.film_name(project, record, name)], record, active=ks)
     except (ValueError, OSError) as e:
-        return ks, f"which film this is cannot be told, the versions record cannot be read ({e}): every open keep holds"
+        return ks, f"which film this is cannot be told ({e}): every open keep holds"
     if not known and not hold:
         why = f"{V.rel(project, here)} is no version in the record and at no film's path, so no keep is tied to it"
     return hold, None if known else why

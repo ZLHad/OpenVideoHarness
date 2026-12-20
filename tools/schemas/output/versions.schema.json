@@ -4,7 +4,7 @@
  "title": "bin/vh versions <project> --json",
  "description": "The record of a project's films as bin/vh versions lists it, each with its state now (tools/versions.py; docs/project-format.md 版本).",
  "type": "object",
- "required": ["version", "project", "record", "keep", "current", "kept_bytes", "versions", "events"],
+ "required": ["version", "project", "record", "keep", "current", "kept_bytes", "stamp", "last_switch", "versions", "events"],
  "properties": {
   "version": {"enum": [1]},
   "project": {"type": "string"},
@@ -12,11 +12,13 @@
   "keep": {"type": "integer"},
   "current": {"type": "object"},
   "kept_bytes": {"type": "integer"},
+  "stamp": {"type": "string"},
+  "last_switch": {"type": ["object", "null"]},
   "versions": {
    "type": "array",
    "items": {
     "type": "object",
-    "required": ["id", "n", "t", "at", "film", "file", "sidecar", "made_by", "from", "note", "changed", "size", "frames", "fps", "pixels", "span", "edit", "problems", "gone", "state", "check"],
+    "required": ["id", "n", "t", "at", "film", "file", "sidecar", "made_by", "from", "note", "changed", "size", "frames", "fps", "pixels", "span", "edit", "problems", "gone", "state", "check", "snapshot", "editable", "editable_why"],
     "properties": {
      "id": {"type": "string"},
      "n": {"type": "integer"},
@@ -56,7 +58,11 @@
        },
        "record": {"type": "string"}
       }
-     }
+     },
+     "snapshot": {"type": ["string", "null"]},
+     "editable": {"type": "boolean"},
+     "editable_why": {"type": ["string", "null"]},
+     "snapshot_skipped": {"type": "array", "items": {"type": "object"}}
     }
    }
   },

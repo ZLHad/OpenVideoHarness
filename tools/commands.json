@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 14,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, gate --confirm, status.review.plan versioned plan rounds in artifacts read, and pace --listen. 11: new --samples lists built-in showcases and new --sample starts a project with editable shots. 12: versions audit compares two cuts and binds review copies to the verified source bytes. 13: versions keep records protected picture ranges or sound, and versions audit reports keeps. 14: timeline --resolved adds fps_rate, cfr, events and occurrences; feedback items support structured anchor and ref.",
+  "interface": 15,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, gate --confirm, status.review.plan versioned plan rounds in artifacts read, and pace --listen. 11: new --samples lists built-in showcases and new --sample starts a project with editable shots. 12: versions audit compares two cuts and binds review copies to the verified source bytes. 13: versions keep records protected picture ranges or sound, and versions audit reports keeps. 14: timeline --resolved adds fps_rate, cfr, events and occurrences; feedback items support structured anchor and ref. 15: editable project snapshots in .ovh/snapshots/ bound to rendered versions, versions --json and status.versions report snapshot/editable/stamp/last_switch, and versions use adds --project, --video-only, --expect-current, --expect-stamp, --snapshot and --json.",
   "stages": [
     {
       "id": "env",
@@ -306,6 +306,7 @@
         "<project>/out/review/",
         "<project>/out/check/*.check.json",
         "<project>/out/versions/versions.json",
+        "<project>/.ovh/snapshots/ (versions: whether each version has an editable project snapshot)",
         "<project>/.ovh/activity.jsonl",
         "<project>/assets/ledger.json, assets/spend.jsonl (assets: the records, the licences not cleared, the spend)",
         "the films' <film>.render.json (assets: the files their pages loaded) and <mix>.mix.json"
@@ -2484,6 +2485,7 @@
       "writes": [
         "<project>/out/<page>.mp4 (or --out) and <out>.render.json (with files: every file in the page's folder the page loaded, and its sha256)",
         "<project>/out/versions/ (the film it replaces)",
+        "<project>/.ovh/snapshots/ (the editable project snapshot bound to the new version)",
         "<project>/out/cache/chunks/ (an edit list's chunks, under their keys, for the next render)",
         "<project>/out/edit.resolved.json, edit.timeline.<lang>.json (with an edit list: built first, as bin/vh edit build does)",
         "<project>/out/.<page>.mp4.parts/ (the chunks of a stopped or failed render)"
@@ -2530,6 +2532,7 @@
         "<project>/out/<name>.mp4 (or --out; in place) and <name>.mp4.render.json",
         "<film>.failed.mp4 when its checks fail",
         "<project>/out/versions/",
+        "<project>/.ovh/snapshots/ (the editable project snapshot bound to the new version)",
         "<project>/out/.<name>.mp4.patch/ (the work folder; --keep keeps it)"
       ],
       "usage": [
@@ -2554,22 +2557,27 @@
       "stages": ["8", "7"],
       "reads": [
         "<project>/out/versions/versions.json",
+        "<project>/.ovh/snapshots/ (editable project snapshots)",
         "<project>/out/review/revisions/<id>.json and its two copies (audit --revision)",
         "<project>/.ovh/keeps.json (keep, audit)"
       ],
       "writes": [
         "<project>/out/check/versions/<vA>-<vB>-t<s>.png (compare)",
         "<project>/out/<name>.mp4 and <name>.mp4.render.json, the film's path (use: the version put back) and <project>/out/versions/",
+        "<project>/.ovh/snapshots/ (use: saves the current workspace before restoring so switching can be undone)",
         "<project>/.ovh/keeps.json (keep add, keep end)"
       ],
       "usage": [
         {
-          "synopsis": "versions <project> [--json] | versions compare <project> <vA> <vB> --t <s> [--wipe [0.5]] [--out f.png] [--json] | versions use <project> <vN>",
+          "synopsis": "versions <project> [--json] | versions compare <project> <vA> <vB> --t <s> [--wipe [0.5]] [--out f.png] [--json] | versions use <project> <vN> [--project | --video-only] [--expect-current <vM>] [--expect-stamp <stamp>] [--snapshot <pN>] [--json]",
           "text": [
             "every film render and patch made there, one version each (out/versions/versions.json: when, the",
-            "file, how it was made, what it follows, the spans and shots changed, its check); compare: the",
-            "frame at --t of two versions side by side or as a wipe PNG, with the PSNR (from the encoded films);",
-            "use: an earlier version is the current film again, the one there now kept (tools/versions.py)"
+            "file, how it was made, what it follows, the spans and shots changed, its check, and whether an editable",
+            "project snapshot in .ovh/snapshots/ was recorded); compare: the frame at --t of two versions side by",
+            "side or as a wipe PNG, with the PSNR (from the encoded films); use: an earlier version is the current",
+            "film again, the one there now kept, restoring its editable workspace files when recorded (saving the",
+            "current workspace first so switching can be undone; --project requires an intact snapshot, --video-only",
+            "switches only the video, --expect-current / --expect-stamp guard against stale windows) (tools/versions.py)"
           ]
         },
         {

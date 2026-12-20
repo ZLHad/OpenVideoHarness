@@ -121,7 +121,7 @@ def mentioned(root):
     names = set()
     pat = re.compile(r"[\w.\-]+\.(?:wav|mp3|m4a|aac|flac|aiff?|ogg|opus|m4s)\b", re.I)
     for d, reld, dirs, files in walk(root):
-        if reld.parts and (low(reld)[0] == "out" or set(low(reld)) & REBUILT_DIRS):
+        if reld.parts and (low(reld)[0] in ("out", ".ovh") or set(low(reld)) & REBUILT_DIRS):
             dirs[:] = []; continue
         for f in files:
             p = d / f
@@ -352,7 +352,7 @@ def live_locks(root):
     """Locks a running render or patch holds (bin/vh render: <film>.lock; bin/vh patch: <out>.patch.lock)."""
     held = []
     for d, reld, dirs, files in walk(root):
-        if reld.parts and low(reld)[0] == "node_modules":
+        if reld.parts and low(reld)[0] in ("node_modules", ".ovh"):
             dirs[:] = []; continue
         for f in files:
             if not f.endswith(".lock"):

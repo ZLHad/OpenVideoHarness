@@ -10,7 +10,7 @@
   "note": {"type": "string"},
   "next": {"type": "integer"},
   "versions": {"type": "array", "items": {"$ref": "#/$defs/version"}},
-  "events": {"type": "array", "items": {"type": "object", "required": ["event"], "properties": {"t": {"type": "number"}, "at": {"type": "string"}, "event": {"type": "string"}, "id": {"type": "string"}, "film": {"type": "string"}}}}
+  "events": {"type": "array", "items": {"type": "object", "required": ["event"], "properties": {"t": {"type": "number"}, "at": {"type": "string"}, "event": {"type": "string"}, "id": {"type": "string"}, "film": {"type": "string"}, "displaced": {"type": ["string", "null"]}, "project_restored": {"type": "boolean"}, "snapshot": {"type": ["string", "null"]}, "saved_before": {"type": ["string", "null"]}}}}
  },
  "$defs": {
   "version": {
@@ -37,7 +37,9 @@
     "edit": {"type": ["object", "null"]},
     "check": {"type": ["string", "null"]},
     "problems": {"type": ["integer", "null"]},
-    "gone": {"type": ["object", "null"]}
+    "gone": {"type": ["object", "null"]},
+    "snapshot": {"type": ["string", "null"]},
+    "snapshot_skipped": {"type": "array", "items": {"type": "object"}}
    }
   }
  }
