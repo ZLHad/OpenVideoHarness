@@ -173,8 +173,10 @@ JSON 的格式：
 
 - `decisions`：这一页每个决定选了哪个选项；`defaulted` 列出人没动、按推荐算的。
 - `items[].status`：`ok` 可以、`change` 要改、`ask` 疑问。没标的条目都算通过。
-- `items[].target` 的前缀说明点评的是什么：`dec:` 决定、`least:` 没把握的、`deleg:` 替人定的（gate JSON `delegated` 的序号）、`concept:line` 立意、`seg:` 大纲段、`cap:` 字幕或旁白条、`shot:` 镜头、`fact:` 素材、`time:` 小样的某一秒、`range:<a>-<b>` 小样的一段（秒，ASCII 数字，存到百分之一秒后仍要 a < b；小样页按 I、O 选）、`atime:` 音轨的某一秒、`chapter:<id>` 一章、`asset:<路径>` 项目里的一件素材（相对项目的路径，不出项目；路径前后、每一段前后都不能有空格）、`card:<id>` 一张立意卡、`led:` DECISIONS 里 agent 定的事（序号）、`doc:<文件>#<小节>` 文档的某一节。整个 target 都要合这个写法：结尾多一个换行、带控制字符的都不收。
-- `t` 是秒；`range:` 的条目另有 `t1`，两个都按 target 里的数存，页面发来的不算。没写 `label` 的，REVIEW.md 里按 target 起一个（"片段 0:12.4–0:15.0""章节 c2""素材 assets/a.jpg""立意卡 B"）；一段的 `label` 后面总带着它的起止。
+- `items[].target` 的前缀说明点评的是什么：`dec:` 决定、`least:` 没把握的、`deleg:` 替人定的（gate JSON `delegated` 的序号）、`concept:line` 立意、`seg:` 大纲段、`cap:` 字幕或旁白条、`shot:` 镜头、`fact:` 素材、`time:` 小样的某一秒、`range:<a>-<b>` 小样的一段（秒，ASCII 数字，须满足 a < b，不再截断到百分之一秒；小样页按 I、O 选）、`atime:` 音轨的某一秒、`event:<id>` 某个带显式稳定 ID 的事件（如 `audio/events.json` 或 `data/time.map.json` 里的 `click_2`；无 ID 的事件不编造 ID）、`occurrence:<shot_id>:<路径>` 同一素材在某镜头中的特定一次出场（路径规则同 `asset:`）、`chapter:<id>` 一章、`asset:<路径>` 项目里的一件素材（相对项目的路径，不出项目；路径前后、每一段前后都不能有空格）、`card:<id>` 一张立意卡、`led:` DECISIONS 里 agent 定的事（序号）、`doc:<文件>#<小节>` 文档的某一节。整个 target 都要合这个写法：结尾多一个换行、带控制字符的都不收。
+- `t` 是秒（保留完整浮点精度）；`range:` 的条目另有 `t1`，两个都按 target 里的数存，页面发来的不算。没写 `label` 的，REVIEW.md 里按 target 起一个（"片段 0:12.4–0:15.0""章节 c2""素材 assets/a.jpg""立意卡 B""事件 click_2""出场 S02:assets/ui.png"）；一段的 `label` 后面总带着它的起止。
+- `items[].anchor`（可选）：结构化精确锚点，用于无帧漂移地回跳与定位。可含 `kind`（`frame` / `frame_range` / `time` / `range` / `shot` / `event` / `occurrence` / `asset`）、`fps`（有理帧率 `[num, den]`，如 `[60, 1]`、`[30000, 1001]`）、`frame` 或 `frame_range`（`[start_frame, end_frame]`，仅当 CFR 且有确切帧率时写入；可变帧率 VFR 写 `"vfr": true` 且不写 `frame` / `fps`）、`t` / `t1`、`event_id`、`event_kind`、`event_source`、`occurrence_id`、`shot_id`、`asset`、`occurrence_index`、`occurrence_total`、`base_version`、`base_film`、`base_sha256`、`region`（归一化 `{x, y, w, h}`）。
+- `items[].ref`（可选）：指定只借鉴参考的某一方面，含必填 `only`（只借鉴什么），以及可选 `avoid`（不要照搬什么）、`source`、`t`、`t1`、`frame_range`、`fps`。
 - `suggest` 是人直接写的"改成"，`orig` 是原句。
 
 客户端写之前要检查：轮次对得上一份 `gate-<轮>.json`（还没有审阅页时用 `notes`），决定和选项都在那一页里，每个字段的类型、状态和 target 合法，单条文字不超过 4000 字、整份不超过 256 KiB，正文和 Content-Length 对得上；不合的不写。
@@ -253,7 +255,7 @@ JSON 的格式：
 
 ### 一条时间线：`bin/vh timeline <项目> --resolved [zh|en] [--words] [--json]`
 
-`shots`（剪辑表的段，或 `shots.json` 的镜头，或页面渲染时记在 `.render.json` 里的镜头）、`narration`、`captions`、`beats`，每一项都有秒和帧（`start`、`end`、`start_frame`、`end_frame`，`end_frame` 是下一段的第一帧；节拍是 `t`、`frame`），`sources` 是每个来源文件的路径和 sha256。有剪辑表时读 `bin/vh edit build` 解出来的东西（`out/edit.resolved.json` 还是这份 `edit.json`、读的文件也都没变时就用它，否则同一段代码在内存里解一次，不写文件）。每一行带着表里的其他字段；章节来自剪辑表或片子的 `.render.json`；只渲了一段的片子，镜头从它自己的第一帧算，超出的不要、跨边界的截断。少的部分（读不了、不是 UTF-8、时间是 NaN 也算）是空列表，`missing` 说哪部分、为什么，退出码还是 0；模板自带的示例时间轴不算旁白。只读，不开浏览器，不记日志。字段见 `tools/resolved.py` 开头。
+`shots`（剪辑表的段，或 `shots.json` 的镜头，或页面渲染时记在 `.render.json` 里的镜头）、`narration`、`captions`、`beats`、`events`（来自 `audio/events.json`、`data/time.map.json` 和 `.render.json` 的事件，仅保留显式 `id`，无 `id` 的为 `null`）、`occurrences`（每个镜头里素材的具体一次出场，含 `shot_id`、稳定 `id` 及 `index` / `total`），每一项都有秒和帧（`start`、`end`、`start_frame`、`end_frame`，`end_frame` 是下一段的第一帧；节拍与事件是 `t`、`frame`），顶层同时给出 `fps_rate`（有理帧率 `[num, den]` 或 `null`）和 `cfr`（是否恒定帧率；VFR 或默认退回的帧率时 `cfr: false`、`fps_rate: null`，事件和出场不伪造帧号），`sources` 是每个来源文件的路径和 sha256。有剪辑表时读 `bin/vh edit build` 解出来的东西（`out/edit.resolved.json` 还是这份 `edit.json`、读的文件也都没变时就用它，否则同一段代码在内存里解一次，不写文件）。每一行带着表里的其他字段；章节来自剪辑表或片子的 `.render.json`；只渲了一段的片子，镜头从它自己的第一帧算，超出的不要、跨边界的截断。少的部分（读不了、不是 UTF-8、时间是 NaN 也算）是空列表，`missing` 说哪部分、为什么，退出码还是 0；模板自带的示例时间轴不算旁白。只读，不开浏览器，不记日志。字段见 `tools/resolved.py` 开头。
 
 ### 文本的退路：`bin/vh history save|list|diff|restore`
 

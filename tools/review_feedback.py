@@ -20,8 +20,8 @@ def clock(x):
     return f"{m}:{x - 60 * m:04.1f}"
 
 
-NAMES = {"zh": {"range": "片段 {x}", "chapter": "章节 {x}", "asset": "素材 {x}", "card": "立意卡 {x}", "time": "小样 {x}", "atime": "声音 {x}"},
-         "en": {"range": "Span {x}", "chapter": "Chapter {x}", "asset": "Asset {x}", "card": "Concept card {x}", "time": "Film {x}", "atime": "Sound {x}"}}
+NAMES = {"zh": {"range": "片段 {x}", "chapter": "章节 {x}", "asset": "素材 {x}", "card": "立意卡 {x}", "time": "小样 {x}", "atime": "声音 {x}", "event": "事件 {x}", "occurrence": "出场 {x}"},
+         "en": {"range": "Span {x}", "chapter": "Chapter {x}", "asset": "Asset {x}", "card": "Concept card {x}", "time": "Film {x}", "atime": "Sound {x}", "event": "Event {x}", "occurrence": "Occurrence {x}"}}
 
 
 def readable(it, lang):

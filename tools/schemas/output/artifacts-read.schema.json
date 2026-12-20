@@ -237,7 +237,7 @@
     },
     "hits": {
      "type": "array",
-     "items": {"type": "object", "required": ["t", "part"], "properties": {"t": {"type": "number"}, "part": {"type": "string"}}}
+     "items": {"type": "object", "required": ["t", "part"], "properties": {"t": {"type": "number"}, "part": {"type": "string"}, "id": {"type": "string"}}}
     },
     "audio": {"type": "string"},
     "roll": {"type": "string"},

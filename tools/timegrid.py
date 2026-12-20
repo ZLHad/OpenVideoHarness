@@ -43,6 +43,26 @@ def rate_of(rate):
     return num, den
 
 
+def rational_rate(rate):
+    """Exact integer (num, den) of a frame rate, for rational frame/time interchange (no decimal truncation)."""
+    num, den = rate_of(rate)
+    if isinstance(num, int) and isinstance(den, int):
+        f = Fraction(num, den)
+    else:
+        f = Fraction(str(num)) / Fraction(str(den))
+    if f <= 0:
+        raise ValueError(f"not a frame rate: {rate!r}")
+    return f.numerator, f.denominator
+
+
+def frame_seconds(frame, rate):
+    """Exact start time in seconds of 0-based frame at rate."""
+    if isinstance(frame, bool) or not isinstance(frame, int) or frame < 0:
+        raise ValueError(f"not a frame index: {frame!r}")
+    num, den = rational_rate(rate)
+    return frame * den / num
+
+
 def frame_from(t, fps):
     """The first frame at or after t seconds (the boundary of a span)."""
     num, den = rate_of(fps)
