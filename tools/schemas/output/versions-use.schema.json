@@ -1,0 +1,43 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/versions-use.schema.json",
+ "title": "bin/vh versions use <project> <vN> --json",
+ "description": "Result of switching a project film (and, when editable, its workspace files) back to an earlier version (tools/versions.py).",
+ "type": "object",
+ "required": [
+  "version",
+  "tool",
+  "project",
+  "id",
+  "film",
+  "already",
+  "video_switched",
+  "project_restored",
+  "editable",
+  "snapshot",
+  "displaced",
+  "saved_before",
+  "written",
+  "removed",
+  "stamp",
+  "lines"
+ ],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"enum": ["bin/vh versions use"]},
+  "project": {"type": "string"},
+  "id": {"type": "string"},
+  "film": {"type": "string"},
+  "already": {"type": "boolean"},
+  "video_switched": {"type": "boolean"},
+  "project_restored": {"type": "boolean"},
+  "editable": {"type": "boolean"},
+  "snapshot": {"type": ["string", "null"]},
+  "displaced": {"type": ["string", "null"]},
+  "saved_before": {"type": ["string", "null"]},
+  "written": {"type": "array", "items": {"type": "string"}},
+  "removed": {"type": "array", "items": {"type": "string"}},
+  "stamp": {"type": "string"},
+  "lines": {"type": "array", "items": {"type": "string"}}
+ }
+}

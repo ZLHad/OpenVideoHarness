@@ -3,7 +3,7 @@ client does with them: compare a moment of two, and make an earlier one the curr
 
 usage: bin/vh versions <project> [--json]
        bin/vh versions compare <project> <vA> <vB> --t <seconds> [--wipe [0.5]] [--out f.png] [--json]
-       bin/vh versions use <project> <vN>
+       bin/vh versions use <project> <vN> [--project | --video-only] [--expect-current <vM>] [--expect-stamp <stamp>] [--snapshot <pN>] [--json]
        bin/vh versions audit <project> <A> <B> [--span s-e]… [--change picture|sound|both] [--level packets|full] [--json]
        bin/vh versions keep add|list|end <project> …   (bin/vh versions keep -h)
 <project> is a folder (or a file inside it), or a name under $OVH_PROJECTS / projects/ (the date prefix optional).
@@ -23,8 +23,11 @@ shots and chapters they cross), an optional --note, and the check record of that
             <project>/out/check/versions/<vA>-<vB>-t<seconds>.png
   use       make vN the current film at its path again: the film there now is kept first (moved into out/versions, never
             thrown away) and its check record goes with it, vN's file goes back with its .render.json and its own check
-            record: the record at the path is vN's or none. Refused while bin/vh render or an in-place patch writes that
-            film (their locks). Nothing is deleted
+            record: the record at the path is vN's or none. When vN has an editable project snapshot (.ovh/snapshots/),
+            its editable workspace files are restored too (saving the current workspace first so switching can always be
+            undone); --project requires an intact editable snapshot, --video-only switches only the video file, and
+            --expect-current / --expect-stamp guard against stale windows. Refused while bin/vh render or patch runs.
+            Nothing is deleted
   audit     what changed between two versions or two films, picture and sound apart: where, against the seconds a person
             asked to change (--span), what was drawn again with the keyframes, and what could not be told; packets
             first, decoding only where they differ (tools/versions_audit.py; bin/vh versions audit -h)
@@ -41,11 +44,11 @@ rules (a list first; --yes to the Trash; --keep-versions N keeps the newest N of
 nothing and cannot replace a film held by an open keep. A video outside a project gets no record.
 Exit: 0 · 1 a version that is not there or not kept, ffmpeg failed · 2 usage, no project, an unreadable record.
 """
-import contextlib, json, os, re, shutil, subprocess, sys, tempfile, time
+import contextlib, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 import ovh_filelock, procutil
 
-import jsonerr   # noqa: E402
+import jsonerr, snapshots   # noqa: E402
 
 RECORD = "versions.json"
 KEEP_DEFAULT = 3
@@ -364,7 +367,7 @@ def adopt(project, r, film_rel, said):
     for e in r["versions"]:   # an entry that says it is here, but the bytes here are others: those bytes are gone
         if e.get("file") == film_rel and state(project, e) == "changed":
             e["state"], e["file"], e["gone"] = "gone", None, {"at": iso(time.time()), "why": "replaced outside bin/vh render and patch"}
-    e = new_entry(project, r, film_rel, "found")
+    e = new_entry(project, r, film_rel, "found", snapshot=None)
     describe_file(project, e)
     r["versions"].append(e)
     said.append(f"{film_rel} was not made by bin/vh render or patch (or before versions were recorded): recorded as {e['id']} (found)")
@@ -678,6 +681,14 @@ def commit(job, moved=None):
         if job.get("problems"):
             e["problems"] = job["problems"]
         describe_file(project, e)
+        try:
+            snap = snapshots.capture(project, note=f"{e['id']} ({film_rel})")
+            e["snapshot"] = snap["id"]
+            if snap.get("skipped"):
+                e["snapshot_skipped"] = snap["skipped"]
+        except OSError as x:
+            e["snapshot"] = None
+            said.append(f"  {e['id']}: editable project snapshot skipped ({x})")
         r["versions"].append(e)
         prune(project, r, film_rel, said, protect=(e["id"],))
         write(project, r)
@@ -738,11 +749,34 @@ def entry_view(project, e):
         except OSError:
             chk = None
     out["check"] = dict(check_summary(chk), record=rel(project, chk)) if chk and check_summary(chk) else None
+    snap_id = e.get("snapshot") if isinstance(e.get("snapshot"), str) else None
+    ed_ok, ed_why = snapshots.is_editable(project, snap_id)
+    out["snapshot"] = snap_id
+    out["editable"] = ed_ok
+    out["editable_why"] = None if ed_ok else ed_why
+    if e.get("snapshot_skipped"):
+        out["snapshot_skipped"] = e["snapshot_skipped"]
     return out
+
+
+def listing_stamp(project, r):
+    """Deterministic concurrency token for out/versions/versions.json and current version states."""
+    events = r.get("events") or []
+    payload = {
+        "next": r.get("next"),
+        "versions": [
+            [e.get("id"), e.get("film"), e.get("file"), e.get("snapshot"), state(project, e)]
+            for e in r.get("versions") or []
+        ],
+        "events": len(events),
+        "last": events[-1] if events else None,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
 
 
 def listing(project):
     r = read(project)
+    reconcile(project, r)
     vs = [entry_view(project, e) for e in r["versions"]]
     hold = held(project, record=r) or {}
     for v in vs:
@@ -750,8 +784,11 @@ def listing(project):
             v["held_by"] = hold[v["id"]]
     cur = {v["film"]: v["id"] for v in vs if v["state"] == "current"}
     kept = sum(v.get("size") or 0 for v in vs if v["state"] == "kept")
+    events = r.get("events") or []
+    last_use = next((ev for ev in reversed(events) if isinstance(ev, dict) and ev.get("event") == "use"), None)
     return {"version": 1, "project": str(project), "record": rel(project, store(project) / RECORD), "keep": keep_count(),
-            "current": cur, "kept_bytes": kept, "versions": vs, "events": r.get("events") or []}
+            "current": cur, "kept_bytes": kept, "stamp": listing_stamp(project, r), "last_switch": last_use,
+            "versions": vs, "events": events}
 
 
 def changed_words(v):
@@ -918,60 +955,213 @@ def writer_at(film):
     return None
 
 
-def use(project, vid):
-    import keeps
+@contextlib.contextmanager
+def _shield_signals():
+    """Defer termination signals during the short atomic commit/use critical section."""
+    import signal, threading
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    saved = []
+    for sname in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
+        sig = getattr(signal, sname, None)
+        if sig is not None:
+            try:
+                saved.append((sig, signal.getsignal(sig)))
+                signal.signal(sig, signal.SIG_IGN)
+            except (OSError, ValueError):
+                pass
+    try:
+        yield
+    finally:
+        for sig, prev in saved:
+            try:
+                signal.signal(sig, prev)
+            except (OSError, ValueError):
+                pass
+
+
+def use(project, vid, *, mode="auto", expect_current=None, expect_stamp=None, workspace_snapshot=None):
+    import clean, keeps
     said = []
     from checkrec import record_path
-    with Locked(project):
+    with _shield_signals(), Locked(project):
         r = read(project)
         reconcile(project, r)
         keeps.pinned(project, r)
+        cur_stamp = listing_stamp(project, r)
+        if expect_stamp is not None and expect_stamp != cur_stamp:
+            raise Refused(f"stale state: versions changed since stamp {expect_stamp} (now {cur_stamp})")
         e = next((x for x in r["versions"] if x["id"] == vid), None)
         if e is None:
             raise LookupError(f"no version {vid} (the record has {', '.join(x['id'] for x in r['versions']) or 'none'})")
+        if expect_current is not None:
+            cur_entry = current_at(project, r, e["film"])
+            cur_id = cur_entry["id"] if cur_entry else None
+            want = None if expect_current in ("", "none") else expect_current
+            if cur_id != want:
+                raise Refused(f"stale state: current version at {e['film']} is {cur_id or 'none'}, not {want or 'none'}")
         st = state(project, e)
-        if st == "current":
-            return {"id": vid, "film": e["film"], "already": True, "lines": [f"{vid} is the current film at {e['film']} already"]}
-        if st != "kept":
+        if st not in ("current", "kept"):
             raise LookupError(f"{vid} is {st}: its film is not in the project to bring back")
+        target_snap = workspace_snapshot if workspace_snapshot is not None else e.get("snapshot")
+        if mode == "video":
+            will_restore_project = False
+        elif mode == "project":
+            if not target_snap:
+                raise Refused(f"not editable: {vid} has no recorded editable project snapshot; pass --video-only to switch only the video")
+            will_restore_project = True
+        else:
+            will_restore_project = bool(target_snap)
+            if not will_restore_project:
+                said.append(f"  video only: no editable project snapshot was recorded for {vid}")
         film = place(absolute(project, e["film"]))
         busy = writer_at(film)
         if busy:
-            raise LookupError(f"{busy[0]} (pid {busy[1]}) is writing {e['film']}: wait for it, then use {vid}")
+            raise Refused(f"{busy[0]} (pid {busy[1]}) is writing {e['film']}: wait for it, then use {vid}")
+        if will_restore_project:
+            live = clean.live_locks(Path(project).resolve())
+            if live:
+                lp, lpid = live[0]
+                raise Refused(f"{lp} (pid {lpid}) is running in this project: wait for it before restoring project files")
+        version_editable = snapshots.is_editable(project, e.get("snapshot"))[0]
+        if st == "current":
+            if not will_restore_project:
+                return {"version": 1, "tool": "bin/vh versions use", "project": str(project),
+                        "id": vid, "film": e["film"], "already": True, "video_switched": False,
+                        "project_restored": False, "editable": version_editable, "snapshot": None,
+                        "displaced": None, "saved_before": None, "written": [], "removed": [],
+                        "stamp": cur_stamp, "lines": [f"{vid} is the current film at {e['film']} already"]}
+            try:
+                sres = snapshots.restore(project, target_snap, note=f"before restoring {vid} ({target_snap})")
+            except snapshots.NotEditable as ex:
+                raise Refused(f"not editable: {ex}; pass --video-only to switch only the video") from None
+            except snapshots.Refused as ex:
+                raise Refused(str(ex)) from None
+            if not sres["changed"]:
+                return {"version": 1, "tool": "bin/vh versions use", "project": str(project),
+                        "id": vid, "film": e["film"], "already": True, "video_switched": False,
+                        "project_restored": False, "editable": version_editable, "snapshot": target_snap,
+                        "displaced": None, "saved_before": None, "written": [], "removed": [],
+                        "stamp": cur_stamp, "lines": [f"{vid} is the current film at {e['film']} already"]}
+            now = time.time()
+            r["events"].append({
+                "t": round(now, 3), "at": iso(now), "event": "use", "id": vid, "film": e["film"],
+                "displaced": None, "project_restored": True, "snapshot": target_snap,
+                "saved_before": sres["saved_before"],
+            })
+            write(project, r)
+            new_stamp = listing_stamp(project, r)
+            line = (f"{vid} is current at {e['film']}; restored editable project files from {target_snap}"
+                    + (f" (previous workspace saved as {sres['saved_before']})" if sres["saved_before"] else ""))
+            return {"version": 1, "tool": "bin/vh versions use", "project": str(project),
+                    "id": vid, "film": e["film"], "already": False, "video_switched": False,
+                    "project_restored": True, "editable": version_editable, "snapshot": target_snap,
+                    "displaced": None, "saved_before": sres["saved_before"],
+                    "written": sres["written"], "removed": sres["removed"],
+                    "stamp": new_stamp, "lines": [line] + said}
+        sres = None
+        if will_restore_project:
+            try:
+                sres = snapshots.restore(project, target_snap, note=f"before switching to {vid} ({target_snap})")
+            except snapshots.NotEditable as ex:
+                raise Refused(f"not editable: {ex}; pass --video-only to switch only the video") from None
+            except snapshots.Refused as ex:
+                raise Refused(str(ex)) from None
         rec = record_path(film, Path(project).resolve())
         displaced = None
-        if os.path.islink(film):   # a link: replaced below, what it points to left as it was
-            said.append(f"  {e['film']} was a link to {os.readlink(film)}: the link is replaced, what it points to is left as it was")
-        elif os.path.lexists(film):
-            displaced = current_at(project, r, e["film"]) or adopt(project, r, e["film"], said)
-            try:
+        displaced_kept = False
+        video_swapped = False
+        try:
+            if os.path.islink(film):   # a link: replaced below, what it points to left as it was
+                said.append(f"  {e['film']} was a link to {os.readlink(film)}: the link is replaced, what it points to is left as it was")
+            elif os.path.lexists(film):
+                displaced = current_at(project, r, e["film"]) or adopt(project, r, e["film"], said)
                 keep(project, displaced, said, quiet=True, move_check=True)   # never to the Trash here; its check record goes with it
+                displaced_kept = True
+            if os.path.lexists(rec):   # a check record of no film here: it must not pass for vN's
+                os.rename(rec, store(project) / f"{rec.name}.before-{vid}-{time.strftime('%Y%m%d-%H%M%S')}")
+            src = absolute(project, e["file"])
+            d = src.parent
+            film.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(src, film)   # the path is free, or a link
+            video_swapped = True
+            try:
+                if sidecar_of(src).is_file():
+                    move_sidecar(sidecar_of(src), sidecar_of(film))
+            except OSError as x:
+                said.append(f"  {vid}: its .render.json stays at {rel(project, sidecar_of(src))} ({x})")
+            try:
+                if e.get("check") and absolute(project, e["check"]).is_file():   # its own check record back where bin/vh check keeps it
+                    rec.parent.mkdir(parents=True, exist_ok=True)
+                    os.rename(absolute(project, e["check"]), rec)
+            except OSError as x:
+                said.append(f"  {vid}: its check record stays at {e['check']} ({x})")
+            try:
+                d.rmdir()
             except OSError:
-                write(project, r)   # the record where the bytes are (keep moves the film first); vN stays kept
-                raise
-        if os.path.lexists(rec):   # a check record of no film here: it must not pass for vN's
-            os.rename(rec, store(project) / f"{rec.name}.before-{vid}-{time.strftime('%Y%m%d-%H%M%S')}")
-        src = absolute(project, e["file"])
-        d = src.parent
-        film.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(src, film)   # the path is free, or a link
-        try:
-            if sidecar_of(src).is_file():
-                move_sidecar(sidecar_of(src), sidecar_of(film))
-        except OSError as x:
-            said.append(f"  {vid}: its .render.json stays at {rel(project, sidecar_of(src))} ({x})")
-        if e.get("check") and absolute(project, e["check"]).is_file():   # its own check record back where bin/vh check keeps it
-            rec.parent.mkdir(parents=True, exist_ok=True)
-            os.rename(absolute(project, e["check"]), rec)
-        try:
-            d.rmdir()
-        except OSError:
-            pass
+                pass
+        except BaseException:
+            if not video_swapped:
+                if displaced_kept and displaced is not None:
+                    # Attempt to put the displaced film back so the path is not left empty; else persist its new location.
+                    put_back = False
+                    try:
+                        dsrc = absolute(project, displaced["file"])
+                        ddir = dsrc.parent
+                        os.replace(dsrc, film)
+                        if sidecar_of(dsrc).is_file():
+                            move_sidecar(sidecar_of(dsrc), sidecar_of(film))
+                        if displaced.get("check") and absolute(project, displaced["check"]).is_file():
+                            rec.parent.mkdir(parents=True, exist_ok=True)
+                            os.rename(absolute(project, displaced["check"]), rec)
+                        try:
+                            ddir.rmdir()
+                        except OSError:
+                            pass
+                        displaced.update(file=displaced["film"], state="current", check=None,
+                                         sidecar=rel(project, sidecar_of(film)) if sidecar_of(film).is_file() else None)
+                        put_back = True
+                    except OSError:
+                        pass
+                    if not put_back:
+                        try:
+                            write(project, r)
+                        except OSError:
+                            pass
+                if sres and sres.get("changed") and sres.get("saved_before"):
+                    try:
+                        snapshots.restore(project, sres["saved_before"], note=f"rollback failed switch to {vid}")
+                    except BaseException:
+                        pass
+            raise
         e.update(file=e["film"], sidecar=rel(project, sidecar_of(film)) if sidecar_of(film).is_file() else None, state="current", check=None)
         now = time.time()
-        r["events"].append({"t": round(now, 3), "at": iso(now), "event": "use", "id": vid, "film": e["film"], "displaced": displaced["id"] if displaced else None})
+        r["events"].append({
+            "t": round(now, 3), "at": iso(now), "event": "use", "id": vid, "film": e["film"],
+            "displaced": displaced["id"] if displaced else None,
+            "project_restored": bool(will_restore_project),
+            "snapshot": target_snap if will_restore_project else None,
+            "saved_before": sres["saved_before"] if sres else None,
+        })
         write(project, r)
-    return {"id": vid, "film": e["film"], "displaced": displaced["id"] if displaced else None,
+        new_stamp = listing_stamp(project, r)
+    if will_restore_project and sres:
+        if sres["changed"]:
+            said.append(f"  editable project files restored from {target_snap} ({len(sres['written'])} updated, {len(sres['removed'])} removed"
+                        + (f"; previous workspace saved as {sres['saved_before']}" if sres["saved_before"] else "") + ")")
+        else:
+            said.append(f"  editable project files already match {target_snap}")
+    return {"version": 1, "tool": "bin/vh versions use", "project": str(project),
+            "id": vid, "film": e["film"], "already": False, "video_switched": True,
+            "project_restored": bool(will_restore_project),
+            "editable": version_editable,
+            "snapshot": target_snap if will_restore_project else None,
+            "displaced": displaced["id"] if displaced else None,
+            "saved_before": sres["saved_before"] if sres else None,
+            "written": sres["written"] if sres else [],
+            "removed": sres["removed"] if sres else [],
+            "stamp": new_stamp,
             "lines": [f"{vid} is the current film at {e['film']} again" + (f"; {displaced['id']} is kept in {displaced['file']}" if displaced else "")] + said}
 
 
@@ -1044,6 +1234,8 @@ def main(argv):
     js = "--json" in rest
     rest = [a for a in rest if a != "--json"]
     t = wipe = out = None
+    want_project = want_video_only = False
+    expect_current = expect_stamp = workspace_snapshot = None
     pos, i = [], 0
     while i < len(rest):
         a = rest[i]
@@ -1063,14 +1255,43 @@ def main(argv):
             if not out:
                 raise Usage("--out needs a file (.png)")
             i += 1 if "=" in a else 2
+        elif a == "--project":
+            want_project = True; i += 1
+        elif a == "--video-only":
+            want_video_only = True; i += 1
+        elif a == "--expect-current" or a.startswith("--expect-current="):
+            v = a.split("=", 1)[1] if "=" in a else (rest[i + 1] if i + 1 < len(rest) else None)
+            if v is None:
+                raise Usage("--expect-current needs a version id (such as v2) or none")
+            if v not in ("", "none") and not re.fullmatch(r"v[1-9][0-9]*", v):
+                raise Usage(f"--expect-current {v}: expected a version id (v1, v2, …) or none")
+            expect_current = v; i += 1 if "=" in a else 2
+        elif a == "--expect-stamp" or a.startswith("--expect-stamp="):
+            v = a.split("=", 1)[1] if "=" in a else (rest[i + 1] if i + 1 < len(rest) else None)
+            if not v or not re.fullmatch(r"[0-9a-f]{8,64}", v):
+                raise Usage("--expect-stamp needs the hex stamp reported by bin/vh versions --json")
+            expect_stamp = v; i += 1 if "=" in a else 2
+        elif a == "--snapshot" or a.startswith("--snapshot="):
+            v = a.split("=", 1)[1] if "=" in a else (rest[i + 1] if i + 1 < len(rest) else None)
+            if not v or not snapshots.ID.fullmatch(v):
+                raise Usage("--snapshot needs a snapshot id (such as p1)")
+            workspace_snapshot = v; i += 1 if "=" in a else 2
         elif a.startswith("-"):
             raise Usage(f"unknown option {a}")
         else:
             pos.append(a); i += 1
+    if want_project and want_video_only:
+        raise Usage("--project and --video-only cannot be used together")
+    if sub != "use" and (want_project or want_video_only or expect_current is not None or expect_stamp is not None or workspace_snapshot is not None):
+        raise Usage("--project, --video-only, --expect-current, --expect-stamp and --snapshot are options for versions use")
+    if sub != "compare" and (t is not None or wipe is not None or out is not None):
+        raise Usage("--t, --wipe and --out are options for versions compare")
+    if want_video_only and workspace_snapshot is not None:
+        raise Usage("--snapshot cannot be used with --video-only")
     want = {"list": 1, "compare": 3, "use": 2}[sub]
     if len(pos) != want:
         raise Usage({"list": "bin/vh versions <project> [--json]", "compare": "bin/vh versions compare <project> <vA> <vB> --t <seconds> [--wipe [0.5]] [--out f.png] [--json]",
-                     "use": "bin/vh versions use <project> <vN>"}[sub])
+                     "use": "bin/vh versions use <project> <vN> [--project | --video-only] [--expect-current <vM>] [--expect-stamp <stamp>] [--snapshot <pN>] [--json]"}[sub])
     project = find(pos[0])
     if project is None:
         return jsonerr.fail("no_project", f"versions: no project at {pos[0]} (a folder with BRIEF.md, or a name under projects/)")
@@ -1095,12 +1316,18 @@ def main(argv):
                     print(f"  the edit list, {res['a']['id']} → {res['b']['id']}: " + ("; ".join(res["entries"]) if res["entries"] else "the same entries, the same sources"))
             activity.note(f"{pos[1]} against {pos[2]} at {t:.3f} s: PSNR {res['psnr']}", [absolute(project, res["image"])])
             return 0
-        res = use(project, pos[1])
-        for line in res["lines"]:
-            print(line)
+        mode = "project" if want_project else "video" if want_video_only else "auto"
+        res = use(project, pos[1], mode=mode, expect_current=expect_current, expect_stamp=expect_stamp, workspace_snapshot=workspace_snapshot)
+        if js:
+            print(json.dumps(res, ensure_ascii=False, indent=1))
+        else:
+            for line in res["lines"]:
+                print(line)
         if not res.get("already"):
             activity.note(res["lines"][0], [absolute(project, res["film"])])
         return 0
+    except Refused as e:
+        return jsonerr.fail("refused", f"versions: {e}", rc=1)
     except ValueError as e:   # an unreadable record
         return jsonerr.fail("invalid", f"versions: {e}")
     except LookupError as e:   # a version that is not there, or not kept
