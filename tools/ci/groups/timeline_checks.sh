@@ -80,5 +80,10 @@ timeline_checks() {
     done
     [ -z "$a" ] && ok "sfx: help exits 0, usage errors exit 2, an event list that cannot become a track exits 1, each in a line and none a traceback" || bad "sfx exit codes:$a"
   fi
+  if a=$(python3 "$ROOT/tools/ci/py/timeline_checks/selection_anchors.py" "$ROOT" 2>&1 </dev/null); then
+    ok "timeline --resolved: rational frame grid, events, asset occurrences and VFR honesty"
+  else
+    bad "timeline selection anchors: $a"
+  fi
   rm -rf "$t"
 }

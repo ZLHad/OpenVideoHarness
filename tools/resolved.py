@@ -23,17 +23,17 @@ Where each part comes from:
 A part that is not there, or cannot be read (no permission, not UTF-8, not JSON, a time that is NaN), is an empty list, or without the rows it spoils, and
 a row of missing; a value that is NaN elsewhere is null. Frames are bin/vh's own (tools/timegrid.py): start_frame
 is the first frame of a span (a chapter's too), end_frame the first after it; a beat's frame is the one on screen then.
---json: {"version": 1, "tool", "project", "fps", "fps_from", "duration", "duration_from", "frames", "size", "shots_from", "shots": [{"id", "start", "end",
+--json: {"version": 1, "tool", "project", "fps", "fps_rate", "cfr", "fps_from", "duration", "duration_from", "frames", "size", "shots_from", "shots": [{"id", "start", "end",
 "start_frame", "end_frame", the table's other fields, "inner" with an edit list: [{"id", "start", "end", "start_frame", "end_frame"}]}], "chapters": [{"t", "frame", "title"}], "narration": [{"id", "start", "end", "start_frame", "end_frame",
 "text", "word_count", "words" with --words: [{"w", "start", "end"}], "speaker", "from"}], "captions": [{"id", "start", "end", "start_frame", "end_frame", "zh", "en",
-"part"}], "beats": [{"t", "frame", "downbeat"}], "bpm", "sources": {"shots" | "narration" | "captions" | "beats": {"path", "sha256"}}, "missing": [{"part", "why"}]}.
+"part"}], "beats": [{"t", "frame", "downbeat"}], "bpm", "events": [{"id", "kind", "t", "frame", "ref", "source", "shot_id"}], "occurrences": [{"id", "asset", "shot_id", "shot_label", "index", "total", "start", "end", "start_frame", "end_frame"}], "sources": {"shots" | "narration" | "captions" | "beats" | "events" | "time_map": {"path", "sha256"}}, "missing": [{"part", "why"}]}.
 Exit: 0, with parts missing too · 2 usage, or no project.
 """
 import hashlib, json, math, os, re, sys, time
 from pathlib import Path
 
 import activity, jsonerr   # noqa: E402,E401
-from timegrid import frame_at, frame_from   # noqa: E402
+from timegrid import frame_at, frame_from, rational_rate   # noqa: E402
 
 
 BIG = 64 << 20    # bytes: a file a build's record takes by its time, not its hash
@@ -69,6 +69,20 @@ def finite(x):
 def spanned(row, fps):
     """A row with start and end, its frames added."""
     return dict(row, start_frame=frame_from(row["start"], fps), end_frame=frame_from(row["end"], fps))
+
+
+def _safe_rel(raw):
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s or len(s) > 180 or re.search(r"[\x00-\x1f\x7f]", s):
+        return None
+    if s.startswith(("/", "~", "\\")) or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", s):
+        return None
+    norm = Path(s).as_posix()
+    if not norm or norm == "." or norm.startswith("/") or ".." in [seg.strip() for seg in norm.split("/")]:
+        return None
+    return norm
 
 
 class Doc:
@@ -326,6 +340,205 @@ class Doc:
         downs = {round(x, 3) for x in d.get("downbeats") or [] if num(x) is not None}
         return self.rows("beats", d["beats"], lambda t: {"t": t, "frame": frame_at(t, fps), "downbeat": round(t, 3) in downs} if num(t) is not None else None), num(d.get("bpm"))
 
+    # ---- events (audio/events.json, data/time.map.json, .render.json)
+    def events(self, side, rate, cfr, shots):
+        """Resolved timed events with explicit stable IDs only (never fabricated from array indices)."""
+        out = []
+
+        def shot_for(t):
+            for s in shots:
+                a, b = num(s.get("start")), num(s.get("end"))
+                if a is not None and b is not None and (a - 1e-6 <= t < b or (t == b and s is shots[-1])):
+                    return str(s["id"])
+            return None
+
+        ev_file = self.project / "audio" / "events.json"
+        seen_ids = set()
+        if ev_file.is_file():
+            self.source("events", ev_file)
+            from audio import time_refs as TR
+            try:
+                loaded, _srcs, _refs = TR.load_events(ev_file)
+            except (Exception, SystemExit) as e:
+                self.lack("events", f"audio/events.json: {e}")
+                loaded = []
+            for e in loaded:
+                if not isinstance(e, dict):
+                    continue
+                t = num(e.get("t"))
+                if t is None or t < 0:
+                    continue
+                eid = str(e["id"]).strip() if isinstance(e.get("id"), str) and e["id"].strip() else None
+                if eid and eid in seen_ids:
+                    continue
+                if eid:
+                    seen_ids.add(eid)
+                kind = str(e.get("sfx") or e.get("kind") or e.get("what") or "").strip() or "event"
+                raw_ref = e.get("ref")
+                ref = raw_ref if isinstance(raw_ref, str) else (json.dumps(raw_ref, ensure_ascii=False) if isinstance(raw_ref, dict) else None)
+                out.append({
+                    "id": eid,
+                    "kind": kind,
+                    "t": float(t),
+                    "frame": frame_at(float(t), rate) if cfr and rate else None,
+                    "ref": ref,
+                    "source": "audio/events.json",
+                    "shot_id": shot_for(float(t)),
+                })
+
+        tm_file = self.project / "data" / "time.map.json"
+        if tm_file.is_file():
+            self.source("time_map", tm_file)
+            try:
+                tm = json.loads(tm_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                tm = None
+            raw_tm = tm.get("events") if isinstance(tm, dict) and isinstance(tm.get("events"), list) else []
+            for e in raw_tm:
+                if not isinstance(e, dict):
+                    continue
+                t = num(e.get("t"))
+                eid = str(e["id"]).strip() if isinstance(e.get("id"), str) and e["id"].strip() else None
+                if t is None or t < 0 or (eid and eid in seen_ids):
+                    continue
+                if eid:
+                    seen_ids.add(eid)
+                kind = str(e.get("kind") or e.get("label") or "event").strip() or "event"
+                out.append({
+                    "id": eid,
+                    "kind": kind,
+                    "t": float(t),
+                    "frame": frame_at(float(t), rate) if cfr and rate else None,
+                    "ref": f"@#{eid}" if eid else None,
+                    "source": "data/time.map.json",
+                    "shot_id": shot_for(float(t)),
+                })
+
+        if isinstance(side, dict) and isinstance(side.get("events"), list):
+            for e in side["events"]:
+                if not isinstance(e, dict):
+                    continue
+                t = num(e.get("t"))
+                if t is None or t < 0:
+                    continue
+                eid = str(e["id"]).strip() if isinstance(e.get("id"), str) and e["id"].strip() else None
+                if eid and eid in seen_ids:
+                    continue
+                if eid:
+                    seen_ids.add(eid)
+                kind = str(e.get("kind") or e.get("sfx") or "event").strip() or "event"
+                out.append({
+                    "id": eid,
+                    "kind": kind,
+                    "t": float(t),
+                    "frame": frame_at(float(t), rate) if cfr and rate else None,
+                    "ref": e.get("ref") if isinstance(e.get("ref"), str) else None,
+                    "source": ".render.json",
+                    "shot_id": shot_for(float(t)),
+                })
+
+        out.sort(key=lambda x: (x["t"], x["id"] or ""))
+        return out
+
+    # ---- asset occurrences across shots (distinguishes intro vs outro appearances of the same asset)
+    def occurrences(self, rows, doc, rate, cfr):
+        """List each shot's asset appearance with stable shot-bound id and 1-based ordinal among appearances."""
+        edit_files = {}
+        if isinstance(doc, dict):
+            if isinstance(doc.get("files"), dict):
+                edit_files = doc["files"]
+            elif isinstance(doc.get("sources"), dict):
+                edit_files = doc["sources"]
+        entries = []
+        for s in rows:
+            sid = str(s.get("id") or "")
+            a, b = num(s.get("start")), num(s.get("end"))
+            if not sid or a is None or b is None:
+                continue
+            raw_assets = []
+            if isinstance(s.get("asset"), str) and s["asset"].strip():
+                raw_assets.append(s["asset"].strip())
+            if isinstance(s.get("assets"), list):
+                raw_assets += [x.strip() for x in s["assets"] if isinstance(x, str) and x.strip()]
+            if isinstance(s.get("media"), str) and s["media"].strip():
+                raw_assets.append(s["media"].strip())
+            if not raw_assets and isinstance(s.get("src"), str) and s["src"].strip():
+                src_def = edit_files.get(s["src"])
+                if isinstance(src_def, str) and src_def.strip():
+                    raw_assets.append(src_def.strip())
+                elif isinstance(src_def, dict):
+                    src_path = src_def.get("path") or src_def.get("file") or src_def.get("src")
+                    if isinstance(src_path, str) and src_path.strip():
+                        raw_assets.append(src_path.strip())
+            seen_here = set()
+            for raw in raw_assets:
+                norm = _safe_rel(raw)
+                if not norm or norm in seen_here:
+                    continue
+                seen_here.add(norm)
+                explicit_id = None
+                raw_oid = s.get("occurrence_id")
+                if isinstance(raw_oid, str) and len(raw_assets) == 1:
+                    o_sid, sep, o_rel = raw_oid.strip().partition(":")
+                    if sep and o_sid == sid and _safe_rel(o_rel):
+                        explicit_id = f"{o_sid}:{_safe_rel(o_rel)}"
+                entries.append({
+                    "id": explicit_id or f"{sid}:{norm}",
+                    "asset": norm,
+                    "shot_id": sid,
+                    "shot_label": str(s.get("label") or s.get("segment") or sid),
+                    "start": float(a),
+                    "end": float(b),
+                    "start_frame": frame_from(float(a), rate) if cfr and rate else None,
+                    "end_frame": frame_from(float(b), rate) if cfr and rate else None,
+                })
+        totals = {}
+        for e in entries:
+            totals[e["asset"]] = totals.get(e["asset"], 0) + 1
+        seen_count = {}
+        out = []
+        for e in entries:
+            asset = e["asset"]
+            seen_count[asset] = seen_count.get(asset, 0) + 1
+            out.append(dict(e, index=seen_count[asset], total=totals[asset]))
+        return out
+
+
+def _side_fps(side):
+    """Parse numeric or rational fps from a .render.json sidecar → (float_fps, raw_rate_spec) or (None, None)."""
+    if not isinstance(side, dict):
+        return None, None
+    for key in ("fps_rate", "fps"):
+        cand = side.get(key)
+        if cand is None or isinstance(cand, bool):
+            continue
+        try:
+            n, d = rational_rate(cand)
+            return n / d, [n, d]
+        except ValueError:
+            continue
+    return None, None
+
+
+def _resolve_rate(fps, fps_from, side, doc):
+    """Return (cfr, [num, den] | None). Follow fps_from strictly; never fabricate a CFR grid for VFR or default fallback."""
+    if isinstance(side, dict) and side.get("vfr") is True:
+        return False, None
+    if not fps_from or fps_from == "the default":
+        return False, None
+    if fps_from == "edit.json":
+        cand = (doc or {}).get("fps_rate") if isinstance(doc, dict) and (doc or {}).get("fps_rate") is not None else fps
+    elif fps_from.endswith(".render.json"):
+        _, side_r = _side_fps(side)
+        cand = side_r if side_r is not None else fps
+    else:
+        cand = fps
+    try:
+        r_num, r_den = rational_rate(cand)
+        return True, [r_num, r_den]
+    except ValueError:
+        return False, None
+
 
 def document(project, lang=None, words=False):
     """The record --json prints."""
@@ -333,23 +546,29 @@ def document(project, lang=None, words=False):
     rows, shots_from, fps, frames, duration, size, chapters, doc = D.part("shots", ([], None, None, None, None, None, [], None), D.shots)
     film, side = D.film_side()
     fps_from = "edit.json" if fps else None
-    if not fps and side and num(side.get("fps")) and side["fps"] > 0:
-        fps, fps_from = side["fps"], Path(os.path.relpath(str(film) + ".render.json", project)).as_posix()
+    if not fps and side:
+        sfps, _ = _side_fps(side)
+        if sfps and sfps > 0:
+            fps, fps_from = (int(sfps) if float(sfps).is_integer() else sfps), Path(os.path.relpath(str(film) + ".render.json", project)).as_posix()
     if not fps:
         import edit
         fps = D.part("fps", (None, None), edit.brief_spec, project)[0]
         fps_from = "BRIEF.md" if fps else None
     if not fps:
         fps, fps_from = 30, "the default"
+    cfr, fps_rate = _resolve_rate(fps, fps_from, side, doc)
+    rate_for_grid = fps_rate if cfr and fps_rate else fps
     if shots_from and shots_from != "edit.json":
-        rows = [spanned(r, fps) for r in rows]
+        rows = [spanned(r, rate_for_grid) for r in rows]
     elif shots_from == "edit.json" and side:
-        rows = D.part("shots", rows, D.inner, rows, side, fps)
+        rows = D.part("shots", rows, D.inner, rows, side, rate_for_grid)
     if doc is None:
-        chapters = D.part("chapters", [], D.side_chapters, film, side, fps)
-    narration = D.part("narration", [], D.narration, lang, doc, fps, words)
-    captions = D.part("captions", [], D.captions, fps)
-    beats, bpm = D.part("beats", ([], None), D.beats, doc, fps)
+        chapters = D.part("chapters", [], D.side_chapters, film, side, rate_for_grid)
+    narration = D.part("narration", [], D.narration, lang, doc, rate_for_grid, words)
+    captions = D.part("captions", [], D.captions, rate_for_grid)
+    beats, bpm = D.part("beats", ([], None), D.beats, doc, rate_for_grid)
+    events = D.part("events", [], D.events, side, fps_rate, cfr, rows)
+    occurrences = D.part("occurrences", [], D.occurrences, rows, doc, fps_rate, cfr)
     duration_from = "edit.json" if duration is not None else None
     whole_film = not (side and num(side.get("first_frame")) and shots_from and shots_from != "edit.json" and not shots_from.endswith(".render.json"))   # a part of a film, and a table of the whole: the table's times
     if duration is None and whole_film and side and num(side.get("frames")) and num(side.get("fps")) and side["fps"] > 0:
@@ -359,10 +578,10 @@ def document(project, lang=None, words=False):
         duration = round(max(ends), 6) if ends else 0
         duration_from = "the last end" if ends else None
     if frames is None:
-        frames = frame_from(duration, fps)
-    return {"version": 1, "tool": "bin/vh timeline --resolved", "project": str(project), "fps": fps, "fps_from": fps_from, "duration": duration, "duration_from": duration_from,
+        frames = frame_from(duration, rate_for_grid)
+    return {"version": 1, "tool": "bin/vh timeline --resolved", "project": str(project), "fps": fps, "fps_rate": fps_rate, "cfr": cfr, "fps_from": fps_from, "duration": duration, "duration_from": duration_from,
             "frames": frames, "size": size, "shots_from": shots_from, "shots": rows, "chapters": chapters, "narration": narration, "captions": captions, "beats": beats, "bpm": bpm,
-            "sources": D.sources, "missing": D.missing}
+            "events": events, "occurrences": occurrences, "sources": D.sources, "missing": D.missing}
 
 
 def show(rec):

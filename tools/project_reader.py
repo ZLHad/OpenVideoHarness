@@ -622,10 +622,14 @@ def _music(project, rounds, warnings):
     labels = g.get("labels") if isinstance(g.get("labels"), dict) else {}
     if not beats and not audio:
         return {}, None
-    hits = [{"t": h["t"], "part": str(h.get("what", "")).split(":")[0]} for h in beats.get("hits") or []
+    hits = [{"t": h["t"], "part": str(h.get("what", "")).split(":")[0],
+             **({"id": str(h["id"])} if isinstance(h.get("id"), str) and h["id"].strip() else {})}
+            for h in beats.get("hits") or []
             if isinstance(h, dict) and isinstance(h.get("t"), (int, float))]
     if not hits:
-        hits = [{"t": n["t"], "part": str(n.get("part", ""))} for n in beats.get("notes") or []
+        hits = [{"t": n["t"], "part": str(n.get("part", "")),
+                 **({"id": str(n["id"])} if isinstance(n.get("id"), str) and n["id"].strip() else {})}
+                for n in beats.get("notes") or []
                 if isinstance(n, dict) and isinstance(n.get("t"), (int, float))]
     secs = [{"name": str(s.get("name", "")), "label": str(labels.get(s.get("name"), "")), "start": s["start"], "end": s["end"]}
             for s in beats.get("sections") or [] if isinstance(s, dict) and isinstance(s.get("start"), (int, float))

@@ -4,12 +4,14 @@
  "title": "bin/vh timeline <project> --resolved --json",
  "description": "The shots or the edit list, the narration lines, the captions and the beats in one document, each in seconds and frames, with the sha256 of each source file (tools/resolved.py). A row of shots has the fields of its table beside these.",
  "type": "object",
- "required": ["version", "tool", "project", "fps", "fps_from", "duration", "duration_from", "frames", "size", "shots_from", "shots", "chapters", "narration", "captions", "beats", "bpm", "sources", "missing"],
+ "required": ["version", "tool", "project", "fps", "fps_rate", "cfr", "fps_from", "duration", "duration_from", "frames", "size", "shots_from", "shots", "chapters", "narration", "captions", "beats", "bpm", "events", "occurrences", "sources", "missing"],
  "properties": {
   "version": {"enum": [1]},
   "tool": {"type": "string"},
   "project": {"type": "string"},
   "fps": {"type": "number"},
+  "fps_rate": {"type": ["array", "null"], "items": {"type": "integer"}},
+  "cfr": {"type": "boolean"},
   "fps_from": {"type": "string"},
   "duration": {"type": "number"},
   "duration_from": {"type": ["string", "null"]},
@@ -79,6 +81,41 @@
    }
   },
   "bpm": {"type": ["number", "null"]},
+  "events": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id", "kind", "t", "frame", "ref", "source", "shot_id"],
+    "properties": {
+     "id": {"type": ["string", "null"]},
+     "kind": {"type": "string"},
+     "t": {"type": "number"},
+     "frame": {"type": ["integer", "null"]},
+     "ref": {"type": ["string", "null"]},
+     "source": {"type": "string"},
+     "shot_id": {"type": ["string", "null"]}
+    }
+   }
+  },
+  "occurrences": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id", "asset", "shot_id", "shot_label", "index", "total", "start", "end", "start_frame", "end_frame"],
+    "properties": {
+     "id": {"type": "string"},
+     "asset": {"type": "string"},
+     "shot_id": {"type": "string"},
+     "shot_label": {"type": "string"},
+     "index": {"type": "integer"},
+     "total": {"type": "integer"},
+     "start": {"type": "number"},
+     "end": {"type": "number"},
+     "start_frame": {"type": ["integer", "null"]},
+     "end_frame": {"type": ["integer", "null"]}
+    }
+   }
+  },
   "sources": {"type": "object"},
   "missing": {
    "type": "array",
