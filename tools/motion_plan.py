@@ -17,14 +17,11 @@ import math
 import sys
 from pathlib import Path
 
-if __name__ == "__main__" and not __package__:
-    sys.path[0] = str(Path(__file__).resolve().parent)
-
-import jsonerr  # noqa: E402
-import keeps as K  # noqa: E402
-import motion as M  # noqa: E402
-import resolved as R  # noqa: E402
-from timegrid import frame_at  # noqa: E402
+import jsonerr
+import keeps as K
+import motion as M
+import resolved as R
+from timegrid import frame_at
 
 PRESETS = [
     {
