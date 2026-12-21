@@ -214,6 +214,37 @@ def test_bgm_import_timeline_and_motion_plan(tmp):
                               "--land", "8.0", "--duration", "0.5", "--snap-beat", "--json"]).stdout)
     assert mp_snap["land_at"] == 8.05 and mp_snap["snapped_to"]["kind"] == "pin", mp_snap
 
+    # With film_start=1.5: timeline --resolved shifts beats/pins/sections into film time while beats.json stays track-relative,
+    # and motion plan --snap-beat snaps film-time --land to the film-shifted pin (8.05 + 1.50 = 9.55s)!
+    run(["bash", str(ROOT / "bin/vh"), "beats", "edit", str(proj / "audio/music.beats.json"),
+         "--film-start", "1.5", "--json"])
+    raw_bm_fs = json.loads((proj / "audio/music.beats.json").read_text(encoding="utf-8"))
+    assert raw_bm_fs["pins"][0]["t"] == 8.05 and raw_bm_fs["beats"][0] == 0.0, raw_bm_fs
+    tl_fs = json.loads(run(["bash", str(ROOT / "bin/vh"), "timeline", str(proj), "--resolved", "--json"]).stdout)
+    assert tl_fs["beats"][0]["t"] == 1.5 and tl_fs["beats"][0]["frame"] == 90, tl_fs["beats"][:2]
+    assert tl_fs["music"]["pins"][0]["t"] == 9.55 and tl_fs["music"]["pins"][0]["frame"] == 573, tl_fs["music"]["pins"]
+    assert tl_fs["music"]["sections"][0]["start"] == 1.5, tl_fs["music"]["sections"][0]
+    mp_fs = json.loads(run(["bash", str(ROOT / "bin/vh"), "motion", "plan", str(proj),
+                            "--land", "9.5", "--duration", "0.5", "--snap-beat", "--json"]).stdout)
+    assert mp_fs["land_at"] == 9.55 and mp_fs["snapped_to"]["kind"] == "pin", mp_fs
+    # Reset film_start back to 0.0 for remaining assertions
+    run(["bash", str(ROOT / "bin/vh"), "beats", "edit", str(proj / "audio/music.beats.json"),
+         "--film-start", "0.0", "--json"])
+
+    # Verify bin/vh bgm pick records canonical lib:<id> in placement.source for lossless re-slicing
+    slib = tmp / "sound_lib"
+    slib.mkdir()
+    run(["bash", str(ROOT / "bin/vh"), "sound", "add", str(src_wav), "--kind", "bgm",
+         "--source", "localtest", "--class", "cc0", "--lib", str(slib), "--json"])
+    pick_r = json.loads(run(["bash", str(ROOT / "bin/vh"), "bgm", "pick", str(proj), "lib:localtest-my-song",
+                             "--lib", str(slib), "--as", "lib_pick_check", "--start", "1.0", "--end", "4.0",
+                             "--no-beats", "--json"]).stdout)
+    assert pick_r["placement"]["source"] == "lib:localtest-my-song", pick_r["placement"]
+    pick_bm = json.loads((proj / "audio/lib_pick_check.beats.json").read_text(encoding="utf-8"))
+    assert pick_bm["placement"]["source"] == "lib:localtest-my-song", pick_bm["placement"]
+    (proj / "audio/lib_pick_check.beats.json").unlink()
+    (proj / "audio/lib_pick_check.wav").unlink()
+
     # In free snap_mode: even --snap-beat refuses to move explicit land_at!
     run(["bash", str(ROOT / "bin/vh"), "beats", "edit", str(proj / "audio/music.beats.json"), "--snap-mode", "free", "--json"])
     mp_free = json.loads(run(["bash", str(ROOT / "bin/vh"), "motion", "plan", str(proj),
