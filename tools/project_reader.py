@@ -1,5 +1,5 @@
 """Read the project documents and metadata used by status and the local review page."""
-import html, json, os, re, sys
+import html, json, math, os, re, sys
 from pathlib import Path
 
 import review as R   # (tools/review.py: merge_includes, review_lang, the gate names)
@@ -631,10 +631,26 @@ def _music(project, rounds, warnings):
                  **({"id": str(n["id"])} if isinstance(n.get("id"), str) and n["id"].strip() else {})}
                 for n in beats.get("notes") or []
                 if isinstance(n, dict) and isinstance(n.get("t"), (int, float))]
-    secs = [{"name": str(s.get("name", "")), "label": str(labels.get(s.get("name"), "")), "start": s["start"], "end": s["end"]}
-            for s in beats.get("sections") or [] if isinstance(s, dict) and isinstance(s.get("start"), (int, float))
-            and isinstance(s.get("end"), (int, float))]
+    _num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)  # noqa: E731
+    raw_secs = beats.get("sections") if isinstance(beats.get("sections"), list) else []
+    secs = [{"name": str(s.get("name", "")), "label": str(labels.get(s.get("name"), "")), "start": float(s["start"]), "end": float(s["end"]),
+             **({"energy_db": float(s["energy_db"])} if _num(s.get("energy_db")) else {}),
+             **({"mood": str(s["mood"])} if isinstance(s.get("mood"), str) and s["mood"] else {})}
+            for s in raw_secs if isinstance(s, dict) and _num(s.get("start")) and _num(s.get("end"))]
+    raw_downs = beats.get("downbeats") if isinstance(beats.get("downbeats"), list) else []
+    downbeats = [float(x) for x in raw_downs if _num(x)][:MAX_TICKS]
+    raw_pins = beats.get("pins") if isinstance(beats.get("pins"), list) else []
+    pins = [{"t": float(p["t"]), "label": str(p.get("label") or "")}
+            for p in raw_pins if isinstance(p, dict) and _num(p.get("t"))][:120]
+    source_kind = "score" if isinstance(beats.get("bars"), list) and beats["bars"] else (
+        beats.get("source_kind") if isinstance(beats.get("source_kind"), str) else ("analyzed" if beats else None))
+    snap_mode = beats.get("snap_mode") if beats.get("snap_mode") in ("beats", "free") else "beats"
+    mode = beats.get("mode") if beats.get("mode") in ("music_first", "picture_first") else (
+        beats["placement"].get("mode") if isinstance(beats.get("placement"), dict) and beats["placement"].get("mode") in ("music_first", "picture_first") else None)
     music = {"bpm": beats.get("bpm"), "duration": beats.get("duration"), "sections": secs, "hits": hits[:MAX_TICKS],
+             "downbeats": downbeats, "pins": pins, "source_kind": source_kind, "snap_mode": snap_mode, "mode": mode,
+             "placement": beats.get("placement") if isinstance(beats.get("placement"), dict) else None,
+             "corrections": beats.get("corrections") if isinstance(beats.get("corrections"), dict) else None,
              "audio": audio or "", "roll": roll or "", "beats": _rel(project, bp) if bp else ""}
     return music, beats
 

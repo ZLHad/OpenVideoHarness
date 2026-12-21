@@ -3,10 +3,19 @@
 // Barty-Bart/motion-graphics (skills/motion-broll/engine/motion.js, MIT; components/NOTICE.md): the closed-form spring,
 // one spring per change of target, the loop's residue, the content swap, the cursor's arc and the scene as a state
 // table and a timetable. Its DOM wiring is a painter here (components/spring-scene), not part of the state.
-import { clamp } from "./core.js";
+import { clamp, easeOf } from "./core.js";
 
 /** The presets: [w (rad/s), zeta]. morph for shapes, fast for UI, slow and soft for big moves, cam for the camera. */
 export const SPRINGS = { morph: [15, 0.84], fast: [27, 0.86], slow: [12.5, 0.9], soft: [10, 0.95], cam: [7.5, 1], instant: [Infinity, 1] };
+
+/** Landing-anchored camera & motion presets shared by scenes and planners. */
+export const MOTION_PRESETS = {
+  push_land: { id: "push_land", curve: "inOutCubic", peakFraction: 0.5, defaultDuration: 0.45, holdAfter: 0.35 },
+  settle_reveal: { id: "settle_reveal", curve: "outExpo", peakFraction: 0.22, defaultDuration: 0.55, holdAfter: 0.6 },
+  follow_smooth: { id: "follow_smooth", curve: "inOutSine", peakFraction: 0.5, defaultDuration: 0.65, holdAfter: 0.25 },
+  pull_hold: { id: "pull_hold", curve: "outQuint", peakFraction: 0.28, defaultDuration: 0.6, holdAfter: 0.5 },
+  snap_beat: { id: "snap_beat", curve: "inOutQuart", peakFraction: 0.45, defaultDuration: 0.32, holdAfter: 0.25 },
+};
 const easeOut3 = (x) => { x = clamp(x); return 1 - Math.pow(1 - x, 3); };
 const easeInOut5 = (x) => { x = clamp(x); return x * x * x * (x * (6 * x - 15) + 10); };
 
@@ -53,6 +62,7 @@ export function swap(t, tin, tout, o = {}) {
 }
 /** A cursor's path through keys [[t, x, y], …], eased between them on a slight arc, as a hand moves → (t) => { x, y }. */
 export function cursorPath(keys) {
+  if (!Array.isArray(keys) || !keys.length) return () => ({ x: 0, y: 0 });
   return (t) => {
     if (t <= keys[0][0]) return { x: keys[0][1], y: keys[0][2] };
     const L = keys[keys.length - 1]; if (t >= L[0]) return { x: L[1], y: L[2] };
@@ -69,6 +79,62 @@ export function presses(clicks = [], drags = []) {
   for (const [a, b] of drags) k.push([a - 0.04, 1, [45, 1]], [b, 0, [22, 0.72]]);
   k.sort((a, b) => a[0] - b[0]);
   return track(0, k);
+}
+/**
+ * Landing-anchored camera move planner (pure function). Keeps landAt fixed and computes startAt = landAt - duration,
+ * peakVelocityAt, ready-to-use cameraAt keys, and explicit boundary/read-time conflicts without moving landAt.
+ */
+export function planMove({ id = "move_1", kind = "camera", landAt, duration, from, to, preset = "push_land", minStart = null, readEndsAt = null } = {}) {
+  const p = (typeof preset === "string" && Object.hasOwn(MOTION_PRESETS, preset)) ? MOTION_PRESETS[preset] : MOTION_PRESETS.push_land;
+  const land = Number(landAt);
+  const dur = Number(duration ?? p.defaultDuration);
+  if (!Number.isFinite(land) || land < 0) throw new Error("planMove: landAt must be finite >= 0");
+  if (!Number.isFinite(dur) || dur <= 0) throw new Error("planMove: duration must be finite > 0");
+  const startAt = Number((land - dur).toFixed(6));
+  const peakVelocityAt = Number((startAt + dur * p.peakFraction).toFixed(6));
+  const holdEnd = Number((land + p.holdAfter).toFixed(6));
+  const conflicts = [];
+  let tightest = 0;
+  if (startAt < 0) conflicts.push({ kind: "before_zero", limit: 0, overlap: Number((-startAt).toFixed(6)), maxDuration: Number(land.toFixed(6)) });
+  if (minStart != null && Number.isFinite(minStart) && startAt < minStart - 1e-6) {
+    tightest = Math.max(tightest, minStart);
+    conflicts.push({ kind: "before_selection", limit: minStart, overlap: Number((minStart - startAt).toFixed(6)), maxDuration: Number(Math.max(0, land - minStart).toFixed(6)) });
+  }
+  if (readEndsAt != null && Number.isFinite(readEndsAt) && readEndsAt <= land + 1e-6 && startAt < readEndsAt - 1e-6) {
+    tightest = Math.max(tightest, readEndsAt);
+    conflicts.push({ kind: "read_overlap", limit: readEndsAt, overlap: Number((readEndsAt - startAt).toFixed(6)), maxDuration: Number(Math.max(0, land - readEndsAt).toFixed(6)) });
+  }
+  const f = Array.isArray(from) ? from : [960, 540, 1];
+  const g = Array.isArray(to) ? to : f;
+  const pad6 = (v) => [v[0] ?? 960, v[1] ?? 540, v[2] ?? 1, v[3] ?? 0, v[4] ?? 0];
+  const keys = [[Math.max(0, startAt), ...pad6(f), p.curve], [land, ...pad6(g), p.curve]];
+  const maxSafeDuration = conflicts.length ? Number(Math.max(0, land - tightest).toFixed(6)) : dur;
+  return { id, kind, preset: p.id, curve: p.curve, ease: easeOf(p.curve), startAt, peakVelocityAt, landAt: land, holdEnd, duration: dur, maxSafeDuration, conflicts, keys };
+}
+/**
+ * Smooth camera follow target derived purely from cursor keyframes [[t, x, y], …].
+ * Averages a centered look-ahead window and applies a deadzone around anchor points to filter hand jitter.
+ */
+export function followPath(keys, { deadzone = 18, lead = 0.08, samples = 5 } = {}) {
+  if (!Array.isArray(keys) || !keys.length) return () => ({ x: 0, y: 0 });
+  const cleaned = [];
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (i === 0 || i === keys.length - 1 || !cleaned.length) { cleaned.push(k); continue; }
+    const prev = cleaned[cleaned.length - 1];
+    if (Math.hypot(k[1] - prev[1], k[2] - prev[2]) >= deadzone) cleaned.push(k);
+  }
+  const path = cursorPath(cleaned);
+  const n = Math.max(1, samples | 0);
+  return (t) => {
+    let sx = 0, sy = 0;
+    for (let i = 0; i < n; i++) {
+      const u = n === 1 ? 0 : (i / (n - 1)) * 2 - 1;
+      const p = path(t + u * lead);
+      sx += p.x; sy += p.y;
+    }
+    return { x: sx / n, y: sy / n };
+  };
 }
 /** When a rising f first reaches each threshold, searched every millisecond from t0 to t1 (do it once, in setup). */
 export function crossTimes(f, t0, t1, ths) {

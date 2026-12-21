@@ -40,7 +40,7 @@ OWN_HELP_CMDS = frozenset({
     "captions", "readcheck", "review", "storyboard", "rhythm", "edit", "cover-preview", "voices",
     "mix", "recipes", "sfx", "qa", "assets", "cast", "know", "artifacts", "looks", "strategy", "breakdown",
     "concept", "components", "hf", "footage", "image", "model3d", "hdri", "bgm", "sound", "scout",
-    "ref", "web", "projects", "cancel", "peaks", "history", "av-review",
+    "ref", "web", "projects", "cancel", "peaks", "history", "av-review", "motion",
 })
 
 # Commands that append their own script -h after cmd_usage.
@@ -63,7 +63,8 @@ VALUELESS_OPTS = frozenset({
 SUBCMD_SKIP = frozenset({
     "history:save", "history:restore", "assets:add", "assets:remove", "assets:credits",
     "versions:compare", "versions:use", "footage:get", "footage:sync", "footage:frames",
-    "image:gen", "image:cutout", "bgm:pick", "sound:add", "sfx:lib", "sfx:place", "sfx:audition",
+    "image:gen", "image:cutout", "bgm:pick", "bgm:import", "beats:edit", "motion:plan", "motion:presets", "motion:audit",
+    "sound:add", "sfx:lib", "sfx:place", "sfx:audition",
     "sfx:pick", "scout:topic", "scout:channel", "scout:post", "scout:hot", "scout:add", "ref:add",
     "web:fetch", "web:shot", "concept:board", "looks:add", "strategy:add", "cast:add", "cast:frames", "hf:add",
     "components:add", "style:apply", "style:check", "style:compare", "style:gallery",
@@ -73,7 +74,7 @@ SUBCMD_SKIP = frozenset({
 PROJECT_NAME_CMDS = frozenset({
     "review", "gate", "storyboard", "rhythm", "clean", "style", "versions", "proxy", "thumbs",
     "peaks", "assets", "footage", "image", "sfx", "bgm", "ref", "scout", "web", "concept",
-    "looks", "strategy", "check", "av-review", "cancel", "history",
+    "looks", "strategy", "check", "av-review", "cancel", "history", "motion",
 })
 
 AGENT_NAMES = frozenset({
@@ -221,8 +222,10 @@ def _should_log(cmd, args):
     a1 = args[0] if args else ""
     if cmd in ("", "help", "-h", "--help", "doctor", "setup", "types", "effort", "projects",
                "activity", "know", "status", "commands", "artifacts", "words", "install-skill",
-               "sync-agents", "settings", "pack", "studio", "version", "new"):
+               "sync-agents", "settings", "pack", "studio", "version", "new", "motion"):
         return False
+    if cmd in ("bgm", "sound"):
+        return a1 in ("pick", "import", "add")
     if cmd == "style":
         return a1 not in ("", "list", "readme", "check")
     if cmd == "versions":
@@ -2211,6 +2214,8 @@ def _cmd_timeline(args, _act):
 
 
 def _cmd_beats(args, _act):
+    if args[:1] == ["edit"]:
+        return _run_py("tools/audio/beats_edit.py", args[1:])
     pkgs = ["librosa"] + (["pillow"] if "--png" in args else [])
     return _run_uv(pkgs, "tools/audio/beats.py", args)
 
@@ -2358,6 +2363,7 @@ DISPATCH = {
     "remap": lambda a, act: _simple_py("tools/audio/remap.py")(a, act, "remap"),
     "timemap": lambda a, act: _simple_py("tools/audio/time_map.py")(a, act, "timemap"),
     "beats": _cmd_beats,
+    "motion": lambda a, act: _simple_py("tools/motion_plan.py")(a, act, "motion"),
     "music": _cmd_music,
     "sfx": _cmd_sfx,
     "hf": _cmd_hf,

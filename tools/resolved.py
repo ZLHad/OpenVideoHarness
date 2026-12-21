@@ -327,18 +327,43 @@ class Doc:
             f = found[0] if found else None
         if f is None or not f.is_file():
             self.lack("beats", "no audio/*.beats.json (bin/vh beats makes one, for a film with music)")
-            return [], None
+            return [], None, None
         self.source("beats", f)
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             self.lack("beats", f"{f.name}: not JSON ({e})")
-            return [], None
+            return [], None, None
         if not isinstance(d, dict) or not isinstance(d.get("beats"), list):
             self.lack("beats", f"{f.name}: no list of beats")
-            return [], None
+            return [], None, None
         downs = {round(x, 3) for x in d.get("downbeats") or [] if num(x) is not None}
-        return self.rows("beats", d["beats"], lambda t: {"t": t, "frame": frame_at(t, fps), "downbeat": round(t, 3) in downs} if num(t) is not None else None), num(d.get("bpm"))
+        rows = self.rows("beats", d["beats"], lambda t: {"t": t, "frame": frame_at(t, fps), "downbeat": round(t, 3) in downs} if num(t) is not None else None)
+        raw_pins = d.get("pins") if isinstance(d.get("pins"), list) else []
+        pins = [{"t": float(p["t"]), "frame": frame_at(float(p["t"]), fps), "label": str(p.get("label") or "")}
+                for p in raw_pins if isinstance(p, dict) and num(p.get("t")) is not None and p["t"] >= 0]
+        raw_secs = d.get("sections") if isinstance(d.get("sections"), list) else []
+        secs = [{"name": str(s.get("name") or ""), "start": float(s["start"]), "end": float(s["end"]),
+                 "start_frame": frame_from(float(s["start"]), fps), "end_frame": frame_from(float(s["end"]), fps),
+                 **({"energy_db": float(s["energy_db"])} if num(s.get("energy_db")) is not None else {}),
+                 **({"mood": str(s["mood"])} if isinstance(s.get("mood"), str) and s["mood"] else {})}
+                for s in raw_secs if isinstance(s, dict) and num(s.get("start")) is not None and num(s.get("end")) is not None and s["end"] > s["start"]]
+        source_kind = "score" if isinstance(d.get("bars"), list) and d["bars"] else (
+            d.get("source_kind") if isinstance(d.get("source_kind"), str) else "analyzed")
+        snap_mode = d.get("snap_mode") if d.get("snap_mode") in ("beats", "free") else "beats"
+        placement = d.get("placement") if isinstance(d.get("placement"), dict) else None
+        mode = d.get("mode") if d.get("mode") in ("music_first", "picture_first") else (
+            placement.get("mode") if placement and placement.get("mode") in ("music_first", "picture_first") else None)
+        music_meta = {
+            "source_kind": source_kind,
+            "snap_mode": snap_mode,
+            "mode": mode,
+            "placement": placement,
+            "corrections": d.get("corrections") if isinstance(d.get("corrections"), dict) else None,
+            "pins": pins,
+            "sections": secs,
+        }
+        return rows, num(d.get("bpm")), music_meta
 
     # ---- events (audio/events.json, data/time.map.json, .render.json)
     def events(self, side, rate, cfr, shots):
@@ -566,7 +591,7 @@ def document(project, lang=None, words=False):
         chapters = D.part("chapters", [], D.side_chapters, film, side, rate_for_grid)
     narration = D.part("narration", [], D.narration, lang, doc, rate_for_grid, words)
     captions = D.part("captions", [], D.captions, rate_for_grid)
-    beats, bpm = D.part("beats", ([], None), D.beats, doc, rate_for_grid)
+    beats, bpm, music_meta = D.part("beats", ([], None, None), D.beats, doc, rate_for_grid)
     events = D.part("events", [], D.events, side, fps_rate, cfr, rows)
     occurrences = D.part("occurrences", [], D.occurrences, rows, doc, fps_rate, cfr)
     duration_from = "edit.json" if duration is not None else None
@@ -581,7 +606,7 @@ def document(project, lang=None, words=False):
         frames = frame_from(duration, rate_for_grid)
     return {"version": 1, "tool": "bin/vh timeline --resolved", "project": str(project), "fps": fps, "fps_rate": fps_rate, "cfr": cfr, "fps_from": fps_from, "duration": duration, "duration_from": duration_from,
             "frames": frames, "size": size, "shots_from": shots_from, "shots": rows, "chapters": chapters, "narration": narration, "captions": captions, "beats": beats, "bpm": bpm,
-            "events": events, "occurrences": occurrences, "sources": D.sources, "missing": D.missing}
+            "music": music_meta, "events": events, "occurrences": occurrences, "sources": D.sources, "missing": D.missing}
 
 
 def show(rec):

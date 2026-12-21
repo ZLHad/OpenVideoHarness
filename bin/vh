@@ -427,7 +427,7 @@ act_project() { # act_project <command> <args…>: into ACT_PROJ, the project th
   local cmd=$1 a d m n base
   ACT_PROJ=""; shift
   case "$cmd:${1:-}" in   # a subcommand is no folder and no project's name (bin/vh history save real, with a project called save)
-    history:save|history:restore|assets:add|assets:remove|assets:credits|versions:compare|versions:use|versions:audit|footage:get|footage:sync|footage:frames|image:gen|image:cutout|bgm:pick|sound:add|sfx:lib|sfx:place|sfx:audition|sfx:pick|scout:topic|scout:channel|scout:post|scout:hot|scout:add|ref:add|web:fetch|web:shot|concept:board|looks:add|strategy:add|cast:add|cast:frames|hf:add|components:add|style:apply|style:check|style:compare|style:gallery|style:register|style:readme|style:list) shift ;;
+    history:save|history:restore|assets:add|assets:remove|assets:credits|versions:compare|versions:use|versions:audit|footage:get|footage:sync|footage:frames|image:gen|image:cutout|bgm:pick|bgm:import|beats:edit|motion:presets|motion:plan|motion:audit|sound:add|sfx:lib|sfx:place|sfx:audition|sfx:pick|scout:topic|scout:channel|scout:post|scout:hot|scout:add|ref:add|web:fetch|web:shot|concept:board|looks:add|strategy:add|cast:add|cast:frames|hf:add|components:add|style:apply|style:check|style:compare|style:gallery|style:register|style:readme|style:list) shift ;;
     versions:keep) shift; case "${1:-}" in add|list|end) shift ;; esac ;;   # two words before the project
   esac
   for a in "$@"; do
@@ -446,7 +446,7 @@ act_project() { # act_project <command> <args…>: into ACT_PROJ, the project th
       d=${d%/*}
     done
   done
-  case $cmd in review|gate|storyboard|rhythm|clean|style|versions|proxy|thumbs|peaks|assets|footage|image|sfx|bgm|ref|scout|web|concept|looks|strategy|check|av-review|cancel|history) ;; *) return 0 ;; esac
+  case $cmd in review|gate|storyboard|rhythm|clean|style|versions|proxy|thumbs|peaks|assets|footage|image|sfx|bgm|ref|scout|web|concept|looks|strategy|check|av-review|cancel|history|motion) ;; *) return 0 ;; esac
   base=$(projects_base)
   for a in "$@"; do
     case $a in -*|*/*|"") continue ;; esac
@@ -1283,9 +1283,11 @@ cmd_captions() { # --media-end S: where a caption too short for its minimum may 
   fi
   on_ctrl_c env PYTHONWARNINGS=ignore "${py[@]}" "$ROOT/tools/audio/captions.py" "$proj" ${1:+--lang "$1"} ${2:+--zh-max "$2"} ${end[@]+"${end[@]}"}
 }
-cmd_beats() { # --png draws the check's picture: pillow joins librosa only then
+cmd_beats() { # edit is stdlib-only; --png draws the check's picture: pillow joins librosa only then
+  if [ "${1:-}" = edit ]; then shift; python3 "$ROOT/tools/audio/beats_edit.py" "$@"; return; fi
   local a pil=""; for a in "$@"; do [ "$a" = --png ] && pil="--with pillow"; done
   on_ctrl_c uv run -q --no-project --with librosa $pil python "$ROOT/tools/audio/beats.py" "$@"; }
+cmd_motion() { [ $# -gt 0 ] || { cmd_usage motion >&2; exit 2; }; python3 "$ROOT/tools/motion_plan.py" "$@"; }
 cmd_timeline() { [ $# -gt 0 ] || { cmd_usage timeline >&2; exit 2; }   # --resolved: one document of the whole timeline (tools/resolved.py), else the narration's checks
   case " $* " in *" --resolved "*) exec python3 "$ROOT/tools/resolved.py" "$@" ;; esac
   python3 "$ROOT/tools/audio/timeline_lint.py" "$@"; }
@@ -1364,7 +1366,7 @@ case " $* " in *" --json "*) VH_JSON=1 ;; esac
 # with --json, no python3 is said as any failure is (bin/vh doctor --json has its own record for it)
 if [ -n "$VH_JSON" ] && [ "${1:-}" != doctor ] && ! command -v python3 >/dev/null 2>&1; then vh_fail missing_tool 127 "bin/vh ${1:-}: python3 not found: most commands need it" "bin/vh doctor says how to get it"; fi
 case "${2:-}" in -h|--help)   # `bin/vh <command> -h` prints its usage instead of running it with -h as a file, project or preset name
-  case "$1" in captions|readcheck|review|storyboard|rhythm|edit|cover-preview|voices|mix|recipes|sfx|qa|assets|cast|know|artifacts|looks|strategy|breakdown|concept|components|hf|footage|image|av-review|model3d|hdri|bgm|sound|scout|ref|web|projects|cancel|peaks|history) ;;   # these print their own, fuller help
+  case "$1" in captions|readcheck|review|storyboard|rhythm|edit|cover-preview|voices|mix|recipes|sfx|qa|assets|cast|know|artifacts|looks|strategy|breakdown|concept|components|hf|footage|image|av-review|model3d|hdri|bgm|sound|scout|ref|web|projects|cancel|peaks|history|motion) ;;   # these print their own, fuller help
     tts) cmd_usage tts; echo; exec python3 "$ROOT/tools/audio/tts.py" -h ;;   # + every flag, without building the mlx-audio environment first
     pace) cmd_usage pace; echo; exec python3 "$ROOT/tools/audio/pace.py" -h ;;
     words) cmd_usage words; echo; exec python3 "$ROOT/tools/words.py" -h ;;   # + what it reads, the checks and the --json fields
@@ -1374,11 +1376,11 @@ case "${2:-}" in -h|--help)   # `bin/vh <command> -h` prints its usage instead o
     *) cmd_usage "$1" && exit 0 ;; esac ;;
 esac
 case "${1:-}" in   # the activity log: every command that works on a project (act_start finds it) but the read-only views
-  ""|help|-h|--help|setup|install-skill|settings|pack|sync-agents|types|effort|recipes|doctor|commands|status|activity|know|artifacts|projects|new|words|studio|version) ;;   # new logs once the project is made; studio hands the film to Studio, which logs its own
+  ""|help|-h|--help|setup|install-skill|settings|pack|sync-agents|types|effort|recipes|doctor|commands|status|activity|know|artifacts|projects|new|words|studio|version|motion) ;;   # new logs once the project is made; studio hands the film to Studio, which logs its own
   components) [ "${2:-}" != add ] || act_start "$@" || true ;;   # list, check and sample touch no project
   versions) case "${2:-}:${3:-}" in compare:*|use:*|keep:add|keep:end) act_start "$@" || true ;; esac ;;   # the list, audit and keep list only read
   sfx) [ "${2:-}" = search ] || act_start "$@" || true ;;   # search only reads
-  bgm|sound) case "${2:-}" in pick|add) act_start "$@" || true ;; esac ;;   # search and list only read
+  bgm|sound) case "${2:-}" in pick|import|add) act_start "$@" || true ;; esac ;;   # search and list only read
   footage) case "${2:-}" in get|sync|frames) act_start "$@" || true ;; esac ;;   # search, files and list only read
   image) case "${2:-}" in gen|cutout) act_start "$@" || true ;; esac ;;   # prices only reads
   av-review)
@@ -1403,7 +1405,7 @@ esac
 
 case "${1:-help}" in
   doctor) shift; cmd_doctor "$@" ;; setup) cmd_setup ;; types) shift; cmd_types "$@" ;;
-  tts) shift; cmd_tts "$@" ;; pace) shift; cmd_pace "$@" ;; voices) shift; cmd_voices "$@" ;; captions) shift; cmd_captions "$@" ;; timeline) shift; cmd_timeline "$@" ;; remap) shift; cmd_remap "$@" ;; timemap) shift; cmd_timemap "$@" ;; music) shift; cmd_music "$@" ;; sfx) shift; cmd_sfx "$@" ;; beats) shift; cmd_beats "$@" ;; mix) shift; cmd_mix "$@" ;; qa) shift; cmd_qa "$@" ;; mux) shift; cmd_mux "$@" ;;
+  tts) shift; cmd_tts "$@" ;; pace) shift; cmd_pace "$@" ;; voices) shift; cmd_voices "$@" ;; captions) shift; cmd_captions "$@" ;; timeline) shift; cmd_timeline "$@" ;; remap) shift; cmd_remap "$@" ;; timemap) shift; cmd_timemap "$@" ;; music) shift; cmd_music "$@" ;; sfx) shift; cmd_sfx "$@" ;; beats) shift; cmd_beats "$@" ;; motion) shift; cmd_motion "$@" ;; mix) shift; cmd_mix "$@" ;; qa) shift; cmd_qa "$@" ;; mux) shift; cmd_mux "$@" ;;
   install-skill) shift; cmd_install_skill "$@" ;;
   settings) shift; cmd_settings "$@" ;;
   pack) shift; exec python3 "$ROOT/tools/packs.py" "$@" ;;

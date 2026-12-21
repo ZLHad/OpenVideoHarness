@@ -6,8 +6,13 @@ usage: bin/vh sfx search <query> [--top 8] [--dur 0.3-2] [--where all|library|op
                   [--audition [--out f.wav]] [--json] [--offline DIR]
        bin/vh sfx pick <project> <ref> --as NAME [--used-by S03] [--json] [--offline DIR]
        bin/vh bgm search <query> [--top 8] [--len 60] [--where all|library|openverse] [--project P] [--json] [--offline DIR]
-       bin/vh bgm pick <project> <ref> [--as music] [--len 60] [--fade 1.5] [--beats f.beats.json | --no-beats] [--json]
-                  [--offline DIR]
+       bin/vh bgm pick <project> <ref> [--as music] [--start 0] [--end S | --len 60] [--fade-in 0] [--fade 1.5]
+                  [--film-start 0] [--mode music_first|picture_first] [--beats f.beats.json | --no-beats] [--replace]
+                  [--json] [--offline DIR]
+       bin/vh bgm import <project> <file> [--as music] [--start 0] [--end S | --len 60] [--fade-in 0] [--fade 1.5]
+                  [--film-start 0] [--mode music_first|picture_first] [--beats f.beats.json | --no-beats] [--replace]
+                  [--license TEXT] [--class own|cc0|...] [--origin own|download|...] [--author A] [--attribution TEXT]
+                  [--title T] [--used-by bgm] [--json]
        bin/vh sound add <file|folder …> --source NAME [--kind sfx|bgm] [--license TEXT] [--license-url U] [--class C]
                   [--author A] [--attribution TEXT] [--restrict no_resell,no_ai_train] [--json]
        bin/vh sound list [--kind sfx|bgm] [--source NAME] [--json]
@@ -290,7 +295,13 @@ def from_ref(lib, ref, kind, opener, policy, project):
     return (into_library(lib, it, kind, opener) if it else r), it
 
 
-def project_record(project, dest, lib, r, kind, used_by, by, hit=None):
+def _existing_at_path(project, dest):
+    path = ledger.rel(project, dest)
+    _, ents, _ = ledger.entries(project)
+    return next((e["record"] for e in ents if e["record"].get("path") == path and "removed" not in e["record"]), None)
+
+
+def project_record(project, dest, lib, r, kind, used_by, by, hit=None, replace=False):
     src = {k: v for k, v in (r.get("source") or {}).items() if k != "origin"}
     src.update({"origin": "library", "library": src.get("library") or lib.name})
     lic = r.get("license") or {}
@@ -298,6 +309,9 @@ def project_record(project, dest, lib, r, kind, used_by, by, hit=None):
     restr = (r.get("sound") or {}).get("restrictions")
     if restr:
         note += "; its terms forbid: " + ", ".join(restr)
+    existing = _existing_at_path(project, dest) if replace else None
+    if existing:
+        ledger.remove(project, existing["id"], why=f"replaced by {by}", by=by)
     pid = ledger.slug(dest.stem)
     _, ents, _ = ledger.entries(project)
     taken = {e["record"].get("id") for e in ents}
@@ -308,22 +322,183 @@ def project_record(project, dest, lib, r, kind, used_by, by, hit=None):
     rec, _, _ = ledger.add(project, str(dest), id=pid, kind="audio", license=lic.get("name"), license_url=lic.get("url"),
                            license_class=lic.get("class") if lic.get("by") == "given" else None, source=src, attribution=r.get("attribution"),
                            tags=[kind] + [t for t in r.get("tags") or [] if isinstance(t, str)][:6], used_by=used_by, note=note,
-                           extra={"library_id": r["id"], "library_sha256": r.get("sha256"), **({"sound": {"hit_ms": hit}} if hit is not None else {})}, by=by)
+                           extra={"library_id": r["id"], "library_sha256": r.get("sha256"), **({"sound": {"hit_ms": hit}} if hit is not None else {})},
+                           by=by)
     return rec
 
 
-def to_wav(src, dest, start=None, end=None, fade=None):
-    """A 48 kHz 16-bit WAV of src (mono or stereo as it is; more channels folded to stereo), cut at end with 8 ms off and
-    an optional fade-out of fade seconds before it."""
-    af = ["aresample=48000"]
+def _slice_bgm(project, src, dest, *, name, a, source_id, source_title, source_file=None, tool_name="bin/vh bgm pick"):
+    """Convert/slice src into audio/<name>.wav and write shifted/clipped audio/<name>.beats.json with placement metadata."""
+    start_s = float(getattr(a, "start", None) or 0.0)
+    if not math.isfinite(start_s) or start_s < 0:
+        raise Usage(f"--start {getattr(a, 'start', None)!r}: non-negative seconds")
+    end_arg = getattr(a, "end", None)
+    len_arg = getattr(a, "len", None)
+    if end_arg is not None and len_arg is not None:
+        raise Usage("give either --end or --len, not both")
+    if end_arg is not None and (not math.isfinite(end_arg) or end_arg <= start_s):
+        raise Usage(f"--end {end_arg!r}: must be greater than --start ({start_s:.3f} s)")
+    if len_arg is not None and (not math.isfinite(len_arg) or len_arg <= 0):
+        raise Usage(f"--len {len_arg!r}: positive seconds")
+    fade_in = float(getattr(a, "fade_in", None) or 0.0)
+    if not math.isfinite(fade_in) or fade_in < 0:
+        raise Usage(f"--fade-in {getattr(a, 'fade_in', None)!r}: non-negative seconds")
+    fade_out = float(a.fade) if getattr(a, "fade", None) is not None else None
+    if fade_out is not None and (not math.isfinite(fade_out) or fade_out < 0):
+        raise Usage(f"--fade {a.fade!r}: non-negative seconds")
+    film_start = float(getattr(a, "film_start", None) or 0.0)
+    if not math.isfinite(film_start) or film_start < 0:
+        raise Usage(f"--film-start {getattr(a, 'film_start', None)!r}: non-negative seconds")
+    mode = getattr(a, "mode", None) or "music_first"
+
+    grid, how = None, None
+    with tempfile.TemporaryDirectory() as tmp:
+        whole = Path(tmp) / "whole.wav"
+        to_wav(src, whole)
+        whole_d = probe(whole)[0]
+        if whole_d is None or whole_d <= 0:
+            raise Failed(f"{src}: could not probe audio duration")
+        if start_s >= whole_d - 0.05:
+            raise Usage(f"--start {start_s:.3f} s is at or past the track length ({whole_d:.3f} s)")
+        if a.beats:
+            bf = ledger.find_file(project, a.beats) or Path(a.beats)
+            try:
+                grid, how = json.loads(Path(bf).read_text(encoding="utf-8")), f"the grid in {a.beats}"
+            except (OSError, ValueError) as e:
+                raise Usage(f"--beats {a.beats}: {e}")
+        elif not a.no_beats:
+            uv = shutil.which("uv")
+            if uv:
+                b = subprocess.run([uv, "run", "-q", "--no-project", "--with", "librosa", "python",
+                                    str(HERE / "beats.py"), str(whole), str(Path(tmp) / "whole.beats.json")],
+                                   capture_output=True, text=True)
+                if b.returncode == 0:
+                    grid, how = json.loads((Path(tmp) / "whole.beats.json").read_text(encoding="utf-8")), "bin/vh beats (detected)"
+                else:
+                    say(f"  ! bin/vh beats failed ({(b.stderr or b.stdout).strip()[-160:]}): cut without a grid (--beats a grid, or --no-beats)")
+            else:
+                say("  ! bin/vh beats needs uv: cut without a grid (--beats a grid, or --no-beats)")
+        cut_end = None
+        if end_arg is not None:
+            cut_end = min(float(end_arg), whole_d)
+        elif len_arg is not None:
+            target_end = start_s + float(len_arg)
+            if target_end >= whole_d:
+                say(f"  · the track remaining is {whole_d - start_s:.1f} s: shorter than --len {len_arg}, kept to end")
+            else:
+                downs = [t for t in (grid or {}).get("downbeats", []) if isinstance(t, (int, float)) and start_s < t <= target_end + 1e-6]
+                cut_end = max(downs) if downs and (max(downs) - start_s) >= len_arg * 0.75 else target_end
+        actual_end = cut_end if cut_end is not None else whole_d
+        need_slice = start_s > 0.0 or cut_end is not None or fade_in > 0.0 or (fade_out is not None and fade_out > 0.0)
+        to_wav(
+            whole, dest,
+            start=start_s if start_s > 0.0 else None,
+            end=actual_end if need_slice else None,
+            fade_in=fade_in if fade_in > 0.0 else None,
+            fade=fade_out if (fade_out is not None and fade_out > 0.0) else None,
+        )
+    length = round(actual_end - start_s, 3)
+    placement = {
+        "source": source_id,
+        "title": source_title,
+        **({"source_file": source_file} if source_file else {}),
+        "track_in": round(start_s, 3),
+        "track_out": round(actual_end, 3),
+        "track_duration": round(whole_d, 3),
+        "film_start": round(film_start, 3),
+        "fade_in": round(fade_in, 3),
+        "fade_out": round(fade_out or 0.0, 3),
+        "mode": mode,
+    }
+    has_placement_flags = any([
+        start_s > 0.0, end_arg is not None, film_start > 0.0, fade_in > 0.0,
+        (fade_out is not None and fade_out > 0.0),
+        getattr(a, "mode", None) is not None, source_file is not None,
+    ])
+    beats_path = project / "audio" / f"{name}.beats.json"
+    if grid is not None or has_placement_flags:
+        g = {k: v for k, v in (grid or {}).items() if k not in ("bars", "notes")}
+        for k in ("beats", "downbeats"):
+            if isinstance(g.get(k), list):
+                g[k] = [round(t - start_s, 3) for t in g[k] if isinstance(t, (int, float)) and start_s - 1e-6 <= t < actual_end - 1e-6]
+            elif grid is None:
+                g[k] = []
+        for k in ("hits", "kick", "snare", "lifts"):
+            if isinstance(g.get(k), list):
+                rows = []
+                for x in g[k]:
+                    if isinstance(x, dict) and isinstance(x.get("t"), (int, float)) and start_s - 1e-6 <= x["t"] < actual_end - 1e-6:
+                        row = dict(x, t=round(float(x["t"]) - start_s, 3))
+                        if isinstance(row.get("dip"), (int, float)):
+                            row["dip"] = round(max(0.0, float(row["dip"]) - start_s), 3)
+                        rows.append(row)
+                g[k] = rows
+        if isinstance(g.get("sections"), list):
+            secs = []
+            for s in g["sections"]:
+                if isinstance(s, dict) and isinstance(s.get("start"), (int, float)) and isinstance(s.get("end"), (int, float)):
+                    sa = round(max(0.0, float(s["start"]) - start_s), 3)
+                    sb = round(min(length, float(s["end"]) - start_s), 3)
+                    if sb > sa + 1e-3:
+                        secs.append(dict(s, start=sa, end=sb))
+            g["sections"] = secs
+        if isinstance(g.get("offset"), (int, float)):
+            g["offset"] = g["beats"][0] if g.get("beats") else round(max(0.0, float(g["offset"]) - start_s), 3)
+        g["duration"] = length
+        g["source_kind"] = "analyzed" if grid is not None else "unanalysed"
+        g.setdefault("snap_mode", "beats" if g.get("beats") else "free")
+        g["mode"] = mode
+        g["placement"] = placement
+        slice_desc = f"{start_s:.3f}–{actual_end:.3f} s" if start_s > 0.0 else f"cut at {length:.3f} s"
+        g["note"] = f"{tool_name}: {how or 'no grid'}, kept {slice_desc} of {source_id}"
+        beats_path.write_text(json.dumps(g, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    elif getattr(a, "replace", False) and beats_path.is_file():
+        beats_path.unlink(missing_ok=True)
+    return {"cut": length, "grid": how, "placement": placement, "beats_file": ledger.rel(project, beats_path) if beats_path.is_file() else None}
+
+
+def to_wav(src, dest, start=None, end=None, fade_in=None, fade=None):
+    """A 48 kHz 16-bit WAV of src (mono or stereo as it is; more channels folded to stereo), optionally sliced to
+    [start, end) with sample-accurate atrim, optional fade_in / fade-out, and 8 ms anti-click edges."""
+    start_s = float(start) if start is not None else 0.0
+    if start_s < 0 or not math.isfinite(start_s):
+        raise Usage(f"--start {start!r}: non-negative seconds")
     if end is not None:
-        if fade:
-            af.append(f"afade=t=out:st={max(0.0, end - fade):.3f}:d={fade:.3f}")
-        af.append(f"afade=t=out:st={max(0.0, end - 0.008):.3f}:d=0.008")
+        end_s = float(end)
+        if not math.isfinite(end_s) or end_s <= start_s:
+            raise Usage(f"--end {end!r}: must be greater than start ({start_s:.3f} s)")
+        dur = end_s - start_s
+    else:
+        end_s = None
+        dur = None
+    af = ["aresample=48000"]
+    if start_s > 0.0 or end_s is not None:
+        trim = f"atrim=start={start_s:.3f}" + (f":end={end_s:.3f}" if end_s is not None else "")
+        af.append(f"{trim},asetpts=PTS-STARTPTS")
+    fi = float(fade_in) if fade_in is not None else 0.0
+    if fi < 0 or not math.isfinite(fi):
+        raise Usage(f"--fade-in {fade_in!r}: non-negative seconds")
+    if fi > 0:
+        fi_clamped = min(fi, dur / 2.0) if dur is not None else fi
+        af.append(f"afade=t=in:st=0:d={fi_clamped:.3f}")
+    elif start_s > 0.0:
+        af.append("afade=t=in:st=0:d=0.008")
+    fo = float(fade) if fade is not None else 0.0
+    if fo < 0 or not math.isfinite(fo):
+        raise Usage(f"--fade {fade!r}: non-negative seconds")
+    if fo > 0 and dur is None:
+        probed = probe(src)[0]
+        if probed and probed > start_s:
+            dur = probed - start_s
+    if dur is not None:
+        if fo > 0:
+            fo_clamped = min(fo, dur / 2.0)
+            af.append(f"afade=t=out:st={max(0.0, dur - fo_clamped):.3f}:d={fo_clamped:.3f}")
+        af.append(f"afade=t=out:st={max(0.0, dur - 0.008):.3f}:d=0.008")
     ch = probe(src)[1] or 2
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f".{dest.stem}.part.wav")
-    argv = ["ffmpeg", "-v", "error", "-y", "-i", str(src)] + (["-t", f"{end:.3f}"] if end is not None else []) + ["-vn", "-af", ",".join(af),
+    argv = ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", "-af", ",".join(af),
             "-c:a", "pcm_s16le"] + (["-ac", "2"] if ch > 2 else []) + [str(tmp)]
     r = subprocess.run(argv, capture_output=True, text=True)
     if r.returncode:
@@ -447,48 +622,13 @@ def cmd_pick(a, kind):
         extra = {"hit_ms": hit_ms(dest)}   # the project's copy (48 kHz): what bin/vh sfx place reads
     else:
         dest = project / "audio" / f"{name}.wav"
-        if dest.exists():
-            raise Usage(f"{ledger.rel(project, dest)} is there already: another --as, or remove it first")
-        grid, how = None, None
-        with tempfile.TemporaryDirectory() as tmp:
-            whole = Path(tmp) / "whole.wav"
-            to_wav(src, whole)
-            if a.beats:
-                bf = ledger.find_file(project, a.beats) or Path(a.beats)
-                try:
-                    grid, how = json.loads(Path(bf).read_text(encoding="utf-8")), f"the grid in {a.beats}"
-                except (OSError, ValueError) as e:
-                    raise Usage(f"--beats {a.beats}: {e}")
-            elif not a.no_beats:
-                b = subprocess.run([str(ROOT / "bin" / "vh"), "beats", str(whole), str(Path(tmp) / "whole.beats.json")], capture_output=True, text=True)
-                if b.returncode == 0:
-                    grid, how = json.loads((Path(tmp) / "whole.beats.json").read_text(encoding="utf-8")), "bin/vh beats (detected)"
-                else:
-                    say(f"  ! bin/vh beats failed ({(b.stderr or b.stdout).strip()[-160:]}): cut without a grid (--beats a grid, or --no-beats)")
-            whole_d = probe(whole)[0]
-            end = None
-            if a.len:
-                if a.len >= (whole_d or 0):
-                    say(f"  · the track is {whole_d:.1f} s: shorter than --len {a.len}, kept whole")
-                else:
-                    downs = [t for t in (grid or {}).get("downbeats", []) if isinstance(t, (int, float)) and 0 < t <= a.len + 1e-6]
-                    end = max(downs) if downs and max(downs) >= a.len * 0.75 else a.len
-            to_wav(whole, dest, end=end, fade=a.fade if end is not None else None)
-        length = end if end is not None else whole_d
-        if grid is not None:
-            g = {k: v for k, v in grid.items()}
-            for k in ("beats", "downbeats"):
-                if isinstance(g.get(k), list):
-                    g[k] = [t for t in g[k] if isinstance(t, (int, float)) and t < length - 1e-6]
-            for k in ("hits", "kick", "snare", "lifts"):
-                if isinstance(g.get(k), list):
-                    g[k] = [x for x in g[k] if isinstance(x, dict) and isinstance(x.get("t"), (int, float)) and x["t"] < length - 1e-6]
-            g["duration"] = round(length, 3)
-            g["note"] = f"bin/vh bgm pick: {how}, kept up to the cut at {length:.3f} s of {r['id']}"
-            (project / "audio" / f"{name}.beats.json").write_text(json.dumps(g, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        extra = {"cut": round(length, 3), "grid": how}
+        if dest.exists() and not getattr(a, "replace", False):
+            raise Usage(f"{ledger.rel(project, dest)} is there already: another --as, --replace, or remove it first")
+        title = (r.get("source") or {}).get("title") or Path(r["path"]).stem
+        extra = _slice_bgm(project, src, dest, name=name, a=a, source_id=r["id"], source_title=title, tool_name="bin/vh bgm pick")
     try:
-        rec = project_record(project, dest, lib, r, kind, used or (["bgm"] if kind == "bgm" else None), f"bin/vh {kind} pick", extra.get("hit_ms"))
+        rec = project_record(project, dest, lib, r, kind, used or (["bgm"] if kind == "bgm" else None),
+                             f"bin/vh {kind} pick", extra.get("hit_ms"), replace=bool(getattr(a, "replace", False)))
     except (ledger.Refused, ValueError, ledger.LedgerError) as e:
         raise Usage(f"made {ledger.rel(project, dest)}, but not registered: {e}")
     note_activity(f"picked {r['id']} → {ledger.rel(project, dest)} ({rec['license']['class']})", [project / ledger.LEDGER, dest])
@@ -502,6 +642,80 @@ def cmd_pick(a, kind):
     if a.json:
         print(json.dumps({"version": 1, "tool": f"bin/vh {kind} pick", "project": str(project), "file": ledger.rel(project, dest), "record": rec,
                           "library_record": r, **extra}, ensure_ascii=False, indent=1))
+    return 0
+
+
+def cmd_bgm_import(a):
+    """Import a user's own local audio file into a project as audio/<as>.wav + audio/<as>.beats.json + ledger record."""
+    project = A.find(a.project)
+    name = a.as_ or "music"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,40}", name):
+        raise Usage(f"--as {name!r}: letters, digits, . _ -")
+    src = ledger.find_file(project, a.file) or Path(a.file).expanduser()
+    if not src.is_file() or src.suffix.lower() not in AUDIO:
+        raise Usage(f"{a.file}: no such supported audio file ({', '.join(AUDIO)})")
+    src = src.resolve()
+    dest = project / "audio" / f"{name}.wav"
+    if dest.exists() and not a.replace:
+        raise Usage(f"{ledger.rel(project, dest)} is there already: another --as, --replace, or remove it first")
+    if a.license_class and a.license_class not in licenses.CLASSES:
+        raise Usage(f"--class {a.license_class}: one of {', '.join(licenses.CLASSES)}")
+    policy = ledger.policy_of(project)
+    origin = a.origin or "user"
+    if a.license_class:
+        cls = a.license_class
+    elif a.license or a.license_url:
+        cls, _ = licenses.classify(a.license or "", a.license_url)
+    elif origin in ("user", "self"):
+        cls = "own"
+    elif origin == "generated":
+        cls = "generated"
+    else:
+        cls = "unknown"
+    if not licenses.accepted(cls, policy[0]):
+        raise Failed(f"{src.name}: {cls}: Assets: {policy[0]} ({policy[1]}) does not take it")
+    try:
+        src_rel = src.relative_to(project.resolve()).as_posix()
+    except ValueError:
+        src_rel = None
+    title = (a.title or src.stem.replace("_", " ")).strip() or name
+    extra = _slice_bgm(
+        project, src, dest, name=name, a=a,
+        source_id=src_rel or src.name, source_title=title, source_file=src_rel, tool_name="bin/vh bgm import",
+    )
+    existing = _existing_at_path(project, dest) if a.replace else None
+    if existing:
+        ledger.remove(project, existing["id"], why="replaced by bin/vh bgm import", by="bin/vh bgm import")
+    pid = ledger.slug(dest.stem)
+    _, ents, _ = ledger.entries(project)
+    taken = {e["record"].get("id") for e in ents}
+    base, n = pid, 1
+    while pid in taken:
+        n += 1
+        pid = f"{base}-{n}"
+    used = [x.strip() for x in a.used_by.split(",") if x.strip()] if a.used_by else ["bgm"]
+    src_meta = {"origin": origin, "title": title, "retrieved": time.strftime("%Y-%m-%d")}
+    if a.author:
+        src_meta["author"] = a.author
+    if src_rel:
+        src_meta["source_file"] = src_rel
+    try:
+        rec, _, _ = ledger.add(
+            project, str(dest), id=pid, kind="audio",
+            license=a.license, license_url=a.license_url, license_class=cls,
+            source=src_meta, attribution=a.attribution, tags=["bgm", "imported"],
+            used_by=used, note=f"imported local BGM ({title})",
+            by="bin/vh bgm import",
+        )
+    except (ledger.Refused, ValueError, ledger.LedgerError) as e:
+        raise Usage(f"made {ledger.rel(project, dest)}, but not registered: {e}")
+    note_activity(f"imported {src.name} → {ledger.rel(project, dest)} ({rec['license']['class']})", [project / ledger.LEDGER, dest])
+    say(f"imported {src.name} → {ledger.rel(project, dest)} · {rec['license']['class']} · on record as {rec['id']} · {extra['cut']:.3f} s ({extra['grid'] or 'no grid'})")
+    if a.json:
+        print(json.dumps({
+            "version": 1, "tool": "bin/vh bgm import", "project": str(project),
+            "file": ledger.rel(project, dest), "record": rec, **extra,
+        }, ensure_ascii=False, indent=1))
     return 0
 
 
@@ -621,13 +835,39 @@ def parser():
         p.add_argument("--as", dest="as_")
         p.add_argument("--used-by")
         if kind == "bgm":
+            p.add_argument("--start", type=float)
+            p.add_argument("--end", type=float)
             p.add_argument("--len", type=float)
+            p.add_argument("--fade-in", type=float)
             p.add_argument("--fade", type=float)
+            p.add_argument("--film-start", type=float)
+            p.add_argument("--mode", choices=("music_first", "picture_first"))
             p.add_argument("--beats")
             p.add_argument("--no-beats", action="store_true")
+            p.add_argument("--replace", action="store_true")
         p.add_argument("--lib")
         p.add_argument("--offline")
         p.add_argument("--json", action="store_true")
+        if kind == "bgm":
+            p = g.add_parser("import", prog="bin/vh bgm import")
+            p.add_argument("project")
+            p.add_argument("file")
+            p.add_argument("--as", dest="as_")
+            p.add_argument("--start", type=float)
+            p.add_argument("--end", type=float)
+            p.add_argument("--len", type=float)
+            p.add_argument("--fade-in", type=float)
+            p.add_argument("--fade", type=float)
+            p.add_argument("--film-start", type=float)
+            p.add_argument("--mode", choices=("music_first", "picture_first"))
+            p.add_argument("--beats")
+            p.add_argument("--no-beats", action="store_true")
+            p.add_argument("--replace", action="store_true")
+            p.add_argument("--origin", choices=ledger.ORIGINS, default="user")
+            for flag in ("--license", "--license-url", "--author", "--attribution", "--title", "--used-by"):
+                p.add_argument(flag)
+            p.add_argument("--class", dest="license_class")
+            p.add_argument("--json", action="store_true")
     g = top.add_parser("sound", prog="bin/vh sound").add_subparsers(dest="cmd")
     p = g.add_parser("add", prog="bin/vh sound add")
     p.add_argument("paths", nargs="+")
@@ -661,6 +901,8 @@ def main(argv):
     try:
         if a.group == "sound":
             return cmd_add(a) if a.cmd == "add" else cmd_list(a)
+        if a.group == "bgm" and a.cmd == "import":
+            return cmd_bgm_import(a)
         return cmd_search(a, a.group) if a.cmd == "search" else cmd_pick(a, a.group)
     except (Usage, A.Usage) as e:
         print(f"bin/vh {a.group} {a.cmd}: {e}", file=sys.stderr)

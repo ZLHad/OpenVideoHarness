@@ -232,13 +232,23 @@
      "items": {
       "type": "object",
       "required": ["name", "label", "start", "end"],
-      "properties": {"name": {"type": "string"}, "label": {"type": "string"}, "start": {"type": "number"}, "end": {"type": "number"}}
+      "properties": {"name": {"type": "string"}, "label": {"type": "string"}, "start": {"type": "number"}, "end": {"type": "number"}, "energy_db": {"type": ["number", "null"]}, "mood": {"type": "string"}}
      }
     },
     "hits": {
      "type": "array",
      "items": {"type": "object", "required": ["t", "part"], "properties": {"t": {"type": "number"}, "part": {"type": "string"}, "id": {"type": "string"}}}
     },
+    "downbeats": {"type": "array", "items": {"type": "number"}},
+    "pins": {
+     "type": "array",
+     "items": {"type": "object", "required": ["t", "label"], "properties": {"t": {"type": "number"}, "label": {"type": "string"}}}
+    },
+    "source_kind": {"type": ["string", "null"]},
+    "snap_mode": {"type": ["string", "null"]},
+    "mode": {"type": ["string", "null"]},
+    "placement": {"type": ["object", "null"]},
+    "corrections": {"type": ["object", "null"]},
     "audio": {"type": "string"},
     "roll": {"type": "string"},
     "beats": {"type": "string"}
