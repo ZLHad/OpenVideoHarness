@@ -15,7 +15,7 @@ recorded), the version it follows (`from`: the one it replaced at its path, or t
 it changed (a render: the whole film; a patch: its frames and seconds, the frames drawn again to the keyframes, and the
 shots and chapters they cross), an optional --note, and the check record of that file once there is one.
   list      the versions, oldest first; --json: {"version": 1, "project", "record", "keep", "current": {film: id},
-            "kept_bytes", "versions": [...]} (docs/project-format.md, 版本, has every field)
+            "kept_bytes", "stamp", "last_switch", "keeps": [...], "versions": [...], "events": [...]} (docs/project-format.md, 版本, has every field)
   compare   the frame shown at --t seconds in each of two versions (decoded from the encoded films, so both carry x264's
             loss: the PSNR says how far apart the two films are there, not how far apart the pages draw), side by side
             (vA left) or, with --wipe, vA left of the line and vB right of it (at 0.5 of the width by default), each side
@@ -774,6 +774,16 @@ def listing_stamp(project, r):
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
 
 
+def open_keeps_summary(project):
+    """Open keeps from .ovh/keeps.json as compact summaries for clients, or None when the record cannot be read."""
+    import keeps
+    try:
+        ks = keeps.open_keeps(project)
+    except (ValueError, OSError):
+        return None
+    return [{k: x.get(k) for k in ("id", "film", "track", "seconds", "version", "lasts", "said")} for x in ks]
+
+
 def listing(project):
     r = read(project)
     reconcile(project, r)
@@ -788,7 +798,7 @@ def listing(project):
     last_use = next((ev for ev in reversed(events) if isinstance(ev, dict) and ev.get("event") == "use"), None)
     return {"version": 1, "project": str(project), "record": rel(project, store(project) / RECORD), "keep": keep_count(),
             "current": cur, "kept_bytes": kept, "stamp": listing_stamp(project, r), "last_switch": last_use,
-            "versions": vs, "events": events}
+            "keeps": open_keeps_summary(project), "versions": vs, "events": events}
 
 
 def changed_words(v):

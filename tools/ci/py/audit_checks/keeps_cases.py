@@ -31,6 +31,11 @@ def versions(*args, code=0, js=True):
     return None if r is None else json.loads(r.stdout) if js else r.stdout
 
 
+def status_json():
+    r = run([sys.executable, str(ROOT / "tools" / "status.py"), str(P), "--json", "--light"])
+    return None if r is None else json.loads(r.stdout)
+
+
 def expect(name, cond):
     if not cond:
         bad.append(name)
@@ -74,6 +79,16 @@ if k1 and k2 and k3:
            and rec["next"] == 4 and [x["id"] for x in rec["keeps"]] == ["k1", "k2", "k3"])
 L = versions("keep", "list", str(P))
 expect("keep list: the three open keeps", L and [k["id"] for k in L["keeps"]] == ["k1", "k2", "k3"])
+Vlist = versions(str(P))
+S = status_json()
+vs_schema = schemalite.load(ROOT / "tools" / "schemas" / "output" / "versions.schema.json")
+st_schema = schemalite.load(ROOT / "tools" / "schemas" / "output" / "status.schema.json")
+expect("versions --json and status --json expose active open keeps (interface 16)",
+       Vlist and S and [k["id"] for k in (Vlist.get("keeps") or [])] == ["k1", "k2", "k3"]
+       and (S.get("versions") or {}).get("keeps") == Vlist.get("keeps")
+       and not schemalite.problems(vs_schema, Vlist) and not schemalite.undeclared(vs_schema, Vlist)
+       and not schemalite.problems(st_schema, S)
+       and not [u for u in schemalite.undeclared(st_schema, S) if u.startswith("$.versions")])
 
 # held against the cuts
 r = versions("audit", str(P), "v1", "v2", "--span", "1.4-1.6")
@@ -245,6 +260,10 @@ versions("keep", "add", str(P), "v2", "--track", "sound", "--said", "原声以�
 L1, L2 = versions("keep", "list", str(P)), versions("keep", "list", str(P), "--all")
 expect("keep list: open ones; --all: all of them", L1 and L2 and [k["id"] for k in L1["keeps"]] == ["k1", "k5"]
        and [(k["id"], k["state"]) for k in L2["keeps"]] == [("k1", "open"), ("k2", "ended"), ("k3", "ended"), ("k4", "ended"), ("k5", "open")])
+Vopen, Sopen = versions(str(P)), status_json()
+expect("versions --json and status --json omit ended keeps",
+       Vopen and Sopen and [k["id"] for k in (Vopen.get("keeps") or [])] == ["k1", "k5"]
+       and (Sopen.get("versions") or {}).get("keeps") == Vopen.get("keeps"))
 r = versions("audit", str(P), "v1", "v2", "--span", "1.4-1.6")
 expect(f"audit: an ended keep is not held against B: {statuses(r)}", statuses(r) == {"k1": "held", "k5": "held"})
 
@@ -305,10 +324,12 @@ expect(f"a keep with no version: audit compares the cuts, and says which keeps h
 r = run([sys.executable, str(ROOT / "tools" / "keeps.py"), "_for", str(P), str(P / "out" / "film.mp4")], code=2)
 expect("a keep with no version: patch's question is refused, saying why", r and "k1 has no version" in r.stderr)
 L = versions(str(P))
+Sbad = status_json()
 go, note = clean.versions_to_go(P, 0, [])
 held, hnote = clean.held_files(P)
-expect(f"a keep with no version: versions still lists, clean takes nothing from out/versions and no render: {note} {hnote}",
-       L and len(L["versions"]) == 4 and go == [] and "keeps.json" in (note or "") and held is None and "keeps.json" in (hnote or ""))
+expect(f"a keep with no version: versions still lists, keeps is null, clean takes nothing from out/versions and no render: {note} {hnote}",
+       L and len(L["versions"]) == 4 and L["keeps"] is None and Sbad and (Sbad.get("versions") or {}).get("keeps") is None
+       and go == [] and "keeps.json" in (note or "") and held is None and "keeps.json" in (hnote or ""))
 a = cleaning()
 expect(f"a keep with no version: clean lists no render and no version, and says why: {a[-600:]}", "  renders (" not in a and "  versions (" not in a and "k1 has no version" in a)
 said = []
@@ -319,6 +340,9 @@ expect(f"a keeps record that cannot be read: pruning takes nothing and says why:
 f.write_text("{not json", encoding="utf-8")
 r = versions("keep", "list", str(P), code=2)
 expect("a keeps record that is not JSON: invalid", r and (r.get("error") or {}).get("code") == "invalid")
+Ljson, Sjson = versions(str(P)), status_json()
+expect("a keeps record that is not JSON: versions and status still list with keeps: null",
+       Ljson and Ljson["keeps"] is None and Sjson and (Sjson.get("versions") or {}).get("keeps") is None)
 f.write_text(whole, encoding="utf-8")
 # Two unrelated films can have identical size and time. Make real save-as commits, then break only the middle
 # entry. The first cut stays held throughout. A patch checks its source and audit checks the target independently.
