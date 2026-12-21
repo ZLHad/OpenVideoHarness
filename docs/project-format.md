@@ -435,6 +435,15 @@ JSON 的格式：
 
 反过来也有一处：`tools/standing.py` 的 `in_studio` 判断一个 agent 是不是 Studio 自己那一列起的。Studio 给它起的 agent 设环境变量 `OVH_STUDIO_AGENT=1`，`bin/vh` 记一次运行时把它记进那次运行的 `agent`（`"studio": true`），这里先认它。还没设这个变量的 Studio，照旧靠 agent 的父进程里有没有 `tools/desk/desk.py` 来认（这样的 Studio 要在 `tools/desk/` 下运行），这条老认法再留一个版本。
 
+## 音乐选段、人耳校拍与到位锚定 Motion 规划（interface 17）
+
+客户端通过 `bin/vh version --json` 的 `interface >= 17` 判断以下配乐与 Motion 联动能力：
+
+- **本地音乐导入与乐句裁切**：`bin/vh bgm import <项目> <文件>` 与 `bin/vh bgm pick` 支持 `--start`、`--end`、`--fade-in`、`--fade`、`--film-start`、`--mode music_first|picture_first` 与 `--replace`。切片生成的 `audio/<as>.beats.json` 保留 `source_kind`（`analyzed` / `score` / `unanalysed`）、`snap_mode`（`beats` / `free`）、`mode`、`sections`（纯 numpy 能量起伏段落 `name`/`start`/`end`/`energy_db`/`mood`）以及 `placement`（`source`、`title`、可选项目内原轨 `source_file`、`track_in`、`track_out`、`track_duration`、`film_start`、`fade_in`、`fade_out`、`mode`）。
+- **人耳校拍与强调拍**：`bin/vh beats edit <beats.json>`（纯标准库，原子落盘并持文件锁）支持 `--shift`、`--half-beat`、`--downbeat-phase 0..3`、`--pin T[:LABEL]`、`--unpin T`、`--clear-pins`、`--snap-mode beats|free`、`--mode music_first|picture_first` 及 `placement` 更新；若节拍表来自乐谱（含 `bars`），同步偏移 `bars` 与 `downbeats` 以维持 `MusicClock` 一致性。
+- **统一时间线透出**：`bin/vh timeline <项目> --resolved --json` 新增可选 `music` 对象（`source_kind`、`snap_mode`、`mode`、`placement`、`corrections`、`pins`、`sections`），`tools/project_reader.py` 同步返回 `downbeats`、`pins`、`placement`、`corrections`、`mode`、`snap_mode` 与 `source_kind`。
+- **到位锚定 Motion 规划与局部 ROI 核查**：`bin/vh motion presets --json` 返回内置运动预设（`push_land`、`settle_reveal`、`follow_smooth`、`pull_hold`、`snap_beat`）；`bin/vh motion plan <项目> --land S --duration D` 固定到位时刻（仅在显式传 `--snap-beat` 且非 `free` 模式时吸附到最近的钉拍或重拍），计算帧精确起动/速度峰值/到位时刻，并自动检查镜头边界、前置字幕/旁白读时与 `.ovh/keeps.json` 保留项冲突；`bin/vh motion audit <clip> --at S [--roi x,y,w,h] --json` 核查目标区域是否在到位前真正运动并在到位后停稳。
+
 ## 现在还没有的
 
 这些是故意没做的，不要指望它们：

@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "interface": 16,
-  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, gate --confirm, status.review.plan versioned plan rounds in artifacts read, and pace --listen. 11: new --samples lists built-in showcases and new --sample starts a project with editable shots. 12: versions audit compares two cuts and binds review copies to the verified source bytes. 13: versions keep records protected picture ranges or sound, and versions audit reports keeps. 14: timeline --resolved adds fps_rate, cfr, events and occurrences; feedback items support structured anchor and ref. 15: editable project snapshots in .ovh/snapshots/ bound to rendered versions, versions --json and status.versions report snapshot/editable/stamp/last_switch, and versions use adds --project, --video-only, --expect-current, --expect-stamp, --snapshot and --json. 16: versions --json and status.versions expose active open keeps (keeps, or null when .ovh/keeps.json cannot be read).",
+  "interface": 17,
+  "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, gate --confirm, status.review.plan versioned plan rounds in artifacts read, and pace --listen. 11: new --samples lists built-in showcases and new --sample starts a project with editable shots. 12: versions audit compares two cuts and binds review copies to the verified source bytes. 13: versions keep records protected picture ranges or sound, and versions audit reports keeps. 14: timeline --resolved adds fps_rate, cfr, events and occurrences; feedback items support structured anchor and ref. 15: editable project snapshots in .ovh/snapshots/ bound to rendered versions, versions --json and status.versions report snapshot/editable/stamp/last_switch, and versions use adds --project, --video-only, --expect-current, --expect-stamp, --snapshot and --json. 16: versions --json and status.versions expose active open keeps (keeps, or null when .ovh/keeps.json cannot be read). 17: bgm import and phrase slicing (--start/--end/--fade-in/--film-start/--mode/--replace), beats energy sections and beats edit (half-beat/shift/phase/pin/snap-mode/mode), timeline --resolved music metadata, and motion presets/plan/audit.",
   "stages": [
     {
       "id": "env",
@@ -906,10 +906,16 @@
           ]
         },
         {
-          "synopsis": "bgm pick <project> <ref> [--as music] [--len 60] [--fade 1.5] [--beats f.json | --no-beats] [--json]",
+          "synopsis": "bgm pick <project> <ref> [--as music] [--start 0] [--end S | --len 60] [--fade-in 0] [--fade 1.5] [--film-start 0] [--mode music_first|picture_first] [--beats f.json | --no-beats] [--replace] [--json]",
           "text": [
-            "into audio/<as>.wav, 48 kHz, cut at the last downbeat before --len (8 ms off at the cut, --fade before it), with",
-            "<as>.beats.json up to the cut (detected beats: check them before cutting hard); on record with the site's credit"
+            "into audio/<as>.wav, 48 kHz, sliced to [start, end) or cut at the last downbeat before --len (8 ms off at cuts), with",
+            "<as>.beats.json shifted to the cut and placement metadata; on record with the site's credit"
+          ]
+        },
+        {
+          "synopsis": "bgm import <project> <file> [--as music] [--start 0] [--end S | --len 60] [--fade-in 0] [--fade 1.5] [--film-start 0] [--mode music_first|picture_first] [--beats f.json | --no-beats] [--replace] [--class own] [--json]",
+          "text": [
+            "import a local music file directly into audio/<as>.wav + <as>.beats.json with phrase placement and assets/ledger.json record"
           ]
         }
       ],
@@ -920,7 +926,11 @@
         },
         {
           "name": "pick",
-          "summary": "one into the project, cut on a downbeat, on record"
+          "summary": "one into the project, sliced or cut on a downbeat, on record"
+        },
+        {
+          "name": "import",
+          "summary": "a local music file directly into the project with placement and beat map"
         }
       ]
     },
@@ -1960,11 +1970,12 @@
     },
     {
       "name": "beats",
-      "summary": "A beat grid (bpm, offset, beats, downbeats), hits, kick and snare accents and candidate lifts, from an audio file.",
-      "when": "a film cut to a given track",
+      "summary": "A beat grid (bpm, offset, beats, downbeats), structural sections, hits, kick and snare accents, candidate lifts, and in-place human beat calibration.",
+      "when": "a film cut to a given track or calibrating beat/downbeat pins by ear",
       "stages": ["4"],
       "reads": [
-        "<audio>"
+        "<audio>",
+        "<project>/audio/*.beats.json (edit)"
       ],
       "writes": [
         "[out.json], else <audio stem>.beats.json"
@@ -1973,7 +1984,7 @@
         {
           "synopsis": "beats <audio> [out.json] [--lift-window 2] [--lift-dip 6]",
           "text": [
-            "beat grid (bpm, offset, beats, downbeats) + hits, kick/snare accents (librosa),",
+            "beat grid (bpm, offset, beats, downbeats) + structural energy sections + hits, kick/snare accents (librosa),",
             "+ lifts: candidate \"breath, then the hit\" points (a dip in the level, then a downbeat or a strong hit)"
           ]
         },
@@ -1983,6 +1994,64 @@
             "is the grid on the beat? where the kicks fall within it: half a beat off is \"locked to the off-beat\" (exit 1), with",
             "the shift; --png: eight bars under 120 Hz with the grid and the kicks over them"
           ]
+        },
+        {
+          "synopsis": "beats edit <beats.json> [--shift S] [--half-beat] [--downbeat-phase 0..3] [--pin T[:LABEL]] [--unpin T] [--snap-mode beats|free] [--mode music_first|picture_first] [--json]",
+          "text": [
+            "save human beat corrections, pinned emphasis moments, snap mode and music placement in place (stdlib only)"
+          ]
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "edit",
+          "summary": "calibrate a beat grid, pin emphasis beats, or set snap/workflow mode in place"
+        }
+      ]
+    },
+    {
+      "name": "motion",
+      "summary": "Landing-anchored motion presets, music-linked camera/move timing with read-time and keep conflict checks, and ROI arrival audits.",
+      "when": "planning or revising camera/motion timing against a locked landing moment, beat map, read-times and active keeps",
+      "stages": ["3", "6", "7"],
+      "reads": [
+        "<project>/audio/*.beats.json",
+        "<project>/.ovh/keeps.json",
+        "<clip> (audit)"
+      ],
+      "writes": [],
+      "usage": [
+        {
+          "synopsis": "motion presets [--json]",
+          "text": [
+            "list built-in landing-anchored motion presets (push_land, settle_reveal, follow_smooth, pull_hold, snap_beat)"
+          ]
+        },
+        {
+          "synopsis": "motion plan <project> --land S --duration D [--preset push_land] [--from-duration D0] [--min-start S] [--target ID] [--snap-beat] [--json]",
+          "text": [
+            "compute start, peak-velocity and landing times/frames anchored on --land, checking shot, read-time and keep conflicts"
+          ]
+        },
+        {
+          "synopsis": "motion audit <clip> --at S [--window 0.4] [--settle 0.25] [--roi x,y,w,h] [--json]",
+          "text": [
+            "verify arrival and post-landing settle inside an optional ROI so background flashes cannot spoof target motion"
+          ]
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "presets",
+          "summary": "list built-in motion feel presets"
+        },
+        {
+          "name": "plan",
+          "summary": "plan a landing-anchored move with beat, read-time and keep conflict checks"
+        },
+        {
+          "name": "audit",
+          "summary": "check target arrival and settle inside a clip or ROI"
         }
       ]
     },

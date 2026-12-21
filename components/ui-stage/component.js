@@ -6,7 +6,7 @@
 // state(params, t) is a function of t and the params only; canvas() draws it into a 2D canvas, build() + dom() move DOM
 // elements (the DOM painter can tilt the capture in 3D). Rewritten from the typing, keyboard and interface player of a
 // 2026-11 tutorial film made with this repository.
-import { clamp, hash, lerp, seg, ease } from "../lib/core.js";
+import { clamp, hash, lerp, seg, ease, easeOf } from "../lib/core.js";
 import { cursorPath, presses } from "../lib/motion.js";
 
 export const defaults = {
@@ -84,25 +84,63 @@ const plans = (p) => {   // lines in the order they begin: the caret and the scr
   return p.lines.map((l, i) => planLine(l, i, p.seed));
 };
 
-/** What the scene sounds like, from the params alone: [{ t, kind }] (key, space, enter, paste, line, click, drag, step),
- *  in time order, for the sound pass (audio/events.json). */
+/** What the scene sounds like, from the params alone: [{ t, kind, id? }] (key, space, enter, paste, line, click, drag, step),
+ *  in time order, for the sound pass (audio/events.json). Click entries may be a number t or { id, t }. */
 export function events(params) {
   const p = opts(params), ev = [];
   plans(p).forEach((pl) => {
     if (pl.how === "print") ev.push({ t: pl.at, kind: "line" });
     for (const [t, k] of pl.keys) if (k !== "⌘") ev.push({ t, kind: k === " " ? "space" : k === "⏎" ? "enter" : pl.how === "paste" ? "paste" : "key" });
   });
-  const c = p.cursor; if (c) { (c.clicks || []).forEach((t) => ev.push({ t, kind: "click" })); (c.drags || []).forEach(([a]) => ev.push({ t: a, kind: "drag" })); }
+  const c = p.cursor;
+  if (c) {
+    (c.clicks || []).forEach((item) => {
+      if (typeof item === "number") ev.push({ t: item, kind: "click" });
+      else if (item && typeof item === "object" && Number.isFinite(item.t)) ev.push({ ...(item.id ? { id: String(item.id) } : {}), t: item.t, kind: item.kind || "click" });
+    });
+    (c.drags || []).forEach(([a]) => ev.push({ t: a, kind: "drag" }));
+  }
   p.steps.forEach(([t]) => ev.push({ t, kind: "step" }));
   return ev.sort((a, b) => a.t - b.t);
 }
 
+/** Extract camera motion spans (startAt, peakAt, landAt) from stage/capture camera keyframes for timeline & audio sync. */
+export function motionCues(params) {
+  const p = opts(params), out = [];
+  const collect = (keys, space) => {
+    if (!Array.isArray(keys) || keys.length < 2) return;
+    for (let i = 0; i + 1 < keys.length; i++) {
+      const a = keys[i], b = keys[i + 1];
+      if (!Array.isArray(a) || !Array.isArray(b) || !Number.isFinite(a[0]) || !Number.isFinite(b[0]) || b[0] <= a[0]) continue;
+      const moved = (a[1] !== b[1]) || (a[2] !== b[2]) || (a[3] !== b[3]) || ((a[4] ?? 0) !== (b[4] ?? 0)) || ((a[5] ?? 0) !== (b[5] ?? 0));
+      if (!moved) continue;
+      const curve = typeof b[6] === "string" ? b[6] : (typeof a[6] === "string" ? a[6] : "inOutCubic");
+      const pf = curve === "outExpo" ? 0.22 : curve === "outQuint" ? 0.28 : curve === "inOutQuart" ? 0.45 : 0.5;
+      out.push({
+        id: `${space}_move_${i + 1}`,
+        space,
+        startAt: a[0],
+        peakAt: Number((a[0] + (b[0] - a[0]) * pf).toFixed(4)),
+        landAt: b[0],
+        curve,
+        fromZoom: a[3] ?? 1,
+        toZoom: b[3] ?? 1,
+      });
+    }
+  };
+  collect(p.camera, "stage");
+  if (p.capture && Array.isArray(p.capture.camera)) collect(p.capture.camera, "capture");
+  return out.sort((a, b) => a.startAt - b.startAt);
+}
+
 // ── cameras ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-/** A camera's keys [[t, cx, cy, zoom, rx, ry]] at t: eased between keys (inOutCubic), held after the last. */
+/** A camera's keys [[t, cx, cy, zoom, rx?, ry?, curve?]] at t: eased between keys (default inOutCubic), held after the last. */
 export function cameraAt(keys, t, fit) {
   if (!keys || !keys.length) return { ...fit };
   let i = 0; while (i + 1 < keys.length && t >= keys[i + 1][0]) i++;
-  const a = keys[i], b = keys[Math.min(i + 1, keys.length - 1)], u = a === b || t <= a[0] ? 0 : io(seg(t, a[0], b[0]));
+  const a = keys[i], b = keys[Math.min(i + 1, keys.length - 1)];
+  const curve = easeOf(b[6] ?? a[6], io);
+  const u = a === b || t <= a[0] ? 0 : curve(seg(t, a[0], b[0]));
   const v = (j, d) => lerp(a[j] ?? d, b[j] ?? d, u);
   return { cx: v(1, fit.cx), cy: v(2, fit.cy), z: v(3, fit.z), rx: v(4, 0), ry: v(5, 0) };
 }
@@ -198,8 +236,9 @@ export function state(params, t) {
   // the cursor, through its space's camera
   const cu = p.cursor;
   if (cu && cu.keys && cu.keys.length) {
-    const pt = cursorPath(cu.keys)(t), pr = presses(cu.clicks || [], cu.drags || [])(t), [x, y] = project(st, pt.x, pt.y, cu.space || "stage");
-    const rings = (cu.clicks || []).map((c0) => t - c0).filter((d) => d >= 0 && d < RING).map((d) => ({ r: 14 + 70 * out(d / RING), a: 0.9 * (1 - d / RING) }));
+    const clickTimes = (cu.clicks || []).map((c0) => (typeof c0 === "number" ? c0 : c0 && Number.isFinite(c0.t) ? c0.t : null)).filter((x) => x != null);
+    const pt = cursorPath(cu.keys)(t), pr = presses(clickTimes, cu.drags || [])(t), [x, y] = project(st, pt.x, pt.y, cu.space || "stage");
+    const rings = clickTimes.map((c0) => t - c0).filter((d) => d >= 0 && d < RING).map((d) => ({ r: 14 + 70 * out(d / RING), a: 0.9 * (1 - d / RING) }));
     st.cursor = { x, y, press: clamp(pr), rings, size: cu.size || 74 };
   }
   return st;

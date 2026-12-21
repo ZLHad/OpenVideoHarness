@@ -10,6 +10,8 @@ grid is off (usable as a gate), 0 otherwise. A grid file given (an outside track
 checked; without one, the track's own is tracked first. --png: eight bars from the first downbeat, the track under
 120 Hz with the grid (beats grey, downbeats dark) and the kicks (red) over it, to see what the numbers say.
 Output: {"bpm","offset","beats":[s…],"downbeats":[s…],"duration","note",
+         "source_kind":"analyzed","snap_mode":"beats",
+         "sections":[{"name","start","end","energy_db","mood"}…],     structural energy arc
          "hits":[{"t","strength"}…],                                   every onset peak (any instrument)
          "kick":[{"t","strength"}…], "snare":[{"t","strength"}…],      drums only (omitted with --no-drums)
          "lifts":[{"t","dip","depth_db","rise_db","strength","on"}…]}  candidate "breath, then the hit" points
@@ -95,6 +97,96 @@ def lifts(y, sr, events, window=LIFT["window"], dip_db=LIFT["dip"]):
         out.append({"t": round(t, 3), "dip": round(k * H, 3), "depth_db": round(depth, 1), "rise_db": round(rise, 1),
                     "strength": round(s, 3), "on": ev.get("on", [])})
     return out
+
+def sections(y, sr, downbeats=None, min_sec=3.0, max_sections=6):
+    """Structural energy-arc sections for an external music track (numpy only: works without librosa).
+    Returns [{"name", "start", "end", "energy_db", "mood"}] covering [0, duration]."""
+    dur = round(len(y) / sr, 3) if sr and len(y) else 0.0
+    if dur <= 0.0:
+        return []
+    hop = 0.25
+    L = level(y, sr, win=1.0, hop=hop)
+    if len(L) == 0:
+        return [{"name": "main", "start": 0.0, "end": dur, "energy_db": -60.0, "mood": "steady"}]
+    if dur < 2.0 * min_sec or len(L) < 8:
+        med = round(float(np.median(L)), 1)
+        return [{"name": "main", "start": 0.0, "end": dur, "energy_db": med, "mood": "steady"}]
+    # Step-contrast novelty between a trailing and leading window (2.5 s each)
+    hw = max(3, min(int(round(2.5 / hop)), len(L) // 4))
+    novelty = np.zeros(len(L), dtype=float)
+    for i in range(hw, len(L) - hw):
+        left = float(np.median(L[i - hw:i]))
+        right = float(np.median(L[i:i + hw]))
+        novelty[i] = abs(right - left)
+    # Pick non-overlapping local peaks separated by >= min_sec with meaningful energy shift (>= 3.0 dB)
+    min_gap = max(1, int(round(min_sec / hop)))
+    cand = []
+    for i in range(min_gap, len(L) - min_gap):
+        if novelty[i] < 3.0:
+            continue
+        w0, w1 = max(0, i - min_gap // 2), min(len(L), i + min_gap // 2 + 1)
+        if novelty[i] >= float(np.max(novelty[w0:w1])) - 1e-9:
+            cand.append((novelty[i], i))
+    cand.sort(key=lambda x: (-x[0], x[1]))
+    chosen = []
+    for _score, idx in cand:
+        if len(chosen) >= max_sections - 1:
+            break
+        if all(abs(idx - c) >= min_gap for c in chosen):
+            chosen.append(idx)
+    chosen.sort()
+    downs = sorted(float(d) for d in (downbeats or []) if isinstance(d, (int, float)) and 0.0 < d < dur)
+    bounds = [0.0]
+    for idx in chosen:
+        t = idx * hop
+        if downs:
+            near = min(downs, key=lambda d: abs(d - t))
+            if abs(near - t) <= 0.65 and near - bounds[-1] >= min_sec * 0.75 and dur - near >= min_sec * 0.75:
+                t = near
+        t = round(t, 3)
+        if t - bounds[-1] >= min_sec * 0.6 and dur - t >= min_sec * 0.6:
+            bounds.append(t)
+    bounds.append(dur)
+    # Measure per-section median energy and assign honest structural names + moods
+    raw_secs = []
+    for a, b in zip(bounds[:-1], bounds[1:]):
+        ia, ib = int(round(a / hop)), max(int(round(a / hop)) + 1, int(round(b / hop)))
+        seg_l = L[min(ia, len(L) - 1):min(ib, len(L))]
+        e_db = round(float(np.median(seg_l)) if len(seg_l) else -60.0, 1)
+        raw_secs.append({"start": round(a, 3), "end": round(b, 3), "energy_db": e_db})
+    overall_med = float(np.median([s["energy_db"] for s in raw_secs]))
+    max_e = max(s["energy_db"] for s in raw_secs)
+    min_e = min(s["energy_db"] for s in raw_secs)
+    spread = max_e - min_e
+    used_names = {}
+    out = []
+    n_secs = len(raw_secs)
+    for i, s in enumerate(raw_secs):
+        rel_db = s["energy_db"] - overall_med
+        prev_e = raw_secs[i - 1]["energy_db"] if i > 0 else s["energy_db"]
+        next_e = raw_secs[i + 1]["energy_db"] if i + 1 < n_secs else s["energy_db"]
+        if n_secs == 1:
+            base, mood = "main", "steady"
+        elif i == 0 and (rel_db <= -2.0 or next_e - s["energy_db"] >= 3.0):
+            base, mood = "intro", "calm"
+        elif i == n_secs - 1 and (rel_db <= -2.0 or prev_e - s["energy_db"] >= 3.0):
+            base, mood = "outro", "calm"
+        elif spread >= 3.0 and abs(s["energy_db"] - max_e) < 0.8 and (rel_db >= 1.5 or s["energy_db"] - min_e >= 3.5):
+            base, mood = "climax", "energetic"
+        elif rel_db <= -2.5:
+            base, mood = "break", "calm"
+        elif next_e - s["energy_db"] >= 2.5 and i + 1 < n_secs:
+            base, mood = "build", "rising"
+        elif rel_db >= 1.5:
+            base, mood = "drive", "energetic"
+        else:
+            base, mood = "groove", "steady"
+        cnt = used_names.get(base, 0) + 1
+        used_names[base] = cnt
+        name = base if cnt == 1 else f"{base}_{cnt}"
+        out.append({"name": name, "start": s["start"], "end": s["end"], "energy_db": s["energy_db"], "mood": mood})
+    return out
+
 
 def accents(res, floor=0.5):
     """Downbeats and strong hits / kicks / snares, merged within 50 ms: the events a lift can land on."""
@@ -226,13 +318,14 @@ def main():
     beats = [round(float(t), 3) for t in librosa.frames_to_time(frames, sr=sr)]
     bpm = round(float(tempo[0] if hasattr(tempo, "__len__") else tempo), 2)
     res = {"bpm": bpm, "offset": beats[0] if beats else 0.0, "beats": beats, "downbeats": beats[::4],
-           "duration": round(len(y) / sr, 3),
+           "duration": round(len(y) / sr, 3), "source_kind": "analyzed", "snap_mode": "beats",
            "note": "downbeats assume 4/4 from the first beat; verify by ear and shift if needed"}
+    res["sections"] = sections(y, sr, res["downbeats"])
     res["hits"] = hits(y, sr)
     if "--no-drums" not in sys.argv: res.update(drums(y, sr))
     res["lifts"] = lifts(y, sr, accents(res), LIFT["window"], LIFT["dip"])
     out.write_text(json.dumps(res, indent=2))
-    extra = (f"  kick {len(res['kick'])}  snare {len(res['snare'])}" if "kick" in res else "") + f"  lifts {len(res['lifts'])}"
+    extra = (f"  kick {len(res['kick'])}  snare {len(res['snare'])}" if "kick" in res else "") + f"  sections {len(res['sections'])}  lifts {len(res['lifts'])}"
     print(f"bpm {bpm}  offset {res['offset']}s  {len(beats)} beats  {len(res['hits'])} hits{extra} → {out}")
 
 if __name__ == "__main__":

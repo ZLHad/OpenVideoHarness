@@ -85,5 +85,10 @@ timeline_checks() {
   else
     bad "timeline selection anchors: $a"
   fi
+  if a=$(python3 "$ROOT/tools/ci/py/timeline_checks/music_motion_2a.py" "$ROOT" 2>&1 </dev/null); then
+    ok "music & motion 2A: bgm import/slicing, beats edit, resolved music metadata, motion presets/plan/conflicts and ROI audit"
+  else
+    bad "music & motion 2A: $a"
+  fi
   rm -rf "$t"
 }

@@ -81,6 +81,44 @@
    }
   },
   "bpm": {"type": ["number", "null"]},
+  "music": {
+   "type": ["object", "null"],
+   "properties": {
+    "source_kind": {"type": ["string", "null"]},
+    "snap_mode": {"enum": ["beats", "free"]},
+    "mode": {"type": ["string", "null"]},
+    "placement": {"type": ["object", "null"]},
+    "corrections": {"type": ["object", "null"]},
+    "pins": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["t", "frame", "label"],
+      "properties": {
+       "t": {"type": "number"},
+       "frame": {"type": "integer"},
+       "label": {"type": "string"}
+      }
+     }
+    },
+    "sections": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": ["name", "start", "end", "start_frame", "end_frame"],
+      "properties": {
+       "name": {"type": "string"},
+       "start": {"type": "number"},
+       "end": {"type": "number"},
+       "start_frame": {"type": "integer"},
+       "end_frame": {"type": "integer"},
+       "energy_db": {"type": ["number", "null"]},
+       "mood": {"type": "string"}
+      }
+     }
+    }
+   }
+  },
   "events": {
    "type": "array",
    "items": {

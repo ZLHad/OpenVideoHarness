@@ -45,10 +45,38 @@ def parse(text):
     return pts, val
 
 
-def energy(clip):
+def parse_roi(raw):
+    """Parse --roi x,y,w,h (either normalized 0..1 fractions or pixel ints > 1) -> (x, y, w, h, normalized)."""
+    parts = [s.strip() for s in str(raw or "").split(",")]
+    if len(parts) != 4:
+        raise ValueError(f"--roi {raw!r}: expected x,y,w,h")
+    vals = [float(x) for x in parts]
+    if any(v != v or v in (float("inf"), float("-inf")) for v in vals):
+        raise ValueError(f"--roi {raw!r}: non-finite values")
+    x, y, w, h = vals
+    if x < 0 or y < 0 or w <= 0 or h <= 0:
+        raise ValueError(f"--roi {raw!r}: x,y >= 0 and w,h > 0 required")
+    norm = max(vals) <= 1.0 + 1e-9
+    if norm and (x + w > 1.0 + 1e-6 or y + h > 1.0 + 1e-6):
+        raise ValueError(f"--roi {raw!r}: normalized x+w and y+h must be <= 1")
+    return x, y, w, h, norm
+
+
+def _build_filter(roi=None):
+    if roi is None:
+        return FILTER
+    x, y, w, h, norm = roi
+    if norm:
+        crop = f"crop=max(2\\,trunc(iw*{w:.6f}/2)*2):max(2\\,trunc(ih*{h:.6f}/2)*2):trunc(iw*{x:.6f}):trunc(ih*{y:.6f})"
+    else:
+        crop = f"crop={max(2, int(w) // 2 * 2)}:{max(2, int(h) // 2 * 2)}:{int(x)}:{int(y)}"
+    return f"{crop},{FILTER}"
+
+
+def energy(clip, roi=None):
     if shutil.which("ffmpeg") is None:
         sys.exit("motion.py: ffmpeg not found on PATH")
-    r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-an", "-i", clip, "-vf", FILTER, "-f", "null", "-"],
+    r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-an", "-i", clip, "-vf", _build_filter(roi), "-f", "null", "-"],
                        capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"motion.py: ffmpeg could not read {clip}:\n{r.stderr.strip()}")
@@ -56,6 +84,39 @@ def energy(clip):
     if len(val) < 3 or len(val) != len(pts):
         sys.exit(f"motion.py: {clip} has too few video frames to measure motion")
     return pts, val
+
+
+def arrival_audit(pts, smooth, at_t, window=0.4, settle=0.25):
+    """Evaluate whether motion genuinely arrived at `at_t` (active inside [at_t - window, at_t]) and settled in (at_t, at_t + settle]."""
+    move_vals = [v for t, v in zip(pts, smooth) if at_t - window - 1e-6 <= t <= at_t + 1e-6]
+    settle_vals = [v for t, v in zip(pts, smooth) if at_t + 1e-6 < t <= at_t + settle + 1e-6]
+    move_max = round(max(move_vals), 3) if move_vals else 0.0
+    move_mean = round(statistics.mean(move_vals), 3) if move_vals else 0.0
+    settle_mean = round(statistics.mean(settle_vals), 3) if settle_vals else None
+    arrived = move_max >= 0.35
+    if not arrived:
+        verdict = "no_motion_at_target"
+        settled = False
+    elif settle_mean is None:
+        verdict = "arrived_no_tail"
+        settled = None
+    elif settle_mean <= max(0.35, 0.35 * move_max):
+        verdict = "arrived_and_settled"
+        settled = True
+    else:
+        verdict = "still_moving_after_land"
+        settled = False
+    return {
+        "at": round(float(at_t), 3),
+        "window": round(float(window), 3),
+        "settle_window": round(float(settle), 3),
+        "move_max": move_max,
+        "move_mean": move_mean,
+        "settle_mean": settle_mean,
+        "arrived": arrived,
+        "settled": settled,
+        "verdict": verdict,
+    }
 
 
 def summarize(pts, val):
@@ -83,14 +144,34 @@ def summarize(pts, val):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="motion energy, peak frame and repeated frames of a clip")
+    ap = argparse.ArgumentParser(description="motion energy, peak frame, ROI arrival check and repeated frames of a clip")
     ap.add_argument("clip")
     ap.add_argument("--out", help="write the whole curve as JSON")
+    ap.add_argument("--roi", help="crop region x,y,w,h (normalized 0..1 or pixels) before measuring motion")
+    ap.add_argument("--at", type=float, help="check arrival & settle around this arrival timestamp (s)")
+    ap.add_argument("--window", type=float, default=0.4, help="pre-arrival motion window (s, default 0.4)")
+    ap.add_argument("--settle", type=float, default=0.25, help="post-arrival settle window (s, default 0.25)")
     args = ap.parse_args()
+    roi = None
+    if args.roi:
+        try:
+            roi = parse_roi(args.roi)
+        except ValueError as e:
+            sys.exit(f"motion.py: {e}")
     if args.out and not os.path.isdir(os.path.dirname(os.path.abspath(args.out))):
         sys.exit(f"motion.py: the folder for --out does not exist: {os.path.dirname(os.path.abspath(args.out))}")
-    pts, val = energy(args.clip)
+    pts, val = energy(args.clip, roi=roi)
     smooth, res = summarize(pts, val)
+    if roi is not None:
+        res["roi"] = {"x": roi[0], "y": roi[1], "w": roi[2], "h": roi[3], "normalized": roi[4]}
+    if args.at is not None:
+        if args.at != args.at or args.at in (float("inf"), float("-inf")) or args.at < 0:
+            sys.exit("motion.py: --at must be a finite number >= 0")
+        if args.window != args.window or args.window in (float("inf"), float("-inf")) or args.window <= 0:
+            sys.exit("motion.py: --window must be a finite number > 0")
+        if args.settle != args.settle or args.settle in (float("inf"), float("-inf")) or args.settle < 0:
+            sys.exit("motion.py: --settle must be a finite number >= 0")
+        res["arrival"] = arrival_audit(pts, smooth, args.at, window=args.window, settle=args.settle)
     print(json.dumps(res))
     if args.out:
         with open(args.out, "w") as fh:
