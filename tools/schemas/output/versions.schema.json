@@ -4,7 +4,7 @@
  "title": "bin/vh versions <project> --json",
  "description": "The record of a project's films as bin/vh versions lists it, each with its state now (tools/versions.py; docs/project-format.md 版本).",
  "type": "object",
- "required": ["version", "project", "record", "keep", "current", "kept_bytes", "stamp", "last_switch", "versions", "events"],
+ "required": ["version", "project", "record", "keep", "current", "kept_bytes", "stamp", "last_switch", "keeps", "versions", "events"],
  "properties": {
   "version": {"enum": [1]},
   "project": {"type": "string"},
@@ -14,6 +14,23 @@
   "kept_bytes": {"type": "integer"},
   "stamp": {"type": "string"},
   "last_switch": {"type": ["object", "null"]},
+  "keeps": {
+   "type": ["array", "null"],
+   "description": "Active open keeps from .ovh/keeps.json, or null when the keeps record cannot be read.",
+   "items": {
+    "type": "object",
+    "required": ["id", "film", "track", "seconds", "version", "lasts", "said"],
+    "properties": {
+     "id": {"type": "string"},
+     "film": {"type": "string"},
+     "track": {"enum": ["picture", "sound"]},
+     "seconds": {"type": ["array", "null"], "items": {"type": "number"}},
+     "version": {"type": "string"},
+     "lasts": {"enum": ["film", "round"]},
+     "said": {"type": "string"}
+    }
+   }
+  },
   "versions": {
    "type": "array",
    "items": {

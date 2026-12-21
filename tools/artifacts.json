@@ -2208,7 +2208,7 @@
    "purpose": "人说要保留的部分：哪支片子、哪条轨、哪几秒、哪一版的样子、管多久、人的原话，结束了也留着",
    "made_by": "tool",
    "writers": ["versions"],
-   "readers": ["versions", "patch", "clean"],
+   "readers": ["versions", "patch", "clean", "status"],
    "required": null,
    "version_key": "version",
    "schema": "tools/schemas/keeps.schema.json",

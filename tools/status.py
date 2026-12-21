@@ -1037,7 +1037,7 @@ def collect(project, now=None, light=False):
         try:
             L = V.listing(project)
             vers = {"record": L["record"], "keep": L["keep"], "current": L["current"], "kept_bytes": L["kept_bytes"],
-                    "stamp": L.get("stamp"), "last_switch": L.get("last_switch"),
+                    "stamp": L.get("stamp"), "last_switch": L.get("last_switch"), "keeps": L.get("keeps"),
                     "list": [{k: x.get(k) for k in ("id", "at", "t", "film", "file", "state", "made_by", "from", "note", "changed", "frames",
                                                      "pixels", "check", "snapshot", "editable", "editable_why")
                               if k != "editable_why" or x.get("editable_why") is not None} for x in L["versions"]]}
