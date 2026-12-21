@@ -625,7 +625,7 @@ def cmd_pick(a, kind):
         if dest.exists() and not getattr(a, "replace", False):
             raise Usage(f"{ledger.rel(project, dest)} is there already: another --as, --replace, or remove it first")
         title = (r.get("source") or {}).get("title") or Path(r["path"]).stem
-        extra = _slice_bgm(project, src, dest, name=name, a=a, source_id=r["id"], source_title=title, tool_name="bin/vh bgm pick")
+        extra = _slice_bgm(project, src, dest, name=name, a=a, source_id=f"lib:{r['id']}", source_title=title, tool_name="bin/vh bgm pick")
     try:
         rec = project_record(project, dest, lib, r, kind, used or (["bgm"] if kind == "bgm" else None),
                              f"bin/vh {kind} pick", extra.get("hit_ms"), replace=bool(getattr(a, "replace", False)))

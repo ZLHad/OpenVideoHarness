@@ -337,21 +337,37 @@ class Doc:
         if not isinstance(d, dict) or not isinstance(d.get("beats"), list):
             self.lack("beats", f"{f.name}: no list of beats")
             return [], None, None
+        placement = d.get("placement") if isinstance(d.get("placement"), dict) else None
+        raw_fs = num(placement.get("film_start")) if placement else None
+        film_start = float(raw_fs) if raw_fs is not None and raw_fs > 0.0 else 0.0
         downs = {round(x, 3) for x in d.get("downbeats") or [] if num(x) is not None}
-        rows = self.rows("beats", d["beats"], lambda t: {"t": t, "frame": frame_at(t, fps), "downbeat": round(t, 3) in downs} if num(t) is not None else None)
+
+        def beat_row(t):
+            if num(t) is None:
+                return None
+            ft = round(float(t) + film_start, 3) if film_start else t
+            return {"t": ft, "frame": frame_at(float(ft), fps), "downbeat": round(t, 3) in downs}
+
+        rows = self.rows("beats", d["beats"], beat_row)
         raw_pins = d.get("pins") if isinstance(d.get("pins"), list) else []
-        pins = [{"t": float(p["t"]), "frame": frame_at(float(p["t"]), fps), "label": str(p.get("label") or "")}
-                for p in raw_pins if isinstance(p, dict) and num(p.get("t")) is not None and p["t"] >= 0]
+        pins = []
+        for p in raw_pins:
+            if isinstance(p, dict) and num(p.get("t")) is not None and p["t"] >= 0:
+                pt = round(float(p["t"]) + film_start, 3) if film_start else float(p["t"])
+                pins.append({"t": pt, "frame": frame_at(pt, fps), "label": str(p.get("label") or "")})
         raw_secs = d.get("sections") if isinstance(d.get("sections"), list) else []
-        secs = [{"name": str(s.get("name") or ""), "start": float(s["start"]), "end": float(s["end"]),
-                 "start_frame": frame_from(float(s["start"]), fps), "end_frame": frame_from(float(s["end"]), fps),
-                 **({"energy_db": float(s["energy_db"])} if num(s.get("energy_db")) is not None else {}),
-                 **({"mood": str(s["mood"])} if isinstance(s.get("mood"), str) and s["mood"] else {})}
-                for s in raw_secs if isinstance(s, dict) and num(s.get("start")) is not None and num(s.get("end")) is not None and s["end"] > s["start"]]
+        secs = []
+        for s in raw_secs:
+            if isinstance(s, dict) and num(s.get("start")) is not None and num(s.get("end")) is not None and s["end"] > s["start"]:
+                sa = round(float(s["start"]) + film_start, 3) if film_start else float(s["start"])
+                sb = round(float(s["end"]) + film_start, 3) if film_start else float(s["end"])
+                secs.append({"name": str(s.get("name") or ""), "start": sa, "end": sb,
+                             "start_frame": frame_from(sa, fps), "end_frame": frame_from(sb, fps),
+                             **({"energy_db": float(s["energy_db"])} if num(s.get("energy_db")) is not None else {}),
+                             **({"mood": str(s["mood"])} if isinstance(s.get("mood"), str) and s["mood"] else {})})
         source_kind = "score" if isinstance(d.get("bars"), list) and d["bars"] else (
             d.get("source_kind") if isinstance(d.get("source_kind"), str) else "analyzed")
         snap_mode = d.get("snap_mode") if d.get("snap_mode") in ("beats", "free") else "beats"
-        placement = d.get("placement") if isinstance(d.get("placement"), dict) else None
         mode = d.get("mode") if d.get("mode") in ("music_first", "picture_first") else (
             placement.get("mode") if placement and placement.get("mode") in ("music_first", "picture_first") else None)
         music_meta = {
