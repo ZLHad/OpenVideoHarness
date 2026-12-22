@@ -67,7 +67,9 @@ def _build_filter(roi=None):
         return FILTER
     x, y, w, h, norm = roi
     if norm:
-        crop = f"crop=max(2\\,trunc(iw*{w:.6f}/2)*2):max(2\\,trunc(ih*{h:.6f}/2)*2):trunc(iw*{x:.6f}):trunc(ih*{y:.6f})"
+        w_expr = f"max(2\\,trunc(iw*{w:.6f}/2)*2)"
+        h_expr = f"max(2\\,trunc(ih*{h:.6f}/2)*2)"
+        crop = f"crop={w_expr}:{h_expr}:min(trunc(iw*{x:.6f})\\,max(0\\,iw-{w_expr})):min(trunc(ih*{y:.6f})\\,max(0\\,ih-{h_expr}))"
     else:
         crop = f"crop={max(2, int(w) // 2 * 2)}:{max(2, int(h) // 2 * 2)}:{int(x)}:{int(y)}"
     return f"{crop},{FILTER}"
@@ -88,6 +90,20 @@ def energy(clip, roi=None):
 
 def arrival_audit(pts, smooth, at_t, window=0.4, settle=0.25):
     """Evaluate whether motion genuinely arrived at `at_t` (active inside [at_t - window, at_t]) and settled in (at_t, at_t + settle]."""
+    clip_end = round(float(pts[-1]), 3) if pts else 0.0
+    if not pts or at_t - window > pts[-1] + 1e-6:
+        return {
+            "at": round(float(at_t), 3),
+            "window": round(float(window), 3),
+            "settle_window": round(float(settle), 3),
+            "clip_end": clip_end,
+            "move_max": 0.0,
+            "move_mean": 0.0,
+            "settle_mean": None,
+            "arrived": False,
+            "settled": None,
+            "verdict": "out_of_range",
+        }
     move_vals = [v for t, v in zip(pts, smooth) if at_t - window - 1e-6 <= t <= at_t + 1e-6]
     settle_vals = [v for t, v in zip(pts, smooth) if at_t + 1e-6 < t <= at_t + settle + 1e-6]
     move_max = round(max(move_vals), 3) if move_vals else 0.0
@@ -110,6 +126,7 @@ def arrival_audit(pts, smooth, at_t, window=0.4, settle=0.25):
         "at": round(float(at_t), 3),
         "window": round(float(window), 3),
         "settle_window": round(float(settle), 3),
+        "clip_end": clip_end,
         "move_max": move_max,
         "move_mean": move_mean,
         "settle_mean": settle_mean,
@@ -174,7 +191,7 @@ def main():
         res["arrival"] = arrival_audit(pts, smooth, args.at, window=args.window, settle=args.settle)
     print(json.dumps(res))
     if args.out:
-        with open(args.out, "w") as fh:
+        with open(args.out, "w", encoding="utf-8") as fh:
             json.dump({"pts": pts, "energy": val, "energy_smoothed": smooth, **res}, fh)
 
 

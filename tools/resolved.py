@@ -26,7 +26,7 @@ is the first frame of a span (a chapter's too), end_frame the first after it; a 
 --json: {"version": 1, "tool", "project", "fps", "fps_rate", "cfr", "fps_from", "duration", "duration_from", "frames", "size", "shots_from", "shots": [{"id", "start", "end",
 "start_frame", "end_frame", the table's other fields, "inner" with an edit list: [{"id", "start", "end", "start_frame", "end_frame"}]}], "chapters": [{"t", "frame", "title"}], "narration": [{"id", "start", "end", "start_frame", "end_frame",
 "text", "word_count", "words" with --words: [{"w", "start", "end"}], "speaker", "from"}], "captions": [{"id", "start", "end", "start_frame", "end_frame", "zh", "en",
-"part"}], "beats": [{"t", "frame", "downbeat"}], "bpm", "events": [{"id", "kind", "t", "frame", "ref", "source", "shot_id"}], "occurrences": [{"id", "asset", "shot_id", "shot_label", "index", "total", "start", "end", "start_frame", "end_frame"}], "sources": {"shots" | "narration" | "captions" | "beats" | "events" | "time_map": {"path", "sha256"}}, "missing": [{"part", "why"}]}.
+"part"}], "beats": [{"t", "frame", "downbeat"}], "bpm", "music": {"source_kind", "snap_mode", "mode", "placement", "corrections", "pins", "sections"}, "events": [{"id", "kind", "t", "frame", "ref", "source", "shot_id"}], "occurrences": [{"id", "asset", "shot_id", "shot_label", "index", "total", "start", "end", "start_frame", "end_frame"}], "sources": {"shots" | "narration" | "captions" | "beats" | "events" | "time_map": {"path", "sha256"}}, "missing": [{"part", "why"}]}.
 Exit: 0, with parts missing too · 2 usage, or no project.
 """
 import hashlib, json, math, os, re, sys, time
@@ -79,7 +79,7 @@ def _safe_rel(raw):
         return None
     if s.startswith(("/", "~", "\\")) or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", s):
         return None
-    norm = Path(s).as_posix()
+    norm = Path(s.replace("\\", "/")).as_posix()
     if not norm or norm == "." or norm.startswith("/") or ".." in [seg.strip() for seg in norm.split("/")]:
         return None
     return norm
@@ -323,7 +323,10 @@ class Doc:
             if r.get("kind") == "music":
                 f = self.project / r["path"]
         if f is None:
-            found = sorted((self.project / "audio").glob("*.beats.json"), key=lambda x: -x.stat().st_mtime) if (self.project / "audio").is_dir() else []
+            found = sorted(
+                (self.project / "audio").glob("*.beats.json"),
+                key=lambda x: (-x.stat().st_mtime, 0 if x.name == "music.beats.json" else 1, x.name),
+            ) if (self.project / "audio").is_dir() else []
             f = found[0] if found else None
         if f is None or not f.is_file():
             self.lack("beats", "no audio/*.beats.json (bin/vh beats makes one, for a film with music)")

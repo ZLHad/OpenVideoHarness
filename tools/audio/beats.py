@@ -56,11 +56,18 @@ def flatness(x, i, lo, hi, sr, n=1024):  # geometric / arithmetic mean power in 
     return float(np.exp(np.log(B).mean()) / B.mean())
 
 def drums(y, sr):
+    if len(y) <= 27:
+        return {name: [] for name in DRUMS}
     yp = librosa.effects.percussive(y, margin=3.0); k = lambda s: max(1, int(s * sr / HOP)); out = {}
+    if len(yp) <= 27:
+        return {name: [] for name in DRUMS}
     for name, (lo, hi, win) in DRUMS.items():
         x = sosfiltfilt(butter(4, [lo, hi], "band", fs=sr, output="sos"), yp)
         c = np.concatenate([[0], np.cumsum(x ** 2)]); w = int(win * sr); n = np.arange(0, len(x), HOP)
         e = (c[n + 1] - c[np.maximum(0, n + 1 - w)]) / w                       # trailing window: rises AT the onset
+        if not len(e):
+            out[name] = []
+            continue
         L = 10 * np.log10(e + e.max() * 1e-3 + 1e-20)                            # dB above a −30 dB floor
         rise = np.concatenate([[0], np.maximum(0, L[2:] - L[:-2]), [0]]); rise /= rise.max() or 1
         fr = librosa.util.peak_pick(rise, pre_max=k(.03), post_max=k(.03) + 1, pre_avg=k(.1), post_avg=k(.1) + 1, delta=.1, wait=k(.06))
@@ -237,8 +244,11 @@ def verdict(phase, strength, n, bpm):
 def picture(y, sr, res, kicks, dest):
     """Eight bars from the first downbeat: the track under 120 Hz, the grid and the kicks."""
     from PIL import Image, ImageDraw
-    sos = butter(4, 120, btype="low", fs=sr, output="sos")
-    low = sosfiltfilt(sos, y)
+    if len(y) > 27:
+        sos = butter(4, 120, btype="low", fs=sr, output="sos")
+        low = sosfiltfilt(sos, y)
+    else:
+        low = np.asarray(y, float)
     downs = res.get("downbeats") or res.get("beats") or [0.0]
     t0 = float(downs[0])
     bar = 4 * 60.0 / res["bpm"] if res.get("bpm") else 2.0
@@ -302,6 +312,8 @@ def main():
     except Exception as e:   # soundfile, audioread and ffmpeg each raise their own kind for a file they cannot decode
         why = str(e).strip().splitlines()[-1] if str(e).strip() else ""
         no(f"{src}: not audio librosa can read ({type(e).__name__}{': ' + why if why else ''})")
+    if len(y) == 0:
+        no(f"{src}: empty audio")
     if check:
         res = grid
         if res is None:
@@ -324,7 +336,7 @@ def main():
     res["hits"] = hits(y, sr)
     if "--no-drums" not in sys.argv: res.update(drums(y, sr))
     res["lifts"] = lifts(y, sr, accents(res), LIFT["window"], LIFT["dip"])
-    out.write_text(json.dumps(res, indent=2))
+    out.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
     extra = (f"  kick {len(res['kick'])}  snare {len(res['snare'])}" if "kick" in res else "") + f"  sections {len(res['sections'])}  lifts {len(res['lifts'])}"
     print(f"bpm {bpm}  offset {res['offset']}s  {len(beats)} beats  {len(res['hits'])} hits{extra} → {out}")
 

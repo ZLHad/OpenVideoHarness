@@ -62,9 +62,9 @@ VALUELESS_OPTS = frozenset({
 # Subcommand words that are not project folders or names (matches bin/vh's act_project).
 SUBCMD_SKIP = frozenset({
     "history:save", "history:restore", "assets:add", "assets:remove", "assets:credits",
-    "versions:compare", "versions:use", "footage:get", "footage:sync", "footage:frames",
+    "versions:compare", "versions:use", "versions:audit", "footage:get", "footage:sync", "footage:frames",
     "image:gen", "image:cutout", "bgm:pick", "bgm:import", "beats:edit", "motion:plan", "motion:presets", "motion:audit",
-    "sound:add", "sfx:lib", "sfx:place", "sfx:audition",
+    "sound:add", "sfx:lib", "sfx:place", "sfx:pin", "sfx:audition",
     "sfx:pick", "scout:topic", "scout:channel", "scout:post", "scout:hot", "scout:add", "ref:add",
     "web:fetch", "web:shot", "concept:board", "looks:add", "strategy:add", "cast:add", "cast:frames", "hf:add",
     "components:add", "style:apply", "style:check", "style:compare", "style:gallery",
@@ -220,16 +220,27 @@ def _arg_dir(argv):
 
 def _should_log(cmd, args):
     a1 = args[0] if args else ""
+    a2 = args[1] if len(args) > 1 else ""
     if cmd in ("", "help", "-h", "--help", "doctor", "setup", "types", "effort", "projects",
                "activity", "know", "status", "commands", "artifacts", "words", "install-skill",
                "sync-agents", "settings", "pack", "studio", "version", "new", "motion"):
         return False
+    if cmd == "components":
+        return a1 == "add"
+    if cmd == "sfx":
+        return a1 != "search"
     if cmd in ("bgm", "sound"):
         return a1 in ("pick", "import", "add")
+    if cmd == "footage":
+        return a1 in ("get", "sync", "frames")
+    if cmd == "image":
+        return a1 in ("gen", "cutout")
+    if cmd == "model3d":
+        return a1 != "check"
     if cmd == "style":
         return a1 not in ("", "list", "readme", "check")
     if cmd == "versions":
-        return a1 in ("compare", "use")
+        return a1 in ("compare", "use") or (a1 == "keep" and a2 in ("add", "end"))
     if cmd == "recipes":
         return a1 == "sample"
     if cmd == "hdri":
@@ -265,6 +276,8 @@ def _act_project(cmd, args):
     rest = list(args)
     if rest and f"{cmd}:{rest[0]}" in SUBCMD_SKIP:
         rest = rest[1:]
+    elif cmd == "versions" and rest[:1] == ["keep"]:
+        rest = rest[2:] if len(rest) > 1 and rest[1] in ("add", "list", "end") else rest[1:]
     for a in rest:
         val = a
         if re.match(r"^(?:-|[A-Za-z_])[A-Za-z0-9_.-]*=", val):
@@ -2233,6 +2246,8 @@ def _cmd_music(args, _act):
 def _cmd_sfx(args, _act):
     if args[:1] in (["search"], ["pick"]):
         return _run_py("tools/audio/library.py", ["sfx", *args])
+    if args[:1] == ["pin"]:
+        return _run_py("tools/audio/sfx_pin.py", args[1:])
     pkgs = ["numpy", "scipy"] + (["pillow"] if "--png" in args else [])
     return _run_uv(pkgs, "tools/audio/sfx.py", args)
 

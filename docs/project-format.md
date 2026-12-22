@@ -196,7 +196,9 @@ JSON 的格式：
 | `now` 那一句和审阅页用的字（中英），各站的名字 | `bin/vh status --words --json`，`bin/vh review --words --json` | 是 |
 | 播放和拖动用的文件（当前片子、代理、缩略图、波形） | `bin/vh status --json` 的 `media`；还没有的，对着 `media.film` 跑 `bin/vh proxy`、`thumbs`、`peaks` | `media` 是 |
 | 整条时间线：镜头、旁白、字幕、节拍，秒和帧 | `bin/vh timeline <项目> --resolved --json` | 是 |
-| 版本和两版对比 | `bin/vh versions <项目> --json` | 列表是 |
+| 版本、可编辑恢复、复审核查与保留项 | `bin/vh versions <项目> --json`，`versions use <项目> <vN> --project\|--video-only --json`，`versions audit`，`versions keep add\|list\|end` | 列表、`audit`、`keep list` 是 |
+| 配乐导入/选曲、人耳校拍与音效变体固定 | `bin/vh bgm import\|pick`，`bin/vh beats edit`，`bin/vh sfx pin` | 写音乐/节拍/事件表 |
+| 到位锚定运镜规划与 ROI 到位核查 | `bin/vh motion presets\|plan\|audit --json` | 是 |
 | 一条命令跑得怎么样 | `bin/vh activity <项目> --follow --json` | 是 |
 | 停下一条命令 | `bin/vh cancel <项目> [run] --json` | 写结束行 |
 | 出一页审阅 | `bin/vh gate <项目> <n> --json` | 写页面 |
@@ -255,7 +257,7 @@ JSON 的格式：
 
 ### 一条时间线：`bin/vh timeline <项目> --resolved [zh|en] [--words] [--json]`
 
-`shots`（剪辑表的段，或 `shots.json` 的镜头，或页面渲染时记在 `.render.json` 里的镜头）、`narration`、`captions`、`beats`、`events`（来自 `audio/events.json`、`data/time.map.json` 和 `.render.json` 的事件，仅保留显式 `id`，无 `id` 的为 `null`）、`occurrences`（每个镜头里素材的具体一次出场，含 `shot_id`、稳定 `id` 及 `index` / `total`），每一项都有秒和帧（`start`、`end`、`start_frame`、`end_frame`，`end_frame` 是下一段的第一帧；节拍与事件是 `t`、`frame`），顶层同时给出 `fps_rate`（有理帧率 `[num, den]` 或 `null`）和 `cfr`（是否恒定帧率；VFR 或默认退回的帧率时 `cfr: false`、`fps_rate: null`，事件和出场不伪造帧号），`sources` 是每个来源文件的路径和 sha256。有剪辑表时读 `bin/vh edit build` 解出来的东西（`out/edit.resolved.json` 还是这份 `edit.json`、读的文件也都没变时就用它，否则同一段代码在内存里解一次，不写文件）。每一行带着表里的其他字段；章节来自剪辑表或片子的 `.render.json`；只渲了一段的片子，镜头从它自己的第一帧算，超出的不要、跨边界的截断。少的部分（读不了、不是 UTF-8、时间是 NaN 也算）是空列表，`missing` 说哪部分、为什么，退出码还是 0；模板自带的示例时间轴不算旁白。只读，不开浏览器，不记日志。字段见 `tools/resolved.py` 开头。
+`shots`（剪辑表的段，或 `shots.json` 的镜头，或页面渲染时记在 `.render.json` 里的镜头）、`narration`、`captions`、`beats`、可选 `music`（来源、吸附模式、工作流模式、乐句放置 `placement`、人耳校正、钉拍与能量段落；其中 `beats`、`pins`、`sections` 已按 `placement.film_start` 对齐成片时间线）、`events`（来自 `audio/events.json`、`data/time.map.json` 和 `.render.json` 的事件，仅保留显式 `id`，无 `id` 的为 `null`）、`occurrences`（每个镜头里素材的具体一次出场，含 `shot_id`、稳定 `id` 及 `index` / `total`），每一项都有秒和帧（`start`、`end`、`start_frame`、`end_frame`，`end_frame` 是下一段的第一帧；节拍与事件是 `t`、`frame`），顶层同时给出 `fps_rate`（有理帧率 `[num, den]` 或 `null`）和 `cfr`（是否恒定帧率；VFR 或默认退回的帧率时 `cfr: false`、`fps_rate: null`，事件和出场不伪造帧号），`sources` 是每个来源文件的路径和 sha256。有剪辑表时读 `bin/vh edit build` 解出来的东西（`out/edit.resolved.json` 还是这份 `edit.json`、读的文件也都没变时就用它，否则同一段代码在内存里解一次，不写文件）。每一行带着表里的其他字段；章节来自剪辑表或片子的 `.render.json`；只渲了一段的片子，镜头从它自己的第一帧算，超出的不要、跨边界的截断。少的部分（读不了、不是 UTF-8、时间是 NaN 也算）是空列表，`missing` 说哪部分、为什么，退出码还是 0；模板自带的示例时间轴不算旁白。只读，不开浏览器，不记日志。字段见 `tools/resolved.py` 开头。
 
 ### 文本的退路：`bin/vh history save|list|diff|restore`
 
@@ -439,10 +441,14 @@ JSON 的格式：
 
 客户端通过 `bin/vh version --json` 的 `interface >= 17` 判断以下配乐与 Motion 联动能力：
 
-- **本地音乐导入与乐句裁切**：`bin/vh bgm import <项目> <文件>` 与 `bin/vh bgm pick` 支持 `--start`、`--end`、`--fade-in`、`--fade`、`--film-start`、`--mode music_first|picture_first` 与 `--replace`。切片生成的 `audio/<as>.beats.json` 保留 `source_kind`（`analyzed` / `score` / `unanalysed`）、`snap_mode`（`beats` / `free`）、`mode`、`sections`（纯 numpy 能量起伏段落 `name`/`start`/`end`/`energy_db`/`mood`）以及 `placement`（`source`、`title`、可选项目内原轨 `source_file`、`track_in`、`track_out`、`track_duration`、`film_start`、`fade_in`、`fade_out`、`mode`）。
+- **本地音乐导入与乐句裁切**：`bin/vh bgm import <项目> <文件>` 与 `bin/vh bgm pick` 支持 `--start`、`--end`、`--fade-in`、`--fade`、`--film-start`、`--mode music_first|picture_first` 与 `--replace`。切片生成的 `audio/<as>.beats.json` 保留 `source_kind`（`analyzed` / `score` / `unanalysed`）、`snap_mode`（`beats` / `free`）、`mode`、`sections`（纯 numpy 能量起伏段落 `name`/`start`/`end`/`energy_db`/`mood`）以及 `placement`（`source`、`title`、可选项目内原轨 `source_file`、`track_in`、`track_out`、`track_duration`、`film_start`、`fade_in`、`fade_out`、`mode`）。`bin/vh mix` 读取同目录 `<music>.beats.json` 的 `placement.film_start > 0` 自动延后入点，并将该节拍表纳入混音依赖以识别过期混音。
 - **人耳校拍与强调拍**：`bin/vh beats edit <beats.json>`（纯标准库，原子落盘并持文件锁）支持 `--shift`、`--half-beat`、`--downbeat-phase 0..3`、`--pin T[:LABEL]`、`--unpin T`、`--clear-pins`、`--snap-mode beats|free`、`--mode music_first|picture_first` 及 `placement` 更新；若节拍表来自乐谱（含 `bars`），同步偏移 `bars` 与 `downbeats` 以维持 `MusicClock` 一致性。
-- **统一时间线透出**：`bin/vh timeline <项目> --resolved --json` 新增可选 `music` 对象（`source_kind`、`snap_mode`、`mode`、`placement`、`corrections`、`pins`、`sections`），`tools/project_reader.py` 同步返回 `downbeats`、`pins`、`placement`、`corrections`、`mode`、`snap_mode` 与 `source_kind`。
+- **统一时间线透出**：`bin/vh timeline <项目> --resolved --json` 新增可选 `music` 对象（`source_kind`、`snap_mode`、`mode`、`placement`、`corrections`、`pins`、`sections`，已按 `placement.film_start` 映射至成片时间）；`tools/project_reader.py`（`artifacts read`）保留音轨内相对时间与 `placement.film_start`，供客户端播放器与波形轨对齐。
 - **到位锚定 Motion 规划与局部 ROI 核查**：`bin/vh motion presets --json` 返回内置运动预设（`push_land`、`settle_reveal`、`follow_smooth`、`pull_hold`、`snap_beat`）；`bin/vh motion plan <项目> --land S --duration D` 固定到位时刻（仅在显式传 `--snap-beat` 且非 `free` 模式时吸附到最近的钉拍或重拍），计算帧精确起动/速度峰值/到位时刻，并自动检查镜头边界、前置字幕/旁白读时与 `.ovh/keeps.json` 保留项冲突；`bin/vh motion audit <clip> --at S [--roi x,y,w,h] --json` 核查目标区域是否在到位前真正运动并在到位后停稳。
+
+## 已采用音效变体固定（interface 18）
+
+客户端与 agent 可通过 `interface >= 18` 使用 `bin/vh sfx pin <events.json> [--from <sidecar|meta.json>] [--lib DIR] [--dry-run] [--json]`（纯标准库，原子写盘）：将事件表中尚未锁定 `variant` 的可变内置音效写入其当前派生或已采用的整数 `variant`，同时原样保留 `@a4>`、`@#id`、`{"$music": [bar, beat]}` 等动态时间引用与录音/提示音事件，避免局部增删一个音效时重摇全片既有声音。
 
 ## 现在还没有的
 

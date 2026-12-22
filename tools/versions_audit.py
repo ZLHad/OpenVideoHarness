@@ -233,7 +233,7 @@ def psnr_run(fa, va, fb, vb, t0, n, tmp):
     run(["ffmpeg", "-v", "error", "-nostdin", *seek(), "-i", str(fa), *seek(), "-i", str(fb), "-lavfi", g, "-frames:v", str(n), "-f", "null", "-"],
         "decoding frames to compare", cwd=tmp)
     out = []
-    for line in log.read_text().splitlines() if log.is_file() else []:
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if log.is_file() else []:
         m = re.search(r"psnr_avg:(inf|[\d.]+)", line)
         if m:
             out.append(math.inf if m[1] == "inf" else float(m[1]))
@@ -461,7 +461,7 @@ def levels(fa, aa, fb, ab, n, tmp):
 
     def read(name):
         p, out = Path(tmp) / name, []
-        for line in p.read_text().splitlines() if p.is_file() else []:
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines() if p.is_file() else []:
             if line.startswith("frame:"):
                 out.append(([], 0))
             elif out:

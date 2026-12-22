@@ -607,8 +607,11 @@ def _music(project, rounds, warnings):
     g = next((r["data"]["music"] for r in reversed(rounds) if isinstance(r["data"].get("music"), dict)), {})
     bp = _inside(project, g.get("beats"))
     if bp is None:
-        cands = sorted((project / "audio").glob("*.beats.json"), key=lambda p: (p.stat().st_mtime, p.name)) if (project / "audio").is_dir() else []
-        bp = cands[-1] if cands else None
+        cands = sorted(
+            (project / "audio").glob("*.beats.json"),
+            key=lambda p: (-p.stat().st_mtime, 0 if p.name == "music.beats.json" else 1, p.name),
+        ) if (project / "audio").is_dir() else []
+        bp = cands[0] if cands else None
     beats = (_json(bp, warnings) if bp else None) or {}
     if not isinstance(beats, dict):
         beats = {}

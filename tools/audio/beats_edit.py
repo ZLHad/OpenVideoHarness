@@ -65,11 +65,15 @@ def _iso_utc():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def _zero(val):
+    return 0.0 if val == 0 else val
+
+
 def _shift_times(vals, delta, dur):
     out = []
     for x in vals:
         if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x):
-            nx = round(float(x) + delta, 3)
+            nx = _zero(round(float(x) + delta, 3))
             if 0.0 <= nx < dur + 1e-6:
                 out.append(nx)
     return out
@@ -80,12 +84,12 @@ def _shift_events(items, delta, dur):
     for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("t"), (int, float)) or isinstance(item.get("t"), bool):
             continue
-        nt = round(float(item["t"]) + delta, 3)
+        nt = _zero(round(float(item["t"]) + delta, 3))
         if not (0.0 <= nt < dur + 1e-6):
             continue
         row = dict(item, t=nt)
         if isinstance(row.get("dip"), (int, float)) and not isinstance(row.get("dip"), bool):
-            row["dip"] = round(max(0.0, float(row["dip"]) + delta), 3)
+            row["dip"] = _zero(round(max(0.0, float(row["dip"]) + delta), 3))
         out.append(row)
     return out
 
@@ -218,7 +222,9 @@ def apply_edits(data, *, shift=0.0, half_beat=False, downbeat_phase=None, pins_a
         if isinstance(downbeat_phase, bool) or not isinstance(downbeat_phase, int) or downbeat_phase not in (0, 1, 2, 3):
             raise ValueError("--downbeat-phase must be 0, 1, 2, or 3")
         beats = [float(x) for x in out.get("beats") or [] if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)]
-        out["downbeats"] = [round(t, 3) for t in beats[downbeat_phase::4]]
+        if not beats:
+            raise ValueError("--downbeat-phase requires a non-empty beats list")
+        out["downbeats"] = [_zero(round(t, 3)) for t in beats[downbeat_phase::4]]
 
     pins = []
     if not clear_pins and isinstance(out.get("pins"), list):
@@ -251,7 +257,7 @@ def apply_edits(data, *, shift=0.0, half_beat=False, downbeat_phase=None, pins_a
             raise ValueError(f"--snap-mode must be one of {', '.join(SNAP_MODES)}")
         out["snap_mode"] = snap_mode
     elif not out.get("snap_mode"):
-        out["snap_mode"] = "beats"
+        out["snap_mode"] = "beats" if out.get("beats") else "free"
 
     placement = dict(out["placement"]) if isinstance(out.get("placement"), dict) else {}
     if mode is not None:
@@ -319,7 +325,10 @@ def main(argv=None):
     verified = True if a.verified else (False if a.unverified else None)
     try:
         with _locked(target):
-            raw = json.loads(target.read_text(encoding="utf-8"))
+            try:
+                raw = json.loads(target.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as e:
+                return jsonerr.fail("invalid", f"beats edit: {target}: invalid JSON ({e})", rc=2)
             updated = apply_edits(
                 raw,
                 shift=a.shift,
@@ -338,8 +347,10 @@ def main(argv=None):
                 verified=verified,
             )
             _atomic_write_json(target, updated)
-    except (OSError, ValueError) as e:
-        return jsonerr.fail("usage", f"beats edit: {e}")
+    except ValueError as e:
+        return jsonerr.fail("usage", f"beats edit: {e}", rc=2)
+    except OSError as e:
+        return jsonerr.fail("failed", f"beats edit: {e}", rc=1)
 
     summary = {
         "version": 1,

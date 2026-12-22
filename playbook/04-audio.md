@@ -23,6 +23,7 @@ bin/vh music projects/<p>/audio/score.json projects/<p>/audio/music.wav     # + 
 # 音效：内置库 + 按动作时间摆放（立体声，事件可带 pan、dist）
 bin/vh sfx lib projects/<p>/audio/sfx
 bin/vh sfx place projects/<p>/audio/events.json projects/<p>/audio/sfx.wav 45 --lib projects/<p>/audio/sfx
+bin/vh sfx pin projects/<p>/audio/events.json        # 锁定已采用内置音效的 variant，后续增删单个音效不重摇既有声音
 bin/vh sfx audition whoosh 8 --png                 # 先听：一个音效的 8 个 variant，每个一行参数和测量（--png：频谱图）
 # 混音、成片 QA 与合成：按视频类型选 profile（见下文"混音"），层次从一个锚点量起
 bin/vh mix projects/<p>/audio/mix.wav profile=short voice=…/voiceover.zh.wav music=…/music.wav \
@@ -34,7 +35,9 @@ bin/vh qa projects/<p>/audio/mix.wav projects/<p>/audio/music.beats.json project
           # 谱子的声部都写 "note_map": true 时，qa 认得音头和休止，不再报成 click、掉音（--example 的乐器声部起步谱已经写好）；--clips DIR 剪出每处前后 2 s 给人听
 bin/vh mux projects/<p>/out/final.mp4 projects/<p>/audio/mix.wav projects/<p>/out/final-av.mp4 \
            projects/<p>/audio/captions.zh.srt projects/<p>/audio/captions.en.srt   # 软字幕轨（可开关）
-bin/vh beats <任意音乐文件>                          # 外来音乐的节拍 + hits、kick、snare 重音（librosa）
+bin/vh bgm import projects/<p> path/to/song.mp3 --start 12 --end 42 --fade-in 0.5 --fade 1.5 --film-start 0
+bin/vh beats <任意音乐文件>                          # 外来音乐的节拍、能量分段 sections + hits、kick、snare 重音（librosa）
+bin/vh beats edit projects/<p>/audio/music.beats.json --half-beat --pin 8.0:button_click   # 保存人耳校拍、重拍钉点与吸附模式
 ```
 
 ### 配音（`tts` / `captions`）
@@ -100,7 +103,7 @@ bin/vh beats <任意音乐文件>                          # 外来音乐的节�
 ### 配乐（`music`）
 
 来源优先级：
-1. **用户给的曲子**，或用户有授权的曲库。按它的实际节拍重新对齐画面：`bin/vh beats`。要找一首可以用的现成曲子：`bin/vh bgm search` 查本机声音库和 Openverse（多是 Jamendo 的 CC BY），`bgm pick` 在强拍上截好、连节拍表和署名一起进项目（参数见 `bin/vh bgm -h`）。
+1. **用户给的曲子**，或用户有授权的曲库。自有曲子直接用 `bin/vh bgm import <p> <文件>` 导入并裁切乐句（`--start`/`--end`/`--fade-in`/`--fade`/`--film-start`/`--mode`），连同节拍表与素材台账一次写入；要找现成曲子用 `bin/vh bgm search` + `bgm pick`。节拍检测后如有半拍错位或要钉强调拍，用 `bin/vh beats edit` 保存校正（`placement.film_start > 0` 时 `bin/vh mix` 自动延后入点，与成片时间线一致）。
 2. **生成的曲子**：云端用 Lyria（`bin/vh music --provider lyria`，Gemini API 按首付费，先按 BRIEF 的 `Budget:` 占住再调，曲子和提示词记进台账、标成 AI 生成；长度只能用提示词说，回来多长就是多长）；本机的音乐生成模型先确认权重已经下载、运行环境也装好，才算可用，接口位见下文"歌曲"。
 3. **代码原创作曲**：`bin/vh music`。编曲源码 `score.json` 跟着项目一起提交，段落（`sections`）按镜头边界排，音色和速度按片子的气质选。因为曲子是我们自己写的，节拍网格和冲击点是**精确的**，不用再做节拍检测。
 
@@ -137,7 +140,11 @@ bin/vh beats <任意音乐文件>                          # 外来音乐的节�
   - 小动作：click、tick、pop、typing、shutter、glitch；
   - 铺垫和命中：riser、impact、boom；
   - 提示音：ding、success、error、toggle。
-- **同一个音效每次都会变一点**：内置音效（四个提示音除外）的每个事件默认拿到自己的 variant，同一支片子里像同一只手的动作在慢慢变化，同一份 events.json 每次渲染逐字节相同；想留住某一下就写 `"variant": n`（机制见 `tools/audio/README.md`）。
+- **同一个音效每次都会变一点，局部改声前先锁定**：内置音效（四个提示音除外）的每个事件默认按全表计数派生自己的 variant，同一支片子里像同一只手的动作在慢慢变化，同一份 events.json 每次渲染逐字节相同。但**增删单个事件会重摇未锁定的内置音效**；一版音效听满意后、或准备单独加/换/删一声之前，先跑 `bin/vh sfx pin projects/<p>/audio/events.json` 把已采用的 variant 整数写回事件表（保留 `@a4>`、`@#id` 等时间引用不动），之后改一声不会动到其余声音。
+- **克制配声与画面联动框架（参考，不写死）**：
+  - **先决定哪里不加声**：音乐本身已经带明显重拍或旁白正在说核心信息时，省掉多余点缀；整片只给「改变状态的瞬间」（点击触发、镜头大转折、核心结论落版）配声，比每个元素都响更高级。
+  - **速度声跟运动峰值，接触声跟到位瞬间**：推近/横移的掠过声（whoosh / air / paper）贴着镜头**速度最快处**走，放慢运镜时掠过声随之变长、变低、提前起势；按钮按下或标题落定（click / pop / impact）始终锚在**接触/到位的那一帧**，不因推近拉长而飘走。
+  - **局部返修最小影响**：给要单改的声音写显式 `"id"`（配合 1A 选区和 `keep=`）；返修先跑 `bin/vh sfx pin`，再只改目标事件的 `gain_db`/`sfx`/`t` 或删除，最后用 `bin/vh versions audit --change sound` 核对原画面与其余声段未漂移。
 - **转场音效按风格选。** 下表是起点，不是规定：
 
   | 风格（`styles/` 里的例子） | 转场 |

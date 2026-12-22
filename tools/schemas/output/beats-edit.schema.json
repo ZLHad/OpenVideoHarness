@@ -1,0 +1,47 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/beats-edit.schema.json",
+ "title": "bin/vh beats edit <beats.json> … --json",
+ "description": "Summary of in-place beat calibration, emphasis pins, snap/workflow mode, and placement metadata written by tools/audio/beats_edit.py.",
+ "type": "object",
+ "required": ["version", "tool", "file", "bpm", "duration", "source_kind", "snap_mode", "mode", "placement", "corrections", "pins", "beats_count", "downbeats_count", "sections"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"type": "string"},
+  "file": {"type": "string"},
+  "bpm": {"type": ["number", "null"]},
+  "duration": {"type": ["number", "null"]},
+  "source_kind": {"type": ["string", "null"]},
+  "snap_mode": {"enum": ["beats", "free"]},
+  "mode": {"type": ["string", "null"]},
+  "placement": {"type": ["object", "null"]},
+  "corrections": {"type": ["object", "null"]},
+  "pins": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["t", "label"],
+    "properties": {
+     "t": {"type": "number"},
+     "label": {"type": "string"}
+    }
+   }
+  },
+  "beats_count": {"type": "integer"},
+  "downbeats_count": {"type": "integer"},
+  "sections": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["start", "end"],
+    "properties": {
+     "name": {"type": "string"},
+     "start": {"type": "number"},
+     "end": {"type": "number"},
+     "energy_db": {"type": ["number", "null"]},
+     "mood": {"type": "string"}
+    }
+   }
+  }
+ }
+}

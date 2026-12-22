@@ -1,0 +1,32 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/sfx-pin.schema.json",
+ "title": "bin/vh sfx pin <events.json> … --json",
+ "description": "Summary of built-in SFX variants pinned into events.json by tools/audio/sfx_pin.py.",
+ "type": "object",
+ "required": ["version", "tool", "file", "dry_run", "wrote", "pinned", "already_pinned", "skipped", "total", "events"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"type": "string"},
+  "file": {"type": "string"},
+  "dry_run": {"type": "boolean"},
+  "wrote": {"type": "boolean"},
+  "pinned": {"type": "integer"},
+  "already_pinned": {"type": "integer"},
+  "skipped": {"type": "integer"},
+  "total": {"type": "integer"},
+  "events": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["i", "sfx", "variant", "status"],
+    "properties": {
+     "i": {"type": "integer"},
+     "sfx": {"type": "string"},
+     "variant": {"type": ["integer", "null"]},
+     "status": {"type": "string"}
+    }
+   }
+  }
+ }
+}

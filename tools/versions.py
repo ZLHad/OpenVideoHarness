@@ -161,9 +161,13 @@ def write(project, r):
     d = store(project)
     d.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".versions.", dir=d)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(json.dumps(r, ensure_ascii=False, indent=1) + "\n")
-    os.replace(tmp, d / RECORD)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(r, ensure_ascii=False, indent=1) + "\n")
+        os.replace(tmp, d / RECORD)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 class Locked:
@@ -294,7 +298,7 @@ def move_sidecar(src, dst):
     side = load_json(src)
     if side and isinstance(side.get("page"), str) and not os.path.isabs(side["page"]):
         page = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(src)), side["page"]))
-        side["page"] = os.path.relpath(page, os.path.dirname(os.path.abspath(dst)))
+        side["page"] = Path(os.path.relpath(page, os.path.dirname(os.path.abspath(dst)))).as_posix()
         try:
             Path(dst).write_text(json.dumps(side, indent=1) + "\n", encoding="utf-8")
             os.remove(src)
@@ -957,7 +961,7 @@ def writer_at(film):
     """bin/vh render (<film>.lock) or an in-place bin/vh patch (<film>.patch.lock) writing this film now: (what, pid) or None."""
     for suffix, what in ((".lock", "bin/vh render"), (".patch.lock", "bin/vh patch")):
         try:
-            pid = int(Path(str(film) + suffix).read_text().strip() or 0)
+            pid = int(Path(str(film) + suffix).read_text(encoding="utf-8").strip() or 0)
         except (OSError, ValueError):
             continue
         if procutil.alive(pid):

@@ -24,7 +24,8 @@ SCHEMAS = HERE / "schemas" / "output"
 ALL = ("status", "activity", "versions", "versions-use", "versions-audit", "versions-keep", "versions-keep-list", "check", "av-review", "commands", "edit-list", "edit-build", "assets-list", "artifacts-list", "projects", "error", "cancel", "peaks", "timeline", "history",
        "history-save", "history-diff", "history-restore", "gate", "new", "new-samples", "proxy", "thumbs", "words", "settings", "version", "studio",
        "readcheck", "textcheck", "determinism", "artifacts-read", "status-words", "review-words", "review-body", "review-stage", "settings-keys",
-       "pack-list", "pack-init", "pack-check", "pack-remove", "pack-verify", "style-list", "strategy-add", "strategy-near", "strategy-list")
+       "pack-list", "pack-init", "pack-check", "pack-remove", "pack-verify", "style-list", "strategy-add", "strategy-near", "strategy-list",
+       "beats-edit", "bgm-import", "bgm-pick", "motion-presets", "motion-plan", "motion-audit", "sfx-pin")
 PAGE_TOOLS = ("textcheck", "determinism")   # these draw in a headless Chrome: run when the page tools find one (on CI, always)
 
 
@@ -156,11 +157,29 @@ def outputs(vh, p, z, e, has_film, t, browser):
             ("artifacts-read", ["artifacts", "read", p]), ("artifacts-read", ["artifacts", "read", z]), ("status", ["status", p, "--light"]),
             ("status-words", ["status", "--words"]), ("projects", ["projects", p, z]), ("review-words", ["review", "--words"]),
             ("review-body", ["review", z, "1", "--body"]), ("review-body", ["review", z, "--body", "--live", "--lang", "en", "--link-base", "/f/zh/"]),
-            ("review-stage", ["review", z, "--stage", "out/draft.mp4", "--link-base", "/f/zh/"])]
+            ("review-stage", ["review", z, "--stage", "out/draft.mp4", "--link-base", "/f/zh/"]),
+            ("motion-presets", ["motion", "presets"]),
+            ("motion-plan", ["motion", "plan", p, "--land", "0.8", "--duration", "0.3"])]
+    # beats edit & sfx pin fixtures (stdlib-only, kept outside p so p's status/timeline fixtures stay untouched)
+    write(f"{t}/sample.beats.json", json.dumps({"bpm": 120.0, "offset": 0.0, "duration": 4.0, "beats": [0.0, 0.5, 1.0, 1.5, 2.0], "downbeats": [0.0, 2.0]}))
+    write(f"{t}/pin-events.json", json.dumps([{"t": 0.5, "sfx": "click"}, {"t": 1.0, "sfx": "ding"}]))
+    runs.append(("beats-edit", ["beats", "edit", f"{t}/sample.beats.json", "--pin", "1.0:hit", "--mode", "music_first"]))
+    runs.append(("sfx-pin", ["sfx", "pin", f"{t}/pin-events.json", "--dry-run"]))
     if browser:
         runs.append(("textcheck", ["textcheck", str(ROOT / "tools" / "textcheck" / "fixture"), "--out", f"{t}/textcheck"]))
         runs.append(("determinism", ["determinism", str(ROOT / "tools" / "film" / "fixture" / "index.html"), "--samples", "1", "--out", f"{t}/determinism"]))
     if has_film:
+        bgm_proj = f"{t}/bgm-contract"
+        write(f"{bgm_proj}/BRIEF.md", "# BRIEF: bgm contract\n")
+        bgm_src = f"{t}/bgm_src.wav"
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=330:r=48000:d=3", bgm_src], check=True)
+        sound_lib = f"{t}/sound_lib"
+        r_add = vh("sound", "add", bgm_src, "--source", "own", "--kind", "bgm", "--class", "own", "--lib", sound_lib)
+        if r_add.returncode:
+            return {}, [f"sound add fixture: {r_add.stderr.strip()}"]
+        runs.append(("bgm-import", ["bgm", "import", bgm_proj, bgm_src, "--as", "contract_imp", "--no-beats", "--class", "own"]))
+        runs.append(("bgm-pick", ["bgm", "pick", bgm_proj, "lib:own-bgm_src", "--as", "contract_pick", "--no-beats", "--lib", sound_lib]))
+        runs.append(("motion-audit", ["motion", "audit", f"{p}/out/final.mp4", "--at", "0.5", "--window", "0.3", "--settle", "0.2"]))
         runs.insert(0, ("check", ["check", f"{p}/out/final.mp4"]))   # first: status and the others have its record
         runs.append(("peaks", ["peaks", f"{p}/out/final.mp4", "--bins", "8"]))
         runs.append(("proxy", ["proxy", f"{p}/out/final.mp4"]))
@@ -253,6 +272,15 @@ def failures(t, p, browser, has_film=True):
         (f"review {t}/projects/zh 1 --bod", 2, "usage", True),
         ("settings set nope x", 2, "usage", True), ("settings set studio_lang fr", 2, "usage", True), ("settings mirror nope", 2, "usage", True), ("settings keys nope", 2, "usage", True),
         ("settings keys save NOPE_API_KEY", 2, "usage", True), ("settings keys save GEMINI_API_KEY", 1, "missing_tool", True),
+        (f"beats edit {t}/no-such.beats.json", 2, "not_found", True),
+        (f"beats edit {broken}/edit.json", 2, "invalid", True),
+        (f"sfx pin {t}/no-such-events.json", 2, "not_found", True),
+        (f"sfx pin {broken}/edit.json", 2, "invalid", True),
+        ("motion plan nope --land 1 --duration 0.3", 2, "no_project", True),
+        (f"motion plan {p} --land 1 --duration 0", 2, "usage", True),
+        (f"motion audit {t}/no-such.mp4 --at 1", 2, "not_found", True),
+        (f"bgm import {p} {t}/no-such.wav --no-beats", 2, "not_found", True),
+        (f"bgm import nope {t}/no-such.wav --no-beats", 2, "no_project", True),
     ]
 
 

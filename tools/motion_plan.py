@@ -123,7 +123,8 @@ def compute_plan(project, *, land, duration, preset="push_land", from_duration=N
     if preset not in PRESETS_BY_ID:
         raise ValueError(f"unknown preset {preset!r} (choose one of {', '.join(PRESETS_BY_ID)})")
     p = PRESETS_BY_ID[preset]
-    land_t = _finite(land, "--land")
+    orig_land = _finite(land, "--land")
+    land_t = orig_land
     dur = _finite(duration, "--duration")
     if land_t < 0:
         raise ValueError("--land must be >= 0")
@@ -261,7 +262,7 @@ def compute_plan(project, *, land, duration, preset="push_land", from_duration=N
                 "note": "fits before landing without crossing the earliest boundary/read-time limit; or keep duration and switch to a gentler curve",
             }
 
-    delta_start = round(start_at - (land_t - from_dur), 4) if from_dur is not None else None
+    delta_start = round(start_at - (orig_land - from_dur), 4) if from_dur is not None else None
     return {
         "version": 1,
         "tool": "bin/vh motion plan",
@@ -386,7 +387,15 @@ def main(argv=None):
                 roi = M.parse_roi(a.roi)
             except ValueError as e:
                 return jsonerr.fail("usage", f"motion audit: {e}")
-        pts, val = M.energy(str(clip), roi=roi)
+        import shutil
+        if shutil.which("ffmpeg") is None:
+            return jsonerr.fail("missing_tool", "motion audit: ffmpeg not found on PATH (bin/vh doctor)", rc=1)
+        try:
+            pts, val = M.energy(str(clip), roi=roi)
+        except SystemExit as e:
+            raw_msg = str(e.code if isinstance(e.code, str) else e).strip()
+            msg = " ".join(line.strip() for line in raw_msg.splitlines() if line.strip()) or f"motion audit: could not inspect {clip}"
+            return jsonerr.fail("failed", msg, rc=1)
         smooth, summary = M.summarize(pts, val)
         arr = M.arrival_audit(pts, smooth, at_t, window=win_s, settle=set_s)
         out = {

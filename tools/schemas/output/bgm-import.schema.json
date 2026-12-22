@@ -1,0 +1,34 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/bgm-import.schema.json",
+ "title": "bin/vh bgm import <project> <file> … --json",
+ "description": "Result of importing and slicing a local audio file into audio/<as>.wav + audio/<as>.beats.json and registering it in assets/ledger.json (tools/audio/library.py).",
+ "type": "object",
+ "required": ["version", "tool", "project", "file", "record", "cut", "grid", "placement", "beats_file"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"type": "string"},
+  "project": {"type": "string"},
+  "file": {"type": "string"},
+  "record": {"type": "object"},
+  "cut": {"type": "number"},
+  "grid": {"type": ["string", "null"]},
+  "placement": {
+   "type": "object",
+   "required": ["source", "title", "track_in", "track_out", "track_duration", "film_start", "fade_in", "fade_out", "mode"],
+   "properties": {
+    "source": {"type": "string"},
+    "title": {"type": "string"},
+    "source_file": {"type": ["string", "null"]},
+    "track_in": {"type": "number"},
+    "track_out": {"type": "number"},
+    "track_duration": {"type": "number"},
+    "film_start": {"type": "number"},
+    "fade_in": {"type": "number"},
+    "fade_out": {"type": "number"},
+    "mode": {"enum": ["music_first", "picture_first"]}
+   }
+  },
+  "beats_file": {"type": ["string", "null"]}
+ }
+}
