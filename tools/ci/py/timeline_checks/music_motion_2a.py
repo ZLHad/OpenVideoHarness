@@ -307,6 +307,132 @@ def test_motion_roi_audit(tmp):
                            "--at", "1.0", "--window", "0.5", "--settle", "0.35", "--roi", "0.55,0.1,0.44,0.8", "--json"]).stdout)
     assert a_ok["arrival"]["verdict"] == "arrived_and_settled" and a_ok["arrival"]["arrived"] is True and a_ok["arrival"]["settled"] is True, a_ok
 
+    # Out-of-range --at past clip end reports verdict=out_of_range (not no_motion_at_target)
+    a_oor = json.loads(run(["bash", str(ROOT / "bin/vh"), "motion", "audit", str(settle_clip),
+                            "--at", "5.0", "--window", "0.4", "--json"]).stdout)
+    assert a_oor["arrival"]["verdict"] == "out_of_range" and a_oor["arrival"]["clip_end"] < 2.0, a_oor
+
+    # Tiny right/bottom edge normalized ROI must clamp cleanly without ffmpeg crop overflow
+    a_edge = json.loads(run(["bash", str(ROOT / "bin/vh"), "motion", "audit", str(settle_clip),
+                             "--at", "1.0", "--roi", "0.995,0.995,0.005,0.005", "--json"]).stdout)
+    assert a_edge["frames"] > 10 and a_edge["arrival"]["verdict"] in ("no_motion_at_target", "arrived_and_settled", "still_moving_after_land"), a_edge
+
+
+def test_sfx_pin_and_polish_regressions(tmp):
+    """Experiment B (bin/vh sfx pin), mix placement.film_start delay, library jsonerr/--replace, cli/resolved/keeps parity."""
+    from audio import sfx_pin, beats_edit, mixstate
+    import resolved as R
+    import keeps as K
+
+    # 1) sfx pin: header form with time refs, built-ins, fixed signal, already-pinned, and recording
+    p = tmp / "sfx_pin_proj"
+    (p / "audio").mkdir(parents=True)
+    (p / "data").mkdir(parents=True)
+    (p / "BRIEF.md").write_text("# BRIEF: sfx pin\n- Output: 1920x1080, 60 fps\n", encoding="utf-8")
+    (p / "data/time.map.json").write_text(json.dumps({
+        "version": 1, "knots": [[0, 0], [4, 10]],
+        "events": [{"id": "e1", "u": 2.0, "t": 0.8}, {"id": "e2", "u": 5.0, "t": 2.0}],
+    }), encoding="utf-8")
+    (p / "audio/custom.wav").write_bytes(b"RIFF")
+    ev_path = p / "audio/events.json"
+    ev_doc = {
+        "refs": {"timemap": "../data/time.map.json"},
+        "events": [
+            {"id": "c1", "t": "@#e1", "sfx": "click"},
+            {"id": "w1", "t": "@#e2", "sfx": "whoosh"},
+            {"t": 2.5, "sfx": "ding"},
+            {"t": 3.0, "sfx": "click", "variant": 42001},
+            {"t": 3.2, "sfx": "audio/custom.wav"},
+        ],
+    }
+    ev_path.write_text(json.dumps(ev_doc, indent=1), encoding="utf-8")
+    dry = json.loads(run(["bash", str(ROOT / "bin/vh"), "sfx", "pin", str(ev_path), "--dry-run", "--json"]).stdout)
+    assert dry["dry_run"] is True and dry["wrote"] is False and dry["pinned"] == 2 and dry["already_pinned"] == 1 and dry["skipped"] == 2, dry
+    # Dry run left file untouched
+    assert "variant" not in json.loads(ev_path.read_text(encoding="utf-8"))["events"][0]
+
+    pinned = json.loads(run(["bash", str(ROOT / "bin/vh"), "sfx", "pin", str(ev_path), "--json"]).stdout)
+    assert pinned["wrote"] is True and pinned["pinned"] == 2 and pinned["already_pinned"] == 1 and pinned["skipped"] == 2, pinned
+    after = json.loads(ev_path.read_text(encoding="utf-8"))
+    # Dynamic refs preserved verbatim, fixed signal & recording NOT given variant, already-pinned untouched
+    assert after["events"][0]["t"] == "@#e1" and isinstance(after["events"][0]["variant"], int) and after["events"][0]["variant"] > 0
+    assert after["events"][1]["t"] == "@#e2" and isinstance(after["events"][1]["variant"], int) and after["events"][1]["variant"] > 0
+    assert "variant" not in after["events"][2] and "variant" not in after["events"][4]
+    assert after["events"][3]["variant"] == 42001
+
+    # Re-running after adding a brand new click leaves all previously pinned variants completely unchanged!
+    v_c1, v_w1 = after["events"][0]["variant"], after["events"][1]["variant"]
+    after["events"].append({"id": "c_new", "t": 1.2, "sfx": "click"})
+    ev_path.write_text(json.dumps(after, indent=1), encoding="utf-8")
+    pinned2 = json.loads(run(["bash", str(ROOT / "bin/vh"), "sfx", "pin", str(ev_path), "--json"]).stdout)
+    assert pinned2["pinned"] == 1 and pinned2["already_pinned"] == 3, pinned2
+    after2 = json.loads(ev_path.read_text(encoding="utf-8"))
+    assert after2["events"][0]["variant"] == v_c1 and after2["events"][1]["variant"] == v_w1, after2
+
+    # 2) beats_edit empty grid & -0.0 normalization
+    empty_bm = beats_edit.apply_edits({"beats": [], "downbeats": [], "duration": 4.0}, mode="music_first")
+    assert empty_bm["snap_mode"] == "free", empty_bm
+    neg_zero = beats_edit.apply_edits({"beats": [0.1, 0.6], "downbeats": [0.1], "duration": 2.0}, shift=-0.1)
+    assert json.dumps(neg_zero["beats"]).find("-0.0") == -1, neg_zero["beats"]
+    try:
+        beats_edit.apply_edits({"beats": [], "downbeats": [], "duration": 4.0}, downbeat_phase=1)
+        raise AssertionError("expected ValueError for --downbeat-phase on empty beats")
+    except ValueError:
+        pass
+
+    # 3) resolved._safe_rel blocks Windows backslash traversal
+    assert R._safe_rel("assets\\..\\secret.png") is None
+    assert R._safe_rel("assets\\img.png") == "assets/img.png"
+
+    # 4) keeps.py rejects --lasts film on list; status exposes orphaned keeps when versions.json is absent
+    bad_keep = run(["bash", str(ROOT / "bin/vh"), "versions", "keep", "list", str(p), "--lasts", "film", "--json"], check=False)
+    assert bad_keep.returncode == 2 and json.loads(bad_keep.stdout)["error"]["code"] == "usage", bad_keep.stdout
+    (p / ".ovh").mkdir(exist_ok=True)
+    (p / ".ovh/keeps.json").write_text(json.dumps({
+        "version": 1, "next": 2,
+        "keeps": [{"id": "k1", "film": "out/final.mp4", "track": "sound", "seconds": None, "version": "v1", "lasts": "film", "said": "保留原声", "at": "2026-12-22T00:00:00Z"}],
+    }), encoding="utf-8")
+    st_keep = json.loads(run(["bash", str(ROOT / "bin/vh"), "status", str(p), "--light", "--json"]).stdout)
+    assert st_keep["versions"] is not None and len(st_keep["versions"]["keeps"]) == 1, st_keep["versions"]
+
+    # 6) library.py --json structured errors, external --no-beats writes placement, and mix honors placement.film_start
+    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+        bad_imp = run(["bash", str(ROOT / "bin/vh"), "bgm", "import", str(p), str(tmp / "missing.wav"), "--no-beats", "--json"], check=False)
+        assert bad_imp.returncode == 2 and json.loads(bad_imp.stdout)["error"]["code"] == "not_found", bad_imp.stdout
+        ext_wav = tmp / "ext_tone.wav"
+        run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:r=48000:d=1.5", str(ext_wav)])
+        imp_ok = json.loads(run(["bash", str(ROOT / "bin/vh"), "bgm", "import", str(p), str(ext_wav),
+                                 "--as", "delayed", "--no-beats", "--film-start", "1.0", "--class", "own", "--json"]).stdout)
+        assert imp_ok["beats_file"] == "audio/delayed.beats.json" and (p / "audio/delayed.beats.json").is_file(), imp_ok
+        # Non-dict --beats returns structured invalid error
+        bad_beats = tmp / "list.beats.json"
+        bad_beats.write_text("[]\n", encoding="utf-8")
+        r_bad_b = run(["bash", str(ROOT / "bin/vh"), "bgm", "import", str(p), str(ext_wav),
+                       "--as", "badb", "--beats", str(bad_beats), "--class", "own", "--json"], check=False)
+        assert r_bad_b.returncode == 2 and json.loads(r_bad_b.stdout)["error"]["code"] == "invalid", r_bad_b.stdout
+        # mix.py default chain delays audio/delayed.wav by placement.film_start (1.0 s -> total ~2.5 s) and tracks beats.json
+        mix_out = p / "audio/mix_fs.wav"
+        run(["bash", str(ROOT / "bin/vh"), "mix", str(mix_out), f"music={p / 'audio/delayed.wav'}"])
+        dur_s = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mix_out)]).stdout.strip())
+        assert abs(dur_s - 2.5) < 0.05, f"expected ~2.5s mix with film_start=1.0, got {dur_s}"
+        # Exact sample check: 0..0.99s is digital zero, 1.02..1.20s carries the delayed signal
+        import struct, wave
+        with wave.open(str(mix_out), "rb") as wf:
+            nf, nch = wf.getnframes(), wf.getnchannels()
+            pcm = struct.unpack(f"<{nf * nch}h", wf.readframes(nf))
+        assert max(abs(x) for x in pcm[:47500 * nch]) == 0, "expected digital silence before film_start=1.0s"
+        assert max(abs(x) for x in pcm[49000 * nch:56000 * nch]) > 500, "expected audio signal after film_start=1.0s"
+        rec = json.loads(mixstate.record_path(mix_out).read_text(encoding="utf-8"))
+        assert any(i["path"].endswith("delayed.beats.json") and i["sha256"] for i in rec["inputs"]), rec["inputs"]
+        # delta_start under --snap-beat reflects original land, not post-snap land
+        run(["bash", str(ROOT / "bin/vh"), "beats", "edit", str(p / "audio/delayed.beats.json"),
+             "--pin", "1.05:hit", "--snap-mode", "beats", "--json"])
+        mp_snap = json.loads(run(["bash", str(ROOT / "bin/vh"), "motion", "plan", str(p),
+                                  "--land", "2.0", "--from-duration", "0.3", "--duration", "0.5", "--snap-beat", "--json"]).stdout)
+        # pin at 1.05 + film_start 1.0 = 2.05; orig start 2.0-0.3=1.70, new start 2.05-0.5=1.55 -> delta_start = -0.15
+        assert mp_snap["land_at"] == 2.05 and abs(mp_snap["delta_start"] - (-0.15)) < 1e-4, mp_snap
+        _ = (sfx_pin, K)
+
 
 def test_js_motion_primitives():
     """Verify motion.js (MOTION_PRESETS, planMove, followPath) and ui-stage (cameraAt curves, click IDs, motionCues)."""
@@ -357,6 +483,7 @@ def main():
         if shutil.which("ffmpeg") and shutil.which("ffprobe"):
             test_bgm_import_timeline_and_motion_plan(tmp)
             test_motion_roi_audit(tmp)
+        test_sfx_pin_and_polish_regressions(tmp)
     print("ok: 2A music import/slicing, beat calibration, resolved music schema, motion presets/plan/conflicts, ROI audit & JS primitives passed")
 
 

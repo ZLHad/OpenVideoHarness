@@ -124,9 +124,13 @@ def write(project, r):
     d = path(project).parent
     d.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".keeps.", dir=d)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(json.dumps(r, ensure_ascii=False, indent=1) + "\n")
-    os.replace(tmp, path(project))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(r, ensure_ascii=False, indent=1) + "\n")
+        os.replace(tmp, path(project))
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 class Locked:
@@ -369,7 +373,7 @@ def main(argv):
     sub, rest = argv[0], argv[1:]
     if sub not in ("add", "list", "end"):
         raise Usage(f"versions keep {sub}: add, list or end")
-    o = {"track": None, "seconds": None, "lasts": "film", "said": None, "by": None, "how": None, "all": False, "json": False}
+    o = {"track": None, "seconds": None, "lasts": None, "said": None, "by": None, "how": None, "all": False, "json": False}
     takes = {"--track", "--seconds", "--lasts", "--said", "--by", "--how"}
     pos, i = [], 0
     while i < len(rest):
@@ -395,11 +399,13 @@ def main(argv):
     if len(pos) != (1 if sub == "list" else 2):
         raise Usage(forms[sub])
     allowed = {"add": {"track", "seconds", "lasts", "said", "by"}, "list": {"all"}, "end": {"how", "said", "by"}}[sub]
-    extra = [f"--{x}" for x in ("track", "seconds", "said", "by", "how") if o[x] is not None and x not in allowed] + \
-        (["--lasts"] if o["lasts"] != "film" and "lasts" not in allowed else []) + (["--all"] if o["all"] and "all" not in allowed else [])
+    extra = [f"--{x}" for x in ("track", "seconds", "said", "by", "how", "lasts") if o[x] is not None and x not in allowed] + \
+        (["--all"] if o["all"] and "all" not in allowed else [])
     if extra:
         raise Usage(f"versions keep {sub} takes no {', '.join(extra)}: {forms[sub]}")
     if sub == "add":
+        if o["lasts"] is None:
+            o["lasts"] = "film"
         if o["track"] not in TRACKS:
             raise Usage(f"--track {o['track'] or '(none)'}: picture or sound")
         if o["lasts"] not in LASTS:

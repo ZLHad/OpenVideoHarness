@@ -1,0 +1,47 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/motion-audit.schema.json",
+ "title": "bin/vh motion audit <clip> … --json",
+ "description": "Motion energy summary and ROI arrival/settle audit around a target landing timestamp (tools/motion_plan.py + tools/motion.py).",
+ "type": "object",
+ "required": ["version", "tool", "clip", "frames", "motion_p75", "peak_frame_smoothed", "peak_t_smoothed", "peak_window_frames", "peak_prominence", "duplicate_frames_inside_motion", "arrival"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"type": "string"},
+  "clip": {"type": "string"},
+  "roi": {
+   "type": "object",
+   "required": ["x", "y", "w", "h", "normalized"],
+   "properties": {
+    "x": {"type": "number"},
+    "y": {"type": "number"},
+    "w": {"type": "number"},
+    "h": {"type": "number"},
+    "normalized": {"type": "boolean"}
+   }
+  },
+  "frames": {"type": "integer"},
+  "motion_p75": {"type": "number"},
+  "peak_frame_smoothed": {"type": ["integer", "null"]},
+  "peak_t_smoothed": {"type": ["number", "null"]},
+  "peak_window_frames": {"type": ["array", "null"], "items": {"type": "integer"}},
+  "peak_prominence": {"type": ["number", "null"]},
+  "duplicate_frames_inside_motion": {"type": "array", "items": {"type": "integer"}},
+  "arrival": {
+   "type": "object",
+   "required": ["at", "window", "settle_window", "clip_end", "move_max", "move_mean", "settle_mean", "arrived", "settled", "verdict"],
+   "properties": {
+    "at": {"type": "number"},
+    "window": {"type": "number"},
+    "settle_window": {"type": "number"},
+    "clip_end": {"type": "number"},
+    "move_max": {"type": "number"},
+    "move_mean": {"type": "number"},
+    "settle_mean": {"type": ["number", "null"]},
+    "arrived": {"type": "boolean"},
+    "settled": {"type": ["boolean", "null"]},
+    "verdict": {"enum": ["arrived_and_settled", "arrived_no_tail", "still_moving_after_land", "no_motion_at_target", "out_of_range"]}
+   }
+  }
+ }
+}

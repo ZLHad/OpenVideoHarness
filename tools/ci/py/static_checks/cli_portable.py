@@ -934,6 +934,21 @@ def main():
             assert r_ver.returncode == 0 and len(json.loads(r_ver.stdout)["versions"]) == 1, r_ver.stdout
             _check_audio_film(proj)
 
+    # Activity-logging and subcommand-stripping parity with bin/vh
+    assert cli._should_log("versions", ["keep", "add", "p", "v1"]) is True
+    assert cli._should_log("versions", ["keep", "end", "p", "k1"]) is True
+    assert cli._should_log("versions", ["keep", "list", "p"]) is False
+    assert cli._should_log("sfx", ["search", "click"]) is False
+    assert cli._should_log("sfx", ["pin", "audio/events.json"]) is True
+    assert cli._should_log("components", ["list"]) is False
+    assert cli._should_log("components", ["add", "p", "spring"]) is True
+    assert cli._should_log("footage", ["search", "sky"]) is False
+    assert cli._should_log("footage", ["get", "p", "id"]) is True
+    assert cli._should_log("image", ["prices"]) is False
+    assert cli._should_log("image", ["gen", "p", "cat"]) is True
+    assert cli._should_log("model3d", ["check", "p"]) is False
+    assert "versions:audit" in cli.SUBCMD_SKIP and "sfx:pin" in cli.SUBCMD_SKIP
+
     extra = " + native E2E (new -> frames -> render -> check -> status -> mux -> check)" if args.with_e2e else ""
     installer = ", PowerShell installer" if installer_tested else ""
     print(f"{len(table)} commands matched; CLI wrappers, regressions, doctor, new, style apply, default TTS ({want_tts}), "

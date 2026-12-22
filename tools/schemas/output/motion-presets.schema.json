@@ -1,0 +1,32 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/ZLHad/OpenVideoHarness/tools/schemas/output/motion-presets.schema.json",
+ "title": "bin/vh motion presets --json",
+ "description": "Built-in landing-anchored motion presets returned by tools/motion_plan.py.",
+ "type": "object",
+ "required": ["version", "tool", "presets"],
+ "properties": {
+  "version": {"enum": [1]},
+  "tool": {"type": "string"},
+  "presets": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id", "name_en", "name_zh", "summary_en", "summary_zh", "curve", "default_duration", "min_duration", "max_duration", "peak_fraction", "hold_after"],
+    "properties": {
+     "id": {"type": "string"},
+     "name_en": {"type": "string"},
+     "name_zh": {"type": "string"},
+     "summary_en": {"type": "string"},
+     "summary_zh": {"type": "string"},
+     "curve": {"type": "string"},
+     "default_duration": {"type": "number"},
+     "min_duration": {"type": "number"},
+     "max_duration": {"type": "number"},
+     "peak_fraction": {"type": "number"},
+     "hold_after": {"type": "number"}
+    }
+   }
+  }
+ }
+}

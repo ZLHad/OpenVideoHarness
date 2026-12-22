@@ -92,6 +92,24 @@ except ImportError:
 def loudness(stderr):  # loudnorm's print_format=json block → {"input_i", "input_tp", "input_lra", …}
     return json.loads(re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", stderr, re.S).group(0))
 
+
+def music_film_start(music_path):
+    """Read positive placement.film_start (seconds) from <music>.beats.json beside music_path, else 0.0."""
+    if not music_path:
+        return 0.0
+    bp = Path(music_path).with_suffix(".beats.json")
+    if not bp.is_file():
+        return 0.0
+    try:
+        d = json.loads(bp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0.0
+    pl = d.get("placement") if isinstance(d, dict) and isinstance(d.get("placement"), dict) else None
+    fs = pl.get("film_start") if pl else None
+    if isinstance(fs, (int, float)) and not isinstance(fs, bool) and fs == fs and fs not in (float("inf"), float("-inf")) and fs > 0.0:
+        return float(fs)
+    return 0.0
+
 USAGE = ("usage: bin/vh mix <out.wav> [voice=vo.wav] [music=m.wav] [sfx=s.wav] [edit=edit.json] [music_db=-6] [sfx_db=0] [voice_db=0] "
          "[duck=voice|on|off] [duck_ratio=1.6] [lufs=-14] [tp=-1.5] [room=on|off|dB]\n"
          "       bin/vh mix <out.wav> profile=explainer|short|promo|cartoon|mv|swatch [voice=vo.wav] [music=m.wav] "
@@ -171,10 +189,12 @@ def default_chain(out, kv, final_out=None):   # ffmpeg only; the audio is unchan
     for k, p in buses: idx[k] = len(ins) // 2; ins += ["-i", p]
     g = lambda k, d: float(kv.get(f"{k}_db", d))
     secs = lambda p: float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p], capture_output=True, text=True, check=True).stdout)
-    N = max(round(secs(p) * 48000) for _, p in buses)   # every bus becomes exactly N samples: one EOF for amix and the ducker
+    music_fs = music_film_start(kv.get("music")) if "music" in idx else 0.0
+    N = max(round((secs(p) + (music_fs if k == "music" else 0.0)) * 48000) for k, p in buses)   # every bus becomes exactly N samples: one EOF for amix and the ducker
     f = []
     for k, _ in buses:
-        f.append(f"[{idx[k]}:a]aresample=48000,aformat=channel_layouts=stereo,apad=whole_len={N},atrim=end_sample={N},volume={g(k, -6 if k == 'music' else 0)}dB[{k}]")
+        delay = f"adelay={int(round(music_fs * 48000))}S:all=1," if k == "music" and music_fs > 0.0 else ""
+        f.append(f"[{idx[k]}:a]aresample=48000,aformat=channel_layouts=stereo,{delay}apad=whole_len={N},atrim=end_sample={N},volume={g(k, -6 if k == 'music' else 0)}dB[{k}]")
     fg = [k for k, _ in buses if k != "music"]
     duck = kv.get("duck", "voice" if "voice" in idx else "off"); keys = [k for k in fg if duck == "on" or (duck == "voice" and k == "voice")]
     ducked = "music" in idx and keys and duck != "off"
@@ -909,10 +929,18 @@ def layered(out, kv, final_out=None, extra_events=()):
     buses = {k: rd(k) for k in ("voice", "music", "sfx")}
     for k, x in buses.items():
         if x is not None and x.shape[1] > 2: sys.exit(f"{k}={kv[k]}: {x.shape[1]} channels; give a mono or stereo file")
+    music_fs = music_film_start(kv.get("music")) if buses["music"] is not None else 0.0
+    if music_fs > 0.0:
+        pad = int(round(music_fs * SR))
+        if pad > 0:
+            buses["music"] = np.concatenate([np.zeros((pad, buses["music"].shape[1]), dtype=buses["music"].dtype), buses["music"]], axis=0)
     if buses["voice"] is not None and vdb: buses["voice"] = buses["voice"] * 10 ** (vdb / 20)
     t0 = time.time()
     Z, stems, g, meta = mixdown(P, buses.pop("voice"), buses.pop("music"), events, kv.get("lib"), kv.get("root"), buses.pop("sfx"), timeline, dur, fade,
                              float(kv.get("lufs", -14)), float(kv.get("tp", -1.65)), roles, mdb, sdb, keep, class_stems="stems" in kv)
+    if music_fs > 0.0:
+        meta["music_film_start"] = round(music_fs, 3)
+        meta["decisions"].append(f"music: delayed by +{music_fs:.3f} s from placement.film_start")
     room = kv.get("_room")
     if room is not None:   # the room tone after the master gain; the loudness and true peak measured again with it
         Z = Z + roomtone.bed(len(Z) / SR, room).astype(np.float64)

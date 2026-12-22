@@ -569,7 +569,7 @@ def manifest(lib_dir):
     key = str(Path(lib_dir).resolve())
     if key not in _MAN:
         f = Path(lib_dir) / MANIFEST
-        try: _MAN[key] = {k: v["sha256"] for k, v in json.loads(f.read_text())["sounds"].items()} if f.exists() else None
+        try: _MAN[key] = {k: v["sha256"] for k, v in json.loads(f.read_text(encoding="utf-8"))["sounds"].items()} if f.exists() else None
         except (ValueError, KeyError, TypeError, AttributeError): note_once(f"{f} is not a manifest `sfx lib` wrote: ignored"); _MAN[key] = None
     return _MAN[key]
 
@@ -728,8 +728,8 @@ def audition(args):
         way = "↑ rising" if m["sweep"] > .5 else "↓ falling" if m["sweep"] < -.5 else "→ flat"
         lines.append(f"{head}  lands {e['t']:6.2f} s · {d:4.2f} s long · {par}  │  heard: {m['len']:.2f} s, centroid "
                      f"{m['centroid'] / 1000:5.2f} kHz, sweep {m['sweep']:+5.1f} oct/s {way}")
-    Path(f"{stem}.txt").write_text("\n".join(lines) + "\n")
-    with open(f"{stem}.json", "w") as fh: json.dump([{k: e[k] for k in ("t", "sfx", "variant", *SHAPE) if k in e} for e, *_r in rows], fh, indent=1)
+    Path(f"{stem}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with open(f"{stem}.json", "w", encoding="utf-8") as fh: json.dump([{k: e[k] for k in ("t", "sfx", "variant", *SHAPE) if k in e} for e, *_r in rows], fh, indent=1)
     print("\n".join(lines))
     print(f"→ {out} ({len(rows)} sound{'s' * (len(rows) != 1)}, {len(track) / SR:.1f} s) · {stem}.txt · {stem}.json (the events: bin/vh qa {out} - {stem}.json)"
           + (f" · {draw(track.mean(1), rows, f'{stem}.png', what)}" if png else ""))
@@ -821,7 +821,7 @@ def main():
         d = Path(sys.argv[2]); d.mkdir(parents=True, exist_ok=True)
         for name in LIB: write(d / f"{name}.wav", builtin(name))
         man = {"written_by": "bin/vh sfx lib", "sr": SR, "sounds": {n: {"file": f"{n}.wav", "sha256": sha256(d / f"{n}.wav")} for n in LIB}}
-        (d / MANIFEST).write_text(json.dumps(man, indent=1) + "\n")
+        (d / MANIFEST).write_text(json.dumps(man, indent=1) + "\n", encoding="utf-8")
         print(f"{len(LIB)} SFX → {d}/ ({', '.join(LIB)}) + {MANIFEST}"); return
     if cmd == "audition":   # every value comes from the command line: whatever it refuses is a usage error
         try: audition(sys.argv[2:])

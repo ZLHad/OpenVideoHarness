@@ -55,7 +55,7 @@ def _records(project):
 
 def _consumed_record(project):
     try:
-        d = json.loads((Path(project) / "out" / "review" / "feedback" / ".consumed").read_text())
+        d = json.loads((Path(project) / "out" / "review" / "feedback" / ".consumed").read_text(encoding="utf-8"))
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}

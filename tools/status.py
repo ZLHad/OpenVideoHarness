@@ -1033,14 +1033,14 @@ def collect(project, now=None, light=False):
         waiting_on, nxt = "agent", "the agent: carry on"
     # the versions of the project's films (bin/vh versions): null before the first render or patch recorded one
     vers = None
-    if (V.store(project) / V.RECORD).is_file():
+    if (V.store(project) / V.RECORD).is_file() or (project / ".ovh" / "keeps.json").is_file():
         try:
             L = V.listing(project)
             vers = {"record": L["record"], "keep": L["keep"], "current": L["current"], "kept_bytes": L["kept_bytes"],
                     "stamp": L.get("stamp"), "last_switch": L.get("last_switch"), "keeps": L.get("keeps"),
                     "list": [{k: x.get(k) for k in ("id", "at", "t", "film", "file", "state", "made_by", "from", "note", "changed", "frames",
-                                                     "pixels", "check", "snapshot", "editable", "editable_why")
-                              if k != "editable_why" or x.get("editable_why") is not None} for x in L["versions"]]}
+                                                     "pixels", "check", "snapshot", "editable", "editable_why", "held_by")
+                              if k not in ("editable_why", "held_by") or x.get(k) is not None} for x in L["versions"]]}
         except (ValueError, OSError) as e:
             vers = {"error": str(e)}
     cur_of = {f: i for f, i in (vers or {}).get("current", {}).items()}

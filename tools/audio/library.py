@@ -6,10 +6,10 @@ usage: bin/vh sfx search <query> [--top 8] [--dur 0.3-2] [--where all|library|op
                   [--audition [--out f.wav]] [--json] [--offline DIR]
        bin/vh sfx pick <project> <ref> --as NAME [--used-by S03] [--json] [--offline DIR]
        bin/vh bgm search <query> [--top 8] [--len 60] [--where all|library|openverse] [--project P] [--json] [--offline DIR]
-       bin/vh bgm pick <project> <ref> [--as music] [--start 0] [--end S | --len 60] [--fade-in 0] [--fade 1.5]
+       bin/vh bgm pick <project> <ref> [--as music] [--start 0] [--end S | --len 60] [--fade-in 0] [--fade S]
                   [--film-start 0] [--mode music_first|picture_first] [--beats f.beats.json | --no-beats] [--replace]
                   [--json] [--offline DIR]
-       bin/vh bgm import <project> <file> [--as music] [--start 0] [--end S | --len 60] [--fade-in 0] [--fade 1.5]
+       bin/vh bgm import <project> <file> [--as music] [--start 0] [--end S | --len 60] [--fade-in 0] [--fade S]
                   [--film-start 0] [--mode music_first|picture_first] [--beats f.beats.json | --no-beats] [--replace]
                   [--license TEXT] [--class own|cc0|...] [--origin own|download|...] [--author A] [--attribution TEXT]
                   [--title T] [--used-by bgm] [--json]
@@ -65,6 +65,7 @@ if __name__ == "__main__" and not __package__:   # run as a file: tools/ first o
     sys.path[0] = str(Path(__file__).resolve().parents[1])
 from assets import assets as A, fetch, ledger, licenses   # noqa: E402,E401
 from audio import hit   # noqa: E402  (tools/audio/hit.py: where an effect hits)
+import jsonerr   # noqa: E402
 
 OPENVERSE = "https://api.openverse.org/v1/audio/"
 AUDIO = (".wav", ".flac", ".mp3", ".ogg", ".oga", ".aif", ".aiff", ".m4a", ".opus")
@@ -75,11 +76,20 @@ out = sys.stdout   # the lines; stderr under --json
 
 
 class Usage(A.Usage):
-    pass
+    def __init__(self, msg, code="usage"):
+        super().__init__(msg)
+        self.code = code
 
 
 class Failed(Exception):
     """A download, a conversion or a licence refused: exit 1."""
+    def __init__(self, msg, code="failed"):
+        super().__init__(msg)
+        self.code = code
+
+
+def _zero(val):
+    return 0.0 if val == 0 else val
 
 
 def say(*a):
@@ -363,9 +373,12 @@ def _slice_bgm(project, src, dest, *, name, a, source_id, source_title, source_f
         if a.beats:
             bf = ledger.find_file(project, a.beats) or Path(a.beats)
             try:
-                grid, how = json.loads(Path(bf).read_text(encoding="utf-8")), f"the grid in {a.beats}"
+                loaded = json.loads(Path(bf).read_text(encoding="utf-8"))
             except (OSError, ValueError) as e:
-                raise Usage(f"--beats {a.beats}: {e}")
+                raise Usage(f"--beats {a.beats}: {e}", code="invalid" if isinstance(e, ValueError) else "not_found")
+            if not isinstance(loaded, dict):
+                raise Usage(f"--beats {a.beats}: beat map must be a JSON object", code="invalid")
+            grid, how = loaded, f"the grid in {a.beats}"
         elif not a.no_beats:
             uv = shutil.which("uv")
             if uv:
@@ -411,7 +424,8 @@ def _slice_bgm(project, src, dest, *, name, a, source_id, source_title, source_f
         "mode": mode,
     }
     has_placement_flags = any([
-        start_s > 0.0, end_arg is not None, film_start > 0.0, fade_in > 0.0,
+        tool_name == "bin/vh bgm import",
+        start_s > 0.0, end_arg is not None, len_arg is not None, film_start > 0.0, fade_in > 0.0,
         (fade_out is not None and fade_out > 0.0),
         getattr(a, "mode", None) is not None, source_file is not None,
     ])
@@ -420,7 +434,7 @@ def _slice_bgm(project, src, dest, *, name, a, source_id, source_title, source_f
         g = {k: v for k, v in (grid or {}).items() if k not in ("bars", "notes")}
         for k in ("beats", "downbeats"):
             if isinstance(g.get(k), list):
-                g[k] = [round(t - start_s, 3) for t in g[k] if isinstance(t, (int, float)) and start_s - 1e-6 <= t < actual_end - 1e-6]
+                g[k] = [_zero(round(t - start_s, 3)) for t in g[k] if isinstance(t, (int, float)) and start_s - 1e-6 <= t < actual_end - 1e-6]
             elif grid is None:
                 g[k] = []
         for k in ("hits", "kick", "snare", "lifts"):
@@ -428,22 +442,22 @@ def _slice_bgm(project, src, dest, *, name, a, source_id, source_title, source_f
                 rows = []
                 for x in g[k]:
                     if isinstance(x, dict) and isinstance(x.get("t"), (int, float)) and start_s - 1e-6 <= x["t"] < actual_end - 1e-6:
-                        row = dict(x, t=round(float(x["t"]) - start_s, 3))
+                        row = dict(x, t=_zero(round(float(x["t"]) - start_s, 3)))
                         if isinstance(row.get("dip"), (int, float)):
-                            row["dip"] = round(max(0.0, float(row["dip"]) - start_s), 3)
+                            row["dip"] = _zero(round(max(0.0, float(row["dip"]) - start_s), 3))
                         rows.append(row)
                 g[k] = rows
         if isinstance(g.get("sections"), list):
             secs = []
             for s in g["sections"]:
                 if isinstance(s, dict) and isinstance(s.get("start"), (int, float)) and isinstance(s.get("end"), (int, float)):
-                    sa = round(max(0.0, float(s["start"]) - start_s), 3)
-                    sb = round(min(length, float(s["end"]) - start_s), 3)
+                    sa = _zero(round(max(0.0, float(s["start"]) - start_s), 3))
+                    sb = _zero(round(min(length, float(s["end"]) - start_s), 3))
                     if sb > sa + 1e-3:
                         secs.append(dict(s, start=sa, end=sb))
             g["sections"] = secs
         if isinstance(g.get("offset"), (int, float)):
-            g["offset"] = g["beats"][0] if g.get("beats") else round(max(0.0, float(g["offset"]) - start_s), 3)
+            g["offset"] = g["beats"][0] if g.get("beats") else _zero(round(max(0.0, float(g["offset"]) - start_s), 3))
         g["duration"] = length
         g["source_kind"] = "analyzed" if grid is not None else "unanalysed"
         g.setdefault("snap_mode", "beats" if g.get("beats") else "free")
@@ -623,14 +637,45 @@ def cmd_pick(a, kind):
     else:
         dest = project / "audio" / f"{name}.wav"
         if dest.exists() and not getattr(a, "replace", False):
-            raise Usage(f"{ledger.rel(project, dest)} is there already: another --as, --replace, or remove it first")
+            raise Usage(f"{ledger.rel(project, dest)} is there already: another --as, --replace, or remove it first", code="exists")
         title = (r.get("source") or {}).get("title") or Path(r["path"]).stem
-        extra = _slice_bgm(project, src, dest, name=name, a=a, source_id=f"lib:{r['id']}", source_title=title, tool_name="bin/vh bgm pick")
-    try:
-        rec = project_record(project, dest, lib, r, kind, used or (["bgm"] if kind == "bgm" else None),
-                             f"bin/vh {kind} pick", extra.get("hit_ms"), replace=bool(getattr(a, "replace", False)))
-    except (ledger.Refused, ValueError, ledger.LedgerError) as e:
-        raise Usage(f"made {ledger.rel(project, dest)}, but not registered: {e}")
+        beats_path = project / "audio" / f"{name}.beats.json"
+        with tempfile.TemporaryDirectory() as bak:
+            bak_wav = Path(bak) / "prev.wav" if dest.is_file() else None
+            bak_beats = Path(bak) / "prev.beats.json" if beats_path.is_file() else None
+            ledger_path = project / ledger.LEDGER
+            bak_ledger = Path(bak) / "prev.ledger.json" if ledger_path.is_file() else None
+            if bak_wav:
+                shutil.copy2(dest, bak_wav)
+            if bak_beats:
+                shutil.copy2(beats_path, bak_beats)
+            if bak_ledger:
+                shutil.copy2(ledger_path, bak_ledger)
+            try:
+                extra = _slice_bgm(project, src, dest, name=name, a=a, source_id=f"lib:{r['id']}", source_title=title, tool_name="bin/vh bgm pick")
+                rec = project_record(project, dest, lib, r, kind, used or ["bgm"],
+                                     f"bin/vh {kind} pick", extra.get("hit_ms"), replace=bool(getattr(a, "replace", False)))
+            except BaseException as e:
+                if bak_wav and bak_wav.is_file():
+                    shutil.copy2(bak_wav, dest)
+                else:
+                    dest.unlink(missing_ok=True)
+                if bak_beats and bak_beats.is_file():
+                    shutil.copy2(bak_beats, beats_path)
+                else:
+                    beats_path.unlink(missing_ok=True)
+                if bak_ledger and bak_ledger.is_file():
+                    shutil.copy2(bak_ledger, ledger_path)
+                elif not bak_ledger and ledger_path.is_file():
+                    ledger_path.unlink(missing_ok=True)
+                if isinstance(e, (ledger.Refused, ValueError, ledger.LedgerError)):
+                    raise Usage(f"not registered (previous files kept): {e}", code="refused" if isinstance(e, ledger.Refused) else "usage")
+                raise
+    if kind == "sfx":
+        try:
+            rec = project_record(project, dest, lib, r, kind, used, f"bin/vh {kind} pick", extra.get("hit_ms"), replace=False)
+        except (ledger.Refused, ValueError, ledger.LedgerError) as e:
+            raise Usage(f"made {ledger.rel(project, dest)}, but not registered: {e}", code="refused" if isinstance(e, ledger.Refused) else "usage")
     note_activity(f"picked {r['id']} → {ledger.rel(project, dest)} ({rec['license']['class']})", [project / ledger.LEDGER, dest])
     say(f"picked {r['id']} → {ledger.rel(project, dest)} · {rec['license']['class']}" + (f" ({rec['license'].get('name')})" if rec["license"].get("name") else "")
         + f" · on record as {rec['id']}" + (f" · cut at {extra['cut']:.3f} s ({extra['grid'] or 'no grid'})" if kind == "bgm" and extra.get("cut") else "")
@@ -638,7 +683,8 @@ def cmd_pick(a, kind):
     if licenses.attribution(rec["license"]["class"]) == "required":
         say(f"  credit: {rec.get('attribution') or '(its author and source: bin/vh assets credits)'}")
     if kind == "bgm" and (project / "audio" / f"{name}.beats.json").exists():
-        say(f"  beats: {ledger.rel(project, project / 'audio' / f'{name}.beats.json')} (detected: check before cutting hard to them)")
+        suffix = " (detected: check before cutting hard to them)" if extra.get("grid") == "bin/vh beats (detected)" else ""
+        say(f"  beats: {ledger.rel(project, project / 'audio' / f'{name}.beats.json')}{suffix}")
     if a.json:
         print(json.dumps({"version": 1, "tool": f"bin/vh {kind} pick", "project": str(project), "file": ledger.rel(project, dest), "record": rec,
                           "library_record": r, **extra}, ensure_ascii=False, indent=1))
@@ -653,11 +699,11 @@ def cmd_bgm_import(a):
         raise Usage(f"--as {name!r}: letters, digits, . _ -")
     src = ledger.find_file(project, a.file) or Path(a.file).expanduser()
     if not src.is_file() or src.suffix.lower() not in AUDIO:
-        raise Usage(f"{a.file}: no such supported audio file ({', '.join(AUDIO)})")
+        raise Usage(f"{a.file}: no such supported audio file ({', '.join(AUDIO)})", code="not_found" if not src.is_file() else "usage")
     src = src.resolve()
     dest = project / "audio" / f"{name}.wav"
     if dest.exists() and not a.replace:
-        raise Usage(f"{ledger.rel(project, dest)} is there already: another --as, --replace, or remove it first")
+        raise Usage(f"{ledger.rel(project, dest)} is there already: another --as, --replace, or remove it first", code="exists")
     if a.license_class and a.license_class not in licenses.CLASSES:
         raise Usage(f"--class {a.license_class}: one of {', '.join(licenses.CLASSES)}")
     policy = ledger.policy_of(project)
@@ -673,42 +719,80 @@ def cmd_bgm_import(a):
     else:
         cls = "unknown"
     if not licenses.accepted(cls, policy[0]):
-        raise Failed(f"{src.name}: {cls}: Assets: {policy[0]} ({policy[1]}) does not take it")
+        raise Failed(f"{src.name}: {cls}: Assets: {policy[0]} ({policy[1]}) does not take it", code="refused")
     try:
         src_rel = src.relative_to(project.resolve()).as_posix()
     except ValueError:
         src_rel = None
     title = (a.title or src.stem.replace("_", " ")).strip() or name
-    extra = _slice_bgm(
-        project, src, dest, name=name, a=a,
-        source_id=src_rel or src.name, source_title=title, source_file=src_rel, tool_name="bin/vh bgm import",
-    )
-    existing = _existing_at_path(project, dest) if a.replace else None
-    if existing:
-        ledger.remove(project, existing["id"], why="replaced by bin/vh bgm import", by="bin/vh bgm import")
-    pid = ledger.slug(dest.stem)
-    _, ents, _ = ledger.entries(project)
-    taken = {e["record"].get("id") for e in ents}
-    base, n = pid, 1
-    while pid in taken:
-        n += 1
-        pid = f"{base}-{n}"
     used = [x.strip() for x in a.used_by.split(",") if x.strip()] if a.used_by else ["bgm"]
     src_meta = {"origin": origin, "title": title, "retrieved": time.strftime("%Y-%m-%d")}
     if a.author:
         src_meta["author"] = a.author
     if src_rel:
         src_meta["source_file"] = src_rel
-    try:
-        rec, _, _ = ledger.add(
-            project, str(dest), id=pid, kind="audio",
-            license=a.license, license_url=a.license_url, license_class=cls,
-            source=src_meta, attribution=a.attribution, tags=["bgm", "imported"],
-            used_by=used, note=f"imported local BGM ({title})",
-            by="bin/vh bgm import",
-        )
-    except (ledger.Refused, ValueError, ledger.LedgerError) as e:
-        raise Usage(f"made {ledger.rel(project, dest)}, but not registered: {e}")
+    probe_rec = {
+        "v": 1, "id": ledger.slug(dest.stem), "kind": "audio", "path": ledger.rel(project, dest),
+        "sha256": "0" * 64, "bytes": 1,
+        "license": {"class": cls, **({"name": a.license} if a.license else {}), **({"url": a.license_url} if a.license_url else {}),
+                    "by": "given" if a.license_class else "classifier"},
+        "source": src_meta, "aigc": cls == "generated", "added_at": ledger.iso(),
+        "tags": ["bgm", "imported"], "used_by": used, "note": f"imported local BGM ({title})",
+        **({"attribution": a.attribution} if a.attribution else {}),
+    }
+    bad_rec = ledger.validate(probe_rec)
+    if bad_rec:
+        raise Usage(f"invalid ledger metadata: {'; '.join(bad_rec)}", code="invalid")
+    beats_path = project / "audio" / f"{name}.beats.json"
+    with tempfile.TemporaryDirectory() as bak:
+        bak_wav = Path(bak) / "prev.wav" if dest.is_file() else None
+        bak_beats = Path(bak) / "prev.beats.json" if beats_path.is_file() else None
+        ledger_path = project / ledger.LEDGER
+        bak_ledger = Path(bak) / "prev.ledger.json" if ledger_path.is_file() else None
+        if bak_wav:
+            shutil.copy2(dest, bak_wav)
+        if bak_beats:
+            shutil.copy2(beats_path, bak_beats)
+        if bak_ledger:
+            shutil.copy2(ledger_path, bak_ledger)
+        try:
+            extra = _slice_bgm(
+                project, src, dest, name=name, a=a,
+                source_id=src_rel or src.name, source_title=title, source_file=src_rel, tool_name="bin/vh bgm import",
+            )
+            existing = _existing_at_path(project, dest) if a.replace else None
+            if existing:
+                ledger.remove(project, existing["id"], why="replaced by bin/vh bgm import", by="bin/vh bgm import")
+            pid = ledger.slug(dest.stem)
+            _, ents, _ = ledger.entries(project)
+            taken = {e["record"].get("id") for e in ents}
+            base, n = pid, 1
+            while pid in taken:
+                n += 1
+                pid = f"{base}-{n}"
+            rec, _, _ = ledger.add(
+                project, str(dest), id=pid, kind="audio",
+                license=a.license, license_url=a.license_url, license_class=cls,
+                source=src_meta, attribution=a.attribution, tags=["bgm", "imported"],
+                used_by=used, note=f"imported local BGM ({title})",
+                by="bin/vh bgm import",
+            )
+        except BaseException as e:
+            if bak_wav and bak_wav.is_file():
+                shutil.copy2(bak_wav, dest)
+            else:
+                dest.unlink(missing_ok=True)
+            if bak_beats and bak_beats.is_file():
+                shutil.copy2(bak_beats, beats_path)
+            else:
+                beats_path.unlink(missing_ok=True)
+            if bak_ledger and bak_ledger.is_file():
+                shutil.copy2(bak_ledger, ledger_path)
+            elif not bak_ledger and ledger_path.is_file():
+                ledger_path.unlink(missing_ok=True)
+            if isinstance(e, (ledger.Refused, ValueError, ledger.LedgerError)):
+                raise Usage(f"not registered (previous files kept): {e}", code="refused" if isinstance(e, ledger.Refused) else "usage")
+            raise
     note_activity(f"imported {src.name} → {ledger.rel(project, dest)} ({rec['license']['class']})", [project / ledger.LEDGER, dest])
     say(f"imported {src.name} → {ledger.rel(project, dest)} · {rec['license']['class']} · on record as {rec['id']} · {extra['cut']:.3f} s ({extra['grid'] or 'no grid'})")
     if a.json:
@@ -896,24 +980,28 @@ def main(argv):
         out = sys.stderr
         A.out = sys.stderr
     if not shutil.which("ffmpeg"):
-        print(f"bin/vh {a.group} {a.cmd}: needs ffmpeg and ffprobe (bin/vh doctor)", file=sys.stderr)
-        return 2
+        return jsonerr.fail("missing_tool", f"bin/vh {a.group} {a.cmd}: needs ffmpeg and ffprobe (bin/vh doctor)", rc=2)
     try:
         if a.group == "sound":
             return cmd_add(a) if a.cmd == "add" else cmd_list(a)
         if a.group == "bgm" and a.cmd == "import":
             return cmd_bgm_import(a)
         return cmd_search(a, a.group) if a.cmd == "search" else cmd_pick(a, a.group)
-    except (Usage, A.Usage) as e:
-        print(f"bin/vh {a.group} {a.cmd}: {e}", file=sys.stderr)
-        return 2
-    except (Failed, fetch.FetchError) as e:
-        print(f"bin/vh {a.group} {a.cmd}: {e}", file=sys.stderr)
-        return 1
+    except Usage as e:
+        return jsonerr.fail(e.code, f"bin/vh {a.group} {a.cmd}: {e}", rc=2)
+    except A.Usage as e:
+        msg = f"bin/vh {a.group} {a.cmd}: {e}"
+        low = str(e).lower()
+        code = "no_project" if ("no such project" in low or "no project" in low or "not a project" in low) else "usage"
+        return jsonerr.fail(code, msg, rc=2)
+    except Failed as e:
+        return jsonerr.fail(e.code, f"bin/vh {a.group} {a.cmd}: {e}", rc=1)
+    except fetch.FetchError as e:
+        return jsonerr.fail("failed", f"bin/vh {a.group} {a.cmd}: {e}", rc=1)
 
 
 if __name__ == "__main__":
     try:
-        sys.exit(main(sys.argv[1:]))
+        sys.exit(jsonerr.guard(lambda: main(sys.argv[1:])))
     except BrokenPipeError:
         sys.exit(0)

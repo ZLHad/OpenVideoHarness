@@ -79,6 +79,9 @@ def locked(out, shared=False):
 
 def dependencies(kv, directory):
     paths = {Path(os.path.abspath(kv[k])) for k in ("voice", "music", "sfx", "events", "timeline", "roles") if kv.get(k)}
+    if kv.get("music"):
+        # Track the sibling <music>.beats.json placement sidecar so changing placement.film_start invalidates stale mixes.
+        paths.add(Path(os.path.abspath(Path(kv["music"]).with_suffix(".beats.json"))))
     if kv.get("edit"):   # the edit list, the time sources it read, every sound it places (tools/audio/editsound.py)
         from audio import editsound
         try:

@@ -427,7 +427,7 @@ act_project() { # act_project <command> <args…>: into ACT_PROJ, the project th
   local cmd=$1 a d m n base
   ACT_PROJ=""; shift
   case "$cmd:${1:-}" in   # a subcommand is no folder and no project's name (bin/vh history save real, with a project called save)
-    history:save|history:restore|assets:add|assets:remove|assets:credits|versions:compare|versions:use|versions:audit|footage:get|footage:sync|footage:frames|image:gen|image:cutout|bgm:pick|bgm:import|beats:edit|motion:presets|motion:plan|motion:audit|sound:add|sfx:lib|sfx:place|sfx:audition|sfx:pick|scout:topic|scout:channel|scout:post|scout:hot|scout:add|ref:add|web:fetch|web:shot|concept:board|looks:add|strategy:add|cast:add|cast:frames|hf:add|components:add|style:apply|style:check|style:compare|style:gallery|style:register|style:readme|style:list) shift ;;
+    history:save|history:restore|assets:add|assets:remove|assets:credits|versions:compare|versions:use|versions:audit|footage:get|footage:sync|footage:frames|image:gen|image:cutout|bgm:pick|bgm:import|beats:edit|motion:presets|motion:plan|motion:audit|sound:add|sfx:lib|sfx:place|sfx:pin|sfx:audition|sfx:pick|scout:topic|scout:channel|scout:post|scout:hot|scout:add|ref:add|web:fetch|web:shot|concept:board|looks:add|strategy:add|cast:add|cast:frames|hf:add|components:add|style:apply|style:check|style:compare|style:gallery|style:register|style:readme|style:list) shift ;;
     versions:keep) shift; case "${1:-}" in add|list|end) shift ;; esac ;;   # two words before the project
   esac
   for a in "$@"; do
@@ -1298,8 +1298,11 @@ cmd_music() { # --roll draws pictures: pillow joins numpy and scipy only then; -
   for a in "$@"; do case "$prev|$a" in "--provider|lyria"|*"|--provider=lyria") exec python3 "$ROOT/tools/audio/lyria.py" "$@" ;; esac; prev=$a; done
   for a in "$@"; do [ "$a" = --roll ] && pil="--with pillow"; done
   on_ctrl_c uv run -q --no-project --with numpy --with scipy $pil python "$ROOT/tools/audio/music.py" "$@"; }
-cmd_sfx() { # audition --png draws a spectrogram: pillow joins numpy and scipy only then; search and pick are the sound library's
-  case "${1:-}" in search|pick) python3 "$ROOT/tools/audio/library.py" sfx "$@"; return ;; esac   # stdlib and ffmpeg
+cmd_sfx() { # audition --png draws a spectrogram: pillow joins numpy and scipy only then; search, pick and pin are stdlib
+  case "${1:-}" in
+    search|pick) python3 "$ROOT/tools/audio/library.py" sfx "$@"; return ;;
+    pin) shift; python3 "$ROOT/tools/audio/sfx_pin.py" "$@"; return ;;
+  esac
   local a pil=""; for a in "$@"; do [ "$a" = --png ] && pil="--with pillow"; done
   on_ctrl_c uv run -q --no-project --with numpy --with scipy $pil python "$ROOT/tools/audio/sfx.py" "$@"; }
 cmd_mix() { # a mix profile computes in numpy/scipy (through uv); the default chain is ffmpeg only and runs on plain python3
