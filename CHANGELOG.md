@@ -2,6 +2,100 @@
 
 What changed since the last release is in `changes/`, one file a change; `python3 tools/changes.py show` prints it.
 
+## v0.13.0 — 2026-12-23
+
+A minor release: OpenVideoHarness adds frame-exact edit anchors, content-addressed editable project snapshots and undoable version restoration, audio-visual revision auditing and keep protections, music phrase slicing and beat calibration, landing-anchored motion planning with ROI verification, stable SFX variant pinning, and versioned plan review.
+
+### What's new
+
+- **Precise selection anchors & occurrence identity (`interface 14`):** `tools/timegrid.py` adds rational frame-rate conversion (`rational_rate`, `frame_seconds`) to eliminate 1-frame rounding drift; `bin/vh timeline --resolved --json` exposes `fps_rate`, `cfr`, explicit `events`, and per-shot asset `occurrences`; review feedback supports `event:` / `occurrence:` targets alongside structured `anchor` and scoped `ref` metadata.
+- **Editable project snapshots & undoable version restore (`interface 15`):** `tools/snapshots.py` stores content-addressed project snapshots in `<project>/.ovh/snapshots/` (SHA-256 deduplicated, secret-scanned, with hash-verified large-file refs) bound automatically on `render` and `patch`; `bin/vh versions use` supports `--project`, `--video-only`, `--expect-current`, `--expect-stamp`, `--snapshot`, and `--json`, automatically saving `saved_before` for undo without clearing open keeps.
+- **Audio-visual revision audit & keep protections (`interface 12–13, 16`):** `bin/vh versions audit` compares two versions across picture and sound separately (distinguishing requested, patched, and verified ranges) and `patch` checks copied audio/subtitle streams; `bin/vh versions keep add|list|end` protects kept picture spans and original sound across a round or whole film, surfaced directly in `versions --json` and `status --json`.
+- **Music phrase import, beat calibration & landing-anchored motion (`interface 17`):** `bin/vh bgm import` and extended `bin/vh bgm pick` (`--start`/`--end`/`--fade-in`/`--film-start`/`--mode`/`--replace`, with atomic rollback) import and slice BGM cleanly; `tools/audio/beats.py` adds NumPy energy-arc `sections` and `bin/vh beats edit` persists half-beat shifts, downbeat phase, pinned emphasis beats, `snap_mode`, and `placement.film_start` (honored in `bin/vh mix` and resolved timelines); `bin/vh motion presets|plan|audit`, `components/lib/motion.js`, `components/ui-stage`, and `tools/motion.py` add landing-anchored motion planning with shot-boundary/read-time/keep conflict checks and ROI arrival/settle verification.
+- **Stable SFX variant pinning (`interface 18`):** `bin/vh sfx pin` locks resolved or adopted built-in SFX variant numbers in `events.json` while preserving dynamic time references (`@a4>`, `@#id`, `$music`), so adding or removing a single SFX never reshuffles existing adopted sounds; `playbook/04-audio.md` adds concise audio-motion restraint guidance.
+- **Versioned plan confirmation, narration continuity & workflow polish (`interface 10–11`):** adds per-version Gate ① plan confirmation (`gate 1 --init --plan`), cross-round feedback handover reminders, single-speaker joined narration with `pace --listen` seam checks, showcase starter storyboards, fresh `av-review` checks in benchmarks, and blind-watch / de-branded-listen checks for product promos.
+- **Contracts & cross-platform parity:** adds 7 JSON output schemas (`79` outputs across `56` commands enforced by `tools/test_contract.py`), syncs `tools/cli.py` with `bin/vh`, and fixes cross-platform UTF-8 and POSIX path edge cases.
+- **Client interface bumped from 9 to 18** (`78` commands).
+
+Known and not fixed: `install.ps1 -Studio` and `-Obscura` do not work on Windows yet.
+
+The full entries follow, newest first.
+
+**阶段查漏补缺、`placement.film_start` 混音对齐与 `bin/vh sfx pin` 变体稳定化**
+
+- Why：1A–2A 阶段性收口审计发现 `bgm import|pick` 尚未接入结构化 `--json` 错误契约、`placement.film_start` 尚未接入 `bin/vh mix` 可能导致声画偏移、增删单个内置音效会因全表计数哈希重摇其余未锁定音效（试验 B），以及部分跨平台编码/路径与契约 schema 缺口。
+- 新增纯标准库命令 `bin/vh sfx pin <events.json> [--from <sidecar|meta.json>] [--lib DIR] [--dry-run] [--json]`（`tools/audio/sfx_pin.py`，`interface: 18`），将未锁定变体的可变内置音效一次性写回当前派生或已采用的 `variant` 整数，保留 `@a4>`/`@#id`/`$music` 等动态引用并跳过提示音与录音文件，解决局部改声牵动全片旧音效的问题；`playbook/04-audio.md` 与 `tools/audio/README.md` 同步补充 2A 音频命令用法与克制配声指导框架。
+- `tools/audio/mix.py` 与 `tools/audio/mixstate.py` 接入 `<music>.beats.json` 的 `placement.film_start`（默认链与 profile 链均自动延后音乐入点，并将节拍表纳入混音依赖以识别过期混音）。
+- `tools/audio/library.py` 接入 `jsonerr.guard()` 结构化错误契约，修复 `--replace` 在台账写入失败时覆写旧文件、非对象 `--beats` 崩溃、外部 `bgm import --no-beats` 丢弃 `beats.json`、误报 `(detected: ...)` 与 `-0.0` 序列化等问题。
+- 补全 `beats-edit`、`bgm-import`、`bgm-pick`、`motion-presets`、`motion-plan`、`motion-audit`、`sfx-pin` 七份 `--json` 输出 schema 与 `tools/test_contract.py` 契约校验；同步 `tools/cli.py` 与 `bin/vh` 的活动日志与子命令识别；修复 `beats.py` 空/极短音频防护、`beats_edit.py` 空拍表与错误码细分、`motion_plan.py` 吸附后 `delta_start` 与缺 `ffmpeg` 错误码、`motion.py` 越界 `--at`（`out_of_range`）与边缘 ROI 裁切溢出、`resolved.py` 反斜杠规整与确定性节拍表排序、`status.py` 独立保留项可见性、`keeps.py` `--lasts` 校验，以及多处 Windows UTF-8 与 POSIX 路径兼容。
+
+**音乐乐句导入、人耳校拍与到位锚定运镜规划**
+
+- Why：外来音乐过去缺少直接导入本地曲子、按起止点裁切乐句、自动能量分段和保存人耳校拍（半拍偏移、4/4 重拍相位、重拍钉点、自由节奏、`music_first`/`picture_first`）的能力；运镜规划也缺少固定到位时刻反推起动与速度峰值、并自动检查镜头边界/读时/保留项冲突和 ROI 防欺骗到达核查的工具。
+- `tools/audio/beats.py` 新增纯 NumPy 能量弧结构分段 `sections` 并标注 `source_kind: "analyzed"` 与 `snap_mode: "beats"`；新增纯标准库命令 `bin/vh beats edit`（`tools/audio/beats_edit.py`），持文件锁原地原子保存半拍/平移、4/4 重拍相位、强调拍钉点（`--pin`/`--unpin`/`--clear-pins`）、吸附/工作流模式与 `placement` 放置信息，乐谱节拍表同步偏移 `bars` 维持 `MusicClock` 一致。
+- `tools/audio/library.py` 扩展 `bin/vh bgm pick` 支持 `--start`/`--end`/`--fade-in`/`--film-start`/`--mode`/`--replace` 并规范 `placement.source` 为 `lib:<id>`，新增 `bin/vh bgm import <项目> <文件>` 一次写入 `audio/<as>.wav`、`audio/<as>.beats.json` 与 `assets/ledger.json`；`tools/resolved.py`（`timeline --resolved --json`）与 `tools/project_reader.py` 透出结构化 `music` 元数据，前者按 `placement.film_start` 将节拍、钉点与分段对齐成片时间线。
+- `components/lib/motion.js` 与 `components/ui-stage/component.js` 新增到位锚定 `MOTION_PRESETS`、`planMove()`、抗抖动 `followPath()`、逐关键帧缓动曲线、`events()` 显式点击 ID 与 `motionCues()`；`tools/motion.py` 新增 `--roi` 与 `--at` 到位/停稳核查；新增 `bin/vh motion presets|plan|audit`（`tools/motion_plan.py`），固定到位时刻并自动检查镜头边界、字幕/旁白读时与 `.ovh/keeps.json` 冲突（`interface: 17`）。
+- 同步更新 `playbook/03-motion-design.md`、`playbook/11-composition.md`、`tools/commands.json`、`tools/artifacts.json`、`tools/schemas/output/timeline.schema.json` 与 `CLAUDE.md`/`AGENTS.md` 命令表。
+
+**版本与状态接口透出保留项及产品片盲读与局部返修规范（interface 16）**
+
+- Why: 客户端在展示当前状态与向助手透传当前版本上下文时，此前无法从 `versions --json` 或 `status --json` 直接读到已生效的开放保留项（`.ovh/keeps.json`），需额外起子进程且难以区分“无保留项”与“保留记录损坏”；同时产品介绍片和叙事文档缺少静音盲看、纯听去名与局部返修范围约束的具体核查口径。
+- `tools/versions.py` 与 `tools/status.py` 在 `versions --json` 和 `status.versions` 中新增 `keeps` 字段（`interface: 16`），返回 `.ovh/keeps.json` 中未结束保留项的紧凑摘要（`id`、`film`、`track`、`seconds`、`version`、`lasts`、`said`），保留记录无法读取时返回 `null` 而不使状态接口失败；同步更新 `tools/commands.json`、输出 schema、`docs/project-format.md` 与 `audit_checks` 回归用例。
+- 在 `video-types/03-product-promo.md` 与 `playbook/09-narrative.md` 补充静音盲看测试（无声且遮住解说字幕能否看清谁、做什么、哪一下改变结果）、纯听去名测试（遮掉产品名删去通用空话）以及局部返修只读当前版本源码、目标锚点、未解除保留项与按需单节参考的范围纪律。
+
+**可编辑工程快照与可撤销版本恢复（interface 15）**
+
+- Why: 此前 `bin/vh versions use` 仅把旧版 MP4 换回目标路径，页面源码、分镜、声音参数与素材引用仍留在新版，切回旧版后再重渲染会把旧版内容覆盖掉；同时缺乏并发基线校验，容易在多窗口或并发操作下覆盖新决定。
+- 新增 `tools/snapshots.py`，在 `<project>/.ovh/snapshots/` 中以内容寻址方式保存与成片版本绑定的可编辑工程快照（页面代码、样式、分镜、时间线与事件 JSON、音频输入、项目内素材等），按 sha256 去重；明确保留并排除 `REVIEW.md`、`.ovh/`、`out/`、`media/`、`node_modules/`、符号链接、隐藏文件与疑似 API Key 文件；超大文件以 sha256 校验引用记录而不重复拷贝。
+- `tools/versions.py` 在 `render`/`patch` 提交新版本时自动绑定工程快照，在 `versions --json` 与 `status --json` 中暴露 `snapshot`、`editable`、`editable_why`、`stamp` 与 `last_switch`；`bin/vh versions use` 新增 `--project`、`--video-only`、`--expect-current`、`--expect-stamp`、`--snapshot` 与 `--json`，恢复前先保存当前工作区（`saved_before`）确保可撤销，并严格校验无快照/损坏快照边界与并发冲突，绝不自动解除开放保留项（`.ovh/keeps.json`）。
+- 顺带修正 `tools/keeps.py` 两处提示措辞：保留项指向的版本无法验证时明确给出 `bin/vh versions keep end` 解除方式，并避免在 `versions.json` 可读但保留版本缺失时误报“版本记录读不了”。
+
+**精确选区锚点与时间线稳定事件/出场标识（interface 14）**
+- Why: 在 60fps 或 29.97fps 等帧率下，仅用保留小数点后 1–2 位的秒数定位会出现跨帧合并与 1 帧漂移；同时同一素材多次出场或同名音效需要稳定的镜头出场与显式事件 ID 才能区分"哪一次"。
+- `tools/timegrid.py` 新增 `rational_rate()` 与 `frame_seconds()`，支持有理帧率 `[num, den]` 与整数帧的零漂移互转。
+- `bin/vh timeline --resolved --json` 新增 `fps_rate`、`cfr`、`events`（仅保留显式 `id`，不按数组下标伪造）与 `occurrences`（区分同一素材在不同镜头的第几次出场），VFR 或默认退回帧率时不伪造帧号。
+- `tools/project_reader.py` 保留 `music.hits[].id`；`docs/project-format.md` 与 `tools/review_feedback.py` 支持 `event:` / `occurrence:` 目标前缀以及可选 `items[].anchor` 与 `items[].ref`。
+
+**视频基准只采用当前影片的声画复审结果**
+- Why: 成片缺少复审或同名文件重新渲染时，旧分数会混入任务均值和盲评材料。
+- `measure` 分开标记检查与声画复审的时效，保留旧记录的出处。`blind-pack` 同样排除其他影片、已过期或无法核实的复审。
+
+**产品片先从自己的素材想方向，再看常见做法**
+- Why: 产品片的制作要求和镜头建议原先挤在一起，刚开始构思就会读到现成的节拍和画风。
+- `bin/vh status` 在产品片构思阶段只列出开工需要的类型章节。真实素材、许可、声音和画幅要求仍然先看。
+- 先看用户点名的参考和已有约定。自己想过方向后、定稿或交卡前，再查相似项目的取舍。只有一个方向站得住时可以只交一张卡，其他尝试和放弃理由各附一行。人工确认照旧。
+
+**从四支内置样片的分镜开始做新片**
+- 看中样片的节奏时，可以把镜头的起止和改编提示带进一个干净的新项目。新片沿用自己的预算、审阅和身份。
+- `bin/vh new --samples` 列出四支样片，`bin/vh new --sample launch my-demo --no-install` 离线建立七镜产品片项目。分镜放在 `shots.json`，可直接在原有的分镜和时间线工具中读取。
+- 接口 10 提供样片目录和新建结果的 JSON。没有下载样片视频也能使用。
+
+**新增 `versions audit`：核对两版之间改了哪里，画面和声音分开说**
+- Why: 局部修改一处之后，要能说清别处到底动没动：原声是不是原样、播放时间有没有挪、哪些帧只是为了对上关键帧才重画的。只比较版本记录或抽几帧看，说不出这些。
+- What: `bin/vh versions audit <项目> <A> <B> --span s-e`（或 `--revision <id>` 直接取复审记录的范围和两份副本）先比时间线和每个包的字节与时间，包不同的地方再解码比对，按"点名要改的地方 / 为对上关键帧重画的地方 / 其余"分区，给出画面和声音各自的结论（没变、有差异、无法核实）、证据来源和要复看的时间点。声音字节相同但整体晚了，也会被认出来并给出秒数。声音按原采样率逐个声道比，声道互换、片尾少一截、另一条音轨被设成先播都会报出；画面被显示矩阵旋转、镜像，或帧时间不等距，也不会再报成没变。复审记录的副本先核对 sha256，再按字节认回是哪一版（另存成别的文件的版本也沿 `from` 找回重画范围）。说不准的地方（有损编码带到点名范围外的那一点、编码器在结尾补的空白）报成无法核实，让人去听。只读，`--json` 的字段见 `docs/project-format.md` 的「版本」。
+- 同一串声音数据按不同字节序或解码增益播放，听到的结果会变。核查时也比对编码和解码参数，快速检查无法确认时会提示需要解码复核。
+
+**新增 `versions keep`：记下人说要保留的部分，修改时守住它**
+- Why: 人看片时常说「这一段很好，以后别动」「这次修改原声别动」。这些话以前只在对话里，换了助手或会话就没人记得，后面的修改也没有东西拦着、没有东西核对。
+- What: `bin/vh versions keep add <项目> <vN> --track picture|sound [--seconds s-e] [--lasts film|round] --said "<原话>"` 把一段画面或整条声音按某一版的样子记进 `.ovh/keeps.json`，带上原话、管多久（整支片子，或只管这一轮修改）；`keep list`、`keep end` 查看和结束，结束的也留着。管整支片子的保留项只能由人说可以动了才结束（`--how released`），`round-over` 只结束这一轮的。保留项管的是一支片子：沿版本记录的 `from` 连起来的各版、同一路径上的各版都算，`patch` 另存成别的文件也照样守着。保留项没结束时，它那一版不会被自动修剪或 `bin/vh clean` 挪走，当前片子被保留时，旁边另有成片也不会被当草稿清掉；`clean` 在挪动前会在锁里再读一遍保留记录。`bin/vh patch` 被要求重画落在画面保留项里的帧会直接拒绝，并说明怎么结束它；`bin/vh versions audit` 逐条报告新版是不是还守着每一条（守住、有细微差异要复看、被改了以及改在哪、没法判断以及原因），说不准哪些保留项管得着时明说，不用空列表冒充「没有」。保留记录整份校验，缺字段就拒绝改动、原样留着文件并说明要修哪里。
+- 保留项对应的版本索引丢失、残缺或与原片不符时，暂停清理并阻止覆盖。关闭版本记录也不能覆盖仍在保留的当前版。两支独立影片对比时，只核对目标影片的保留项。
+- 文件名大小写不同但指向同一文件时，保留项继续生效。另存时按实际源片追溯，避免把大小和时间相同的另一支片子当成上一版。版本链断了会说明原因，局部重画仍保护已指定的画面。
+
+**换轮或交付后，已取走的反馈仍会提醒 agent 记下决定**
+- 原先 agent 一取走上一轮的意见，`bin/vh status` 就可能提示等人审下一轮，甚至显示已经交付、无人待办。
+- 现在普通模式和 `--light` 都会核对新版客户端每份反馈在 `REVIEW.md` 中的决定。已取走的意见不重复算作未读，旧片仍可在关卡下记录决定。
+- 制作计划也会列出因导演模式额外停下的事项。即使选了 `quick`，只要你点名要先定立意和大纲，计划就会写明这一点。
+
+**从一条完整旁白开始，逐句连听接缝**
+- 单人旁白首次录制或不带 `--resume` 重录，用 MiniMax，或用已指定对齐方式的 Gemini 时，默认尽量一次录完。长稿优先按自然段分块。保留按句、按段和整稿选项，旧任务续跑沿用原记录。停顿标记可能计费，按实际请求检查预算。
+- `bin/vh pace <项目> zh --listen` 在本地生成试听页，找出相邻两句值得先听的地方。声音、字幕和时间表保持原样，是否自然仍由人判断。
+- 新增可选的 `product-revision` 全片骨架。用一次改稿和前后对照介绍产品，重渲染前用实际开头和粗剪做观众盲读。
+
+**在 Studio 逐版确认制作方案**
+- 常规制作和精制影片可以用 `bin/vh gate <项目> 1 --init --plan` 把大纲、选项和关键画面交给人确认。只提意见不会批准制作，改稿后等人确认新版。
+- 旧窗口的选择不能替新方案放行。替换方案里的图片、音视频或封面会提示重新核对。改片名、补记选定的立意或预算不用重审方案，付费仍要另查预算。
+- 普通关卡 ① 发布后也按版确认。对话里明确批准后，`bin/vh gate --confirm` 用发给人的版本号和逐题选择记录原话。历史审阅页在重新发布之前沿用原规则。
+
 ## v0.12.0 — 2026-12-09
 
 A minor release: OpenVideoHarness adds a full creative strategy layer (six-axis brief strategy, pre-gate strategy critic, target-audience script read-through, local strategy ledger, and axis-first routing), multimodal audio-visual review and internal benchmarking tools, `domains` content packs, `pack init` scaffolding, and `tone`-based style filtering, while slimming `CLAUDE.md` / `AGENTS.md` by over 5 KB.
