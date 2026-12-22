@@ -1,7 +1,0 @@
-**音乐乐句导入、人耳校拍与到位锚定运镜规划**
-
-- Why：外来音乐过去缺少直接导入本地曲子、按起止点裁切乐句、自动能量分段和保存人耳校拍（半拍偏移、4/4 重拍相位、重拍钉点、自由节奏、`music_first`/`picture_first`）的能力；运镜规划也缺少固定到位时刻反推起动与速度峰值、并自动检查镜头边界/读时/保留项冲突和 ROI 防欺骗到达核查的工具。
-- `tools/audio/beats.py` 新增纯 NumPy 能量弧结构分段 `sections` 并标注 `source_kind: "analyzed"` 与 `snap_mode: "beats"`；新增纯标准库命令 `bin/vh beats edit`（`tools/audio/beats_edit.py`），持文件锁原地原子保存半拍/平移、4/4 重拍相位、强调拍钉点（`--pin`/`--unpin`/`--clear-pins`）、吸附/工作流模式与 `placement` 放置信息，乐谱节拍表同步偏移 `bars` 维持 `MusicClock` 一致。
-- `tools/audio/library.py` 扩展 `bin/vh bgm pick` 支持 `--start`/`--end`/`--fade-in`/`--film-start`/`--mode`/`--replace` 并规范 `placement.source` 为 `lib:<id>`，新增 `bin/vh bgm import <项目> <文件>` 一次写入 `audio/<as>.wav`、`audio/<as>.beats.json` 与 `assets/ledger.json`；`tools/resolved.py`（`timeline --resolved --json`）与 `tools/project_reader.py` 透出结构化 `music` 元数据，前者按 `placement.film_start` 将节拍、钉点与分段对齐成片时间线。
-- `components/lib/motion.js` 与 `components/ui-stage/component.js` 新增到位锚定 `MOTION_PRESETS`、`planMove()`、抗抖动 `followPath()`、逐关键帧缓动曲线、`events()` 显式点击 ID 与 `motionCues()`；`tools/motion.py` 新增 `--roi` 与 `--at` 到位/停稳核查；新增 `bin/vh motion presets|plan|audit`（`tools/motion_plan.py`），固定到位时刻并自动检查镜头边界、字幕/旁白读时与 `.ovh/keeps.json` 冲突（`interface: 17`）。
-- 同步更新 `playbook/03-motion-design.md`、`playbook/11-composition.md`、`tools/commands.json`、`tools/artifacts.json`、`tools/schemas/output/timeline.schema.json` 与 `CLAUDE.md`/`AGENTS.md` 命令表。
