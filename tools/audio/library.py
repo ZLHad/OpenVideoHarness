@@ -643,15 +643,19 @@ def cmd_pick(a, kind):
         with tempfile.TemporaryDirectory() as bak:
             bak_wav = Path(bak) / "prev.wav" if dest.is_file() else None
             bak_beats = Path(bak) / "prev.beats.json" if beats_path.is_file() else None
+            ledger_path = project / ledger.LEDGER
+            bak_ledger = Path(bak) / "prev.ledger.json" if ledger_path.is_file() else None
             if bak_wav:
                 shutil.copy2(dest, bak_wav)
             if bak_beats:
                 shutil.copy2(beats_path, bak_beats)
+            if bak_ledger:
+                shutil.copy2(ledger_path, bak_ledger)
             try:
                 extra = _slice_bgm(project, src, dest, name=name, a=a, source_id=f"lib:{r['id']}", source_title=title, tool_name="bin/vh bgm pick")
                 rec = project_record(project, dest, lib, r, kind, used or ["bgm"],
                                      f"bin/vh {kind} pick", extra.get("hit_ms"), replace=bool(getattr(a, "replace", False)))
-            except (ledger.Refused, ValueError, ledger.LedgerError) as e:
+            except BaseException as e:
                 if bak_wav and bak_wav.is_file():
                     shutil.copy2(bak_wav, dest)
                 else:
@@ -660,7 +664,13 @@ def cmd_pick(a, kind):
                     shutil.copy2(bak_beats, beats_path)
                 else:
                     beats_path.unlink(missing_ok=True)
-                raise Usage(f"not registered (previous files kept): {e}", code="refused" if isinstance(e, ledger.Refused) else "usage")
+                if bak_ledger and bak_ledger.is_file():
+                    shutil.copy2(bak_ledger, ledger_path)
+                elif not bak_ledger and ledger_path.is_file():
+                    ledger_path.unlink(missing_ok=True)
+                if isinstance(e, (ledger.Refused, ValueError, ledger.LedgerError)):
+                    raise Usage(f"not registered (previous files kept): {e}", code="refused" if isinstance(e, ledger.Refused) else "usage")
+                raise
     if kind == "sfx":
         try:
             rec = project_record(project, dest, lib, r, kind, used, f"bin/vh {kind} pick", extra.get("hit_ms"), replace=False)
@@ -737,10 +747,14 @@ def cmd_bgm_import(a):
     with tempfile.TemporaryDirectory() as bak:
         bak_wav = Path(bak) / "prev.wav" if dest.is_file() else None
         bak_beats = Path(bak) / "prev.beats.json" if beats_path.is_file() else None
+        ledger_path = project / ledger.LEDGER
+        bak_ledger = Path(bak) / "prev.ledger.json" if ledger_path.is_file() else None
         if bak_wav:
             shutil.copy2(dest, bak_wav)
         if bak_beats:
             shutil.copy2(beats_path, bak_beats)
+        if bak_ledger:
+            shutil.copy2(ledger_path, bak_ledger)
         try:
             extra = _slice_bgm(
                 project, src, dest, name=name, a=a,
@@ -763,7 +777,7 @@ def cmd_bgm_import(a):
                 used_by=used, note=f"imported local BGM ({title})",
                 by="bin/vh bgm import",
             )
-        except (ledger.Refused, ValueError, ledger.LedgerError) as e:
+        except BaseException as e:
             if bak_wav and bak_wav.is_file():
                 shutil.copy2(bak_wav, dest)
             else:
@@ -772,7 +786,13 @@ def cmd_bgm_import(a):
                 shutil.copy2(bak_beats, beats_path)
             else:
                 beats_path.unlink(missing_ok=True)
-            raise Usage(f"not registered (previous files kept): {e}", code="refused" if isinstance(e, ledger.Refused) else "usage")
+            if bak_ledger and bak_ledger.is_file():
+                shutil.copy2(bak_ledger, ledger_path)
+            elif not bak_ledger and ledger_path.is_file():
+                ledger_path.unlink(missing_ok=True)
+            if isinstance(e, (ledger.Refused, ValueError, ledger.LedgerError)):
+                raise Usage(f"not registered (previous files kept): {e}", code="refused" if isinstance(e, ledger.Refused) else "usage")
+            raise
     note_activity(f"imported {src.name} → {ledger.rel(project, dest)} ({rec['license']['class']})", [project / ledger.LEDGER, dest])
     say(f"imported {src.name} → {ledger.rel(project, dest)} · {rec['license']['class']} · on record as {rec['id']} · {extra['cut']:.3f} s ({extra['grid'] or 'no grid'})")
     if a.json:

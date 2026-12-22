@@ -113,10 +113,16 @@ def _load_from_variants(from_path):
     if not isinstance(data, dict) or not isinstance(data.get("events"), list):
         raise ValueError(f"--from {from_path}: expected a JSON object with an events list (sidecar or stems/meta.json)")
     by_idx = {}
+    gains = data.get("event_gains") if isinstance(data.get("event_gains"), list) else None
     for pos, row in enumerate(data["events"]):
         if not isinstance(row, dict):
             continue
-        idx = row.get("i") if isinstance(row.get("i"), int) and not isinstance(row.get("i"), bool) else pos
+        if isinstance(row.get("i"), int) and not isinstance(row.get("i"), bool):
+            idx = row["i"]
+        elif gains and pos < len(gains) and isinstance(gains[pos], dict) and isinstance(gains[pos].get("i"), int) and not isinstance(gains[pos].get("i"), bool):
+            idx = gains[pos]["i"]
+        else:
+            idx = pos
         v = row.get("variant")
         if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
             by_idx[idx] = (row.get("sfx"), v)
