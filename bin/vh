@@ -500,6 +500,7 @@ act_begin() { # act_begin <project> <command> <args…>: the start line; the run
   # kill bin/vh as they would without a log, at once: no end line, and the reader shows the run as gone (bin/vh cancel writes it)
   local proj=$1 cmd=$2 a args="" n=0 len=0 hide="" c parent="" line real=""
   shift 2
+  [ "${OVH_ACTIVITY:-1}" != 0 ] || return 0   # 0: not logged (a client making its own previews is nobody's work on the film)
   [ -d "$proj/.ovh" ] || mkdir "$proj/.ovh" 2>/dev/null; [ -d "$proj/.ovh" ] || return 0   # (another bin/vh may make it first)
   real=$(cd "$proj" 2>/dev/null && pwd -P) || real=""   # which folder this is the run of, whole or not at all: bin/vh cancel in a copy of it stops nothing (tools/cancel.py)
   if [ -n "$real" ]; then act_str "$real"; act_bytes "$ACT_S"; if [ "$ACT_B" -le 480 ]; then real=",\"project\":$ACT_S"; else real=""; fi; fi

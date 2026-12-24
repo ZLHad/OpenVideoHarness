@@ -37,5 +37,23 @@ shutil.copytree(Path(root, "tools/fixtures/review/demo"), odd)
 r = vh("artifacts", "read", str(odd), "--json")
 if r.returncode != 2 or json.loads(r.stdout or "{}").get("error", {}).get("code") != "invalid" or "Traceback" in r.stderr:
     bad.append(f"a gate JSON whose decisions is a number: exit {r.returncode}, {r.stdout[:200]!r}, {r.stderr[-200:]!r}")
+# the templates as they come: their examples are nobody's decisions and nobody's words; a line written in is read
+new = Path(t) / "just-made"
+new.mkdir()
+for n in ("BRIEF.md", "DECISIONS.md", "REVIEW.md"):
+    shutil.copy(Path(root, "templates", n), new / n)
+d = project_reader.read_project(new)
+if not all(x["blank"] for x in d["docs"]):
+    bad.append(f"a template as it came is not blank: {[x['file'] for x in d['docs'] if not x['blank']]}")
+if d["agent_decided"] or d["history"]:
+    bad.append(f"the templates' examples read as decisions or words: {d['agent_decided'][:2]} {d['history'][:1]}")
+for n, a, b in (("DECISIONS.md", "- {YYYY-MM-DD} engine · {HyperFrames} — 理由：{…}", "- {YYYY-MM-DD} engine · canvas-film — 理由：长片"), ("REVIEW.md", '- 原话："……"', '- 原话："就用 A……"')):
+    f = new / n
+    f.write_text(f.read_text(encoding="utf-8").replace(a, b, 1), encoding="utf-8")
+d = project_reader.read_project(new)
+if [x["file"] for x in d["docs"] if x["blank"]] != ["BRIEF.md"]:
+    bad.append(f"a document written in still reads as blank: {[(x['file'], x['blank']) for x in d['docs']]}")
+if [("canvas-film" in x["what"], x["why"]) for x in d["agent_decided"]] != [(True, "长片")] or [q["text"] for h in d["history"] for q in h["quotes"]] != ["就用 A……"]:
+    bad.append(f"what was written into the templates is not read: {d['agent_decided']} {d['history']}")
 print("\n".join(bad) if bad else f"{len(films)} films")
 sys.exit(1 if bad else 0)

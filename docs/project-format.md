@@ -318,7 +318,7 @@ JSON 的格式：
 
 ### 一支片子的文档写了什么：`bin/vh artifacts read <项目> [--json]`
 
-上面"人写的文档怎么读"那些读法读出来的东西，客户端照它显示（`tools/project_reader.py`；`bin/vh status`、`bin/vh review` 读的也是它）。只读，不开浏览器、不跑 ffprobe，不记日志。`--json`（`version` 是 1）：`lang`（这一轮页面的语言，否则 BRIEF 的 Review language，否则 zh）、`project`（`slug`、`title`、`effort`、`paused`）、`stage`（这一轮的页面在 playbook/01 总表里是第几步，没有页面是 0）、`spec`、`concept`（BRIEF 的 Content）、`outline`（大纲表一行一段，时间是秒，写小节的按配乐的节拍换成秒）和 `outline_blank`（还是模板的行有几行）、`captions`（SCRIPT.md 的表）、`facts` 和 `fact_todo`（NOTES.md 的素材清单和待核实）、`ideas`、`packaging`（没有 PACKAGING.md 是 `null`）、`ledger` 和 `agent_decided`（DECISIONS.md）、`history`（REVIEW.md 里有原话或定了的节）、`rounds`（每一页审阅 `gate-<n>.json`：合并了 include、形状整理成一样的，按审阅的顺序，最后一页是这一轮）、`feedback`（最新的 200 份提交）、`shots`（镜头表：`shots.json`，或剪辑表解出来的段，没有是 `{}`）、`music`（节拍文件，没有是 `{}`）、`docs`（每份文档转成的 HTML）、`warnings`（读不了的地方，一句一条：一张表读不出来就当原文显示，在这里说）。每一项的形状见 `bin/vh artifacts -h` 和 `tools/schemas/output/artifacts-read.schema.json`。一份记录的形状不对，读不下去（比如一页审阅的 `decisions` 写成了数字）：退出码 2，`code` 是 `invalid`，`bin/vh artifacts list` 说是哪个文件。
+上面"人写的文档怎么读"那些读法读出来的东西，客户端照它显示（`tools/project_reader.py`；`bin/vh status`、`bin/vh review` 读的也是它）。只读，不开浏览器、不跑 ffprobe，不记日志。`--json`（`version` 是 1）：`lang`（这一轮页面的语言，否则 BRIEF 的 Review language，否则 zh）、`project`（`slug`、`title`、`effort`、`paused`）、`stage`（这一轮的页面在 playbook/01 总表里是第几步，没有页面是 0）、`spec`、`concept`（BRIEF 的 Content）、`outline`（大纲表一行一段，时间是秒，写小节的按配乐的节拍换成秒）和 `outline_blank`（还是模板的行有几行）、`captions`（SCRIPT.md 的表）、`facts` 和 `fact_todo`（NOTES.md 的素材清单和待核实）、`ideas`、`packaging`（没有 PACKAGING.md 是 `null`）、`ledger` 和 `agent_decided`（DECISIONS.md；模板里的示例行不算）、`history`（REVIEW.md 里有原话或定了的节）、`rounds`（每一页审阅 `gate-<n>.json`：合并了 include、形状整理成一样的，按审阅的顺序，最后一页是这一轮）、`feedback`（最新的 200 份提交）、`shots`（镜头表：`shots.json`，或剪辑表解出来的段，没有是 `{}`）、`music`（节拍文件，没有是 `{}`）、`docs`（每份文档转成的 HTML；`blank`：还是模板原样，没人写过）、`warnings`（读不了的地方，一句一条：一张表读不出来就当原文显示，在这里说）。每一项的形状见 `bin/vh artifacts -h` 和 `tools/schemas/output/artifacts-read.schema.json`。一份记录的形状不对，读不下去（比如一页审阅的 `decisions` 写成了数字）：退出码 2，`code` 是 `invalid`，`bin/vh artifacts list` 说是哪个文件。
 
 ### 在自己的窗口里显示审阅页：`bin/vh review <项目> [页] --body`、`--stage <片子>`、`--words`
 
@@ -333,7 +333,7 @@ JSON 的格式：
 
 ### 活动记录：`bin/vh activity <项目> [--json] [--follow] [--limit N]`
 
-每条作用在项目上的 `bin/vh` 命令往 `<项目>/.ovh/activity.jsonl` 追加 JSON 行；只读的 `status`、`activity`、`artifacts`、`projects`、`doctor`、`timeline --resolved`、`history list`、`history diff` 不记，找不到项目的命令也不记。项目从参数里找：第一个是文件夹或文件（含 `--out=f`、`voice=f` 这种）的参数，往上最近的带 BRIEF.md 的文件夹；`review`、`gate` 这些也认 projects/ 下的项目名。每行都有 `v`（1）、`event`、`t`（epoch 秒），属于某条命令的还有 `run`：
+每条作用在项目上的 `bin/vh` 命令往 `<项目>/.ovh/activity.jsonl` 追加 JSON 行；只读的 `status`、`activity`、`artifacts`、`projects`、`doctor`、`timeline --resolved`、`history list`、`history diff` 不记，找不到项目的命令也不记。客户端为了显示自己跑的命令（缩略图、波形）加环境变量 `OVH_ACTIVITY=0`，也不记：没有人在做这支片子，最后一次活动不该变。项目从参数里找：第一个是文件夹或文件（含 `--out=f`、`voice=f` 这种）的参数，往上最近的带 BRIEF.md 的文件夹；`review`、`gate` 这些也认 projects/ 下的项目名。每行都有 `v`（1）、`event`、`t`（epoch 秒），属于某条命令的还有 `run`：
 
 | event | 字段 | 谁写 |
 |---|---|---|

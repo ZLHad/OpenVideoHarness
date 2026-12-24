@@ -49,6 +49,7 @@ def tone(name, hz):
 (P / "audio").mkdir(parents=True)
 (P / "BRIEF.md").write_text("# BRIEF\n## Spec\n- Effort: quick\n", encoding="utf-8")
 page = (ROOT / "tools/film/fixture/index.html").read_text(encoding="utf-8")
+page = page.replace("window.film = {", "window.film = { shots: [{ id: 'S01', start: 0, end: 1.5 }, { id: 'S02', start: 1.5, end: 3 }],", 1)
 (P / "index.html").write_text(page, encoding="utf-8")
 draft, film = P / "out/draft.mp4", P / "out/film.mp4"
 vh("render", P, "--gop", "15", "--workers", "2", "--out", draft)
@@ -57,6 +58,9 @@ V = versions()
 expect(f"mux: a version that follows its picture's: {a}", "version v2: out/film.mp4 (from v1)" in a and V["v2"]["made_by"] == "mux"
        and V["v2"]["changed"] == {"audio": "audio/one.wav", "sound": True, "picture": "same"} and V["v2"]["frames"] == V["v1"]["frames"] and V["v2"]["snapshot"])
 expect(f"the film clients show is the one with sound: {status()['media'].get('film')}", status()["media"].get("film") == "out/film.mp4")
+T = json.loads(vh("timeline", P, "--resolved", "--json"))
+expect(f"…and its shots and rate are still read, from the record mux kept: {T['fps_from']} {T['shots']}", T["fps_from"] == "out/film.mp4.mux.json" and T["cfr"] is True
+       and T["duration"] == 3 and [x["id"] for x in T["shots"]] == ["S01", "S02"])
 expect("a sound can be kept from it", "kept k1" in vh("versions", "keep", "add", P, "v2", "--track", "sound", "--said", "声音别动"))
 r = vh("versions", "audit", P, "v1", "v2")
 expect(f"audit, silent picture against the film: the picture unchanged: {r}", "picture: unchanged (exact)" in r)

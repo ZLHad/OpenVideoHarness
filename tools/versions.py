@@ -304,6 +304,11 @@ def picture_record(film):
     return side
 
 
+def picture_from(film):
+    """The file picture_record reads: the film's .render.json, else its .mux.json."""
+    return sidecar_of(film) if load_json(sidecar_of(film)) else mux_of(film)
+
+
 def num(x):
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 

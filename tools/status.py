@@ -1077,7 +1077,7 @@ def collect(project, now=None, light=False):
             research = {"error": f"research/ could not be read ({e})"}
 
     def vinfo(v, s):
-        side = load(str(v) + ".render.json")
+        side = V.picture_record(v)
         dl = load(str(v) + ".deliver.json")
         c = by_video.get(rel(project, v))
         return {"path": rel(project, v), "size": s.st_size, "mtime": iso(s.st_mtime), "t": round(s.st_mtime, 3),

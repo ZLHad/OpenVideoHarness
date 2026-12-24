@@ -168,7 +168,7 @@ def pick(target):
     film = versioned_film(project)
     if film is None:
         vids = films_in(project)
-        film = next((f for f in vids if Path(str(f) + ".render.json").is_file()), vids[0] if vids else None)
+        film = next((f for f in vids if V.picture_record(f)), vids[0] if vids else None)
     page = next((Path(project) / n for n in ("edit.json", "film.html", "index.html", "studio.html") if (Path(project) / n).is_file()), None)
     return (film.resolve() if film else None), Path(project), page
 
@@ -363,7 +363,7 @@ def shot_table(project, film, side):
     if (side or {}).get("kind") == "edit" and isinstance(raw, list):   # an entry's at: its tile's moment, as the shot table gives it
         return [(str(s["id"]), float(s["start"]) - off, float(s["end"]) - off, float(s["at"]) - off if isinstance(s.get("at"), (int, float)) else None) for s in raw
                 if isinstance(s, dict) and isinstance(s.get("start"), (int, float)) and isinstance(s.get("end"), (int, float))], \
-            f"{rel(project, str(film) + '.render.json')} (the edit list's entries and the pages' shots)"
+            f"{rel(project, V.picture_from(film))} (the edit list's entries and the pages' shots)"
     try:
         shots, table = shot_source.parsed(project) if project else ([], None)
     except SystemExit as e:
@@ -374,7 +374,7 @@ def shot_table(project, film, side):
     if isinstance(raw, list) and raw:
         return [(str(s["id"]), float(s["start"]) - off, float(s["end"]) - off, None) for s in raw
                 if isinstance(s, dict) and isinstance(s.get("start"), (int, float)) and isinstance(s.get("end"), (int, float))], \
-            f"{rel(project, str(film) + '.render.json')} (window.film.shots)"
+            f"{rel(project, V.picture_from(film))} (window.film.shots)"
     return [], None
 
 
@@ -438,7 +438,7 @@ def cmd_thumbs(a):
     if film is None and page is None:
         raise Usage(f"nothing to take pictures of in {project}: no film and no page (film.html, index.html, studio.html)", "not_found")
     T0 = time.time()
-    side = V.load_json(str(film) + ".render.json") if film else None
+    side = V.picture_record(film) if film else None
     if film:
         info = probe(film)
         fps, dur, nfr = info["fps"], info["duration"], info["frames"]

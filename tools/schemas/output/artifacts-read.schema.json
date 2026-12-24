@@ -261,6 +261,7 @@
     "required": ["file", "intro", "sections"],
     "properties": {
      "file": {"type": "string"},
+     "blank": {"type": "boolean"},
      "intro": {"type": "string"},
      "sections": {
       "type": "array",

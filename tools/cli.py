@@ -361,6 +361,8 @@ class ActivityRun:
         self.ended = False
 
     def begin(self, proj, cmd, args, *, t0=None):
+        if os.environ.get("OVH_ACTIVITY") == "0":   # not logged: a client making its own previews is nobody's work on the film
+            return
         try:
             proj = Path(proj).resolve()
             ovh_dir = proj / ".ovh"
