@@ -30,7 +30,7 @@
 
 <p align="center"><sub>动手前可以先看一遍。5 分 17 秒的介绍片，中文配音和字幕：v0.10.0 的安装和用法，一支 33 分钟的真片怎么一步步做出来，在 Studio 里怎么审。点图到官网带声音看，或下载 <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-1080p-3750c1a5.mp4">1080p</a>（164 MB）/ <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-4k-1cf1059a.mp4">4K</a>（740 MB）。这支片子也是用它做的。</sub></p>
 
-需要 Git、Node.js ≥ 22、Chrome、FFmpeg、Python 3.9 及以上版本和 [uv](https://github.com/astral-sh/uv)，以及已登录的 Claude Code 或 Codex。[完整要求](#要求成本和限制)
+需要 Git、Node.js ≥ 22、Chrome、FFmpeg、Python 3.9 及以上版本和 [uv](https://github.com/astral-sh/uv)，以及已登录的 Claude Code 或 Codex（也可以用 [OpenCode](#opencode)）。[完整要求](#要求成本和限制)
 
 **macOS 或 Linux**
 
@@ -477,6 +477,26 @@ codex plugin add open-video-harness@open-video-harness
 - **更新**：插件只在版本号变了的时候更新，版本号只在 skill 改了的时候变。Claude Code 先 `claude plugin marketplace update open-video-harness`，再 `claude plugin update open-video-harness@open-video-harness`；Codex 先 `codex plugin marketplace upgrade`，再重新 `codex plugin add open-video-harness@open-video-harness`。
 - **`npx skills add` 装的副本不会跟着变**：工作台装好以后，`bin/vh install-skill` 会写跟随克隆的短桩，`bin/vh doctor` 也会提到那份副本。
 - **插件和安装脚本的短桩都装了时**，agent 里会列出两个（`open-video-harness` 和 `open-video-harness:open-video-harness`），走到的是同一个工作台。只留一个的话，卸掉插件（`claude plugin uninstall open-video-harness@open-video-harness`、`codex plugin remove open-video-harness@open-video-harness`），或者安装时加 `--no-skill`。
+
+### OpenCode
+
+OpenCode 会读启动目录里的 `AGENTS.md`，也会到 `~/.claude/skills` 和 `~/.agents/skills` 里找 skill，安装脚本写的正是这两处，不用另外注册。
+
+1. 照上面装好工作台，再装 [OpenCode](https://opencode.ai/docs/)。
+2. 启动 `opencode`，运行 `/connect` 接上模型。要选能看图的模型，因为 agent 靠看渲染出来的帧检查自己做的东西。
+3. 在工作台里启动它，发送需求，比如[快速开始](#快速开始)里那条无声样片。
+
+```bash
+cd ~/OpenVideoHarness
+opencode
+```
+
+- **在别的文件夹里**：在那里启动 `opencode`，说一句想做的视频，它会通过 `open-video-harness` 这个 skill 找到工作台。安装时 OpenCode 正开着的话，重启一次。
+- **接着做一支片子**：要求、你的回复和定下的事都存在片子自己的文件夹里。换了会话就说“接着做 `projects/<片子>`”，agent 会先跑 `bin/vh status`，从停下的地方继续。
+- **看结果和报错**：`bin/vh status <项目>` 说做到哪、下一步该谁；`bin/vh check <项目>` 列出成片哪里没过；`bin/vh doctor` 说这台机器还缺什么。
+- **只发一条、不开界面**：`opencode run "<需求>"` 适合快速出一版。标准档的片子会停下来等你确认，在界面里做更方便。
+
+以上按 OpenCode 的官方文档写，本仓库还没有用它完整做过一支片子。遇到问题请[提 issue](https://github.com/ZLHad/OpenVideoHarness/issues)。
 
 ## 文档地图
 
