@@ -250,6 +250,9 @@ def test_bgm_import_timeline_and_motion_plan(tmp):
     mp_free = json.loads(run(["bash", str(ROOT / "bin/vh"), "motion", "plan", str(proj),
                               "--land", "8.0", "--duration", "0.5", "--snap-beat", "--json"]).stdout)
     assert mp_free["land_at"] == 8.0 and mp_free["snapped_to"] is None, mp_free
+    # asked to snap and it did not: said, with why
+    said = run(["bash", str(ROOT / "bin/vh"), "motion", "plan", str(proj), "--land", "8.0", "--duration", "0.5", "--snap-beat"]).stdout
+    assert "not snapped" in said and "free mode" in said, said
 
     # 6) M05 Conflict check: mandatory caption reads until 7.65s -> start 7.50s MUST flag read_overlap + safe_fallback 0.35s!
     (proj / "audio/captions.json").write_text(json.dumps([
@@ -281,6 +284,32 @@ def test_bgm_import_timeline_and_motion_plan(tmp):
     mp_cov = json.loads(run(["bash", str(ROOT / "bin/vh"), "motion", "plan", str(proj),
                              "--land", "8.0", "--duration", "0.5", "--json"]).stdout)
     assert mp_cov["safe_fallback"] is None, f"keep spanning landing must disable safe_fallback: {mp_cov}"
+
+
+def test_plan_past_the_end(tmp):
+    """A move that lands after the film's end is a conflict no shorter duration mends; past the last line known it is not."""
+    import motion_plan
+    from unittest.mock import patch
+    known = {"duration": 10.0, "duration_from": "out/film.mp4.render.json", "shots": [{"id": "S01", "start": 0, "end": 10}]}
+    for doc, land, kinds in ((known, 12.0, ["after_end"]), (dict(known, duration_from="the last end"), 12.0, []),
+                             (known, 10.0, []), (known, 0.2, ["before_zero"])):
+        with patch.object(motion_plan.R, "document", lambda _p, doc=doc: doc):
+            r = motion_plan.compute_plan(tmp, land=land, duration=0.5)
+        assert [c["kind"] for c in r["conflicts"]] == kinds, (land, r["conflicts"])
+        assert bool(r["safe_fallback"]) == (kinds == ["before_zero"]), r
+
+
+def test_import_takes_the_map_beside_the_track(tmp):
+    """bin/vh music's exact beat map beside its track is used as it is; one of another length, or a slice's, is not."""
+    from audio import library
+    wav = tmp / "song.wav"
+    side = tmp / "song.beats.json"
+    exact = {"bpm": 112, "beats": [0.0, 0.536], "downbeats": [0.0], "duration": 12.0}
+    for doc, taken in ((exact, True), (dict(exact, duration=20.0), False), (dict(exact, placement={"track_in": 2}), False), ([1], False)):
+        side.write_text(json.dumps(doc), encoding="utf-8")
+        assert (library.own_grid(wav, 12.0) == doc) is taken, doc
+    side.unlink()
+    assert library.own_grid(wav, 12.0) is None
 
 
 def test_motion_roi_audit(tmp):
@@ -482,6 +511,8 @@ def main():
         test_beats_edit_and_score_clock(tmp)
         if shutil.which("ffmpeg") and shutil.which("ffprobe"):
             test_bgm_import_timeline_and_motion_plan(tmp)
+            test_plan_past_the_end(tmp)
+            test_import_takes_the_map_beside_the_track(tmp)
             test_motion_roi_audit(tmp)
         test_sfx_pin_and_polish_regressions(tmp)
     print("ok: 2A music import/slicing, beat calibration, resolved music schema, motion presets/plan/conflicts, ROI audit & JS primitives passed")

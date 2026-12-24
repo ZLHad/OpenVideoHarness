@@ -15,5 +15,5 @@ row = (rec.get("runs") or [{}])[0]
 try: ex = pr.wait(10)
 except subprocess.TimeoutExpired:
     os.killpg(pr.pid, signal.SIGKILL); pr.wait(); ex = "still running"
-left = [x for x in os.listdir(f"{p}/out/proxy") if ".thumbs." in x]
+left = [x for x in os.listdir(f"{p}/out/proxy") if ".thumbs." in x and not x.endswith(".thumbs.lock")]   # the lock runs take turns by stays, empty
 print("ok" if len(before) > 5 and state() == before and not left and r.returncode == 0 and row.get("state") == "cancelled" and ex in (-2, -15, 130, 143) else [len(before), len(state()), left, r.returncode, row, ex])

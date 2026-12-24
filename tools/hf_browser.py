@@ -177,7 +177,11 @@ def patch_source(args):
     if film:
         sidecar = Path(opts.get("--sidecar") or f"{film}.render.json")
         try:
-            page = json.loads(sidecar.read_text(encoding="utf-8"))["page"]
+            if not opts.get("--sidecar") and not sidecar.is_file():   # a film bin/vh mux put sound on: the picture's record it kept
+                import versions
+                page = (versions.picture_record(film) or {})["page"]
+            else:
+                page = json.loads(sidecar.read_text(encoding="utf-8"))["page"]
             if isinstance(page, str) and page:
                 return (sidecar.parent / page).parent
         except (OSError, ValueError, KeyError, TypeError):

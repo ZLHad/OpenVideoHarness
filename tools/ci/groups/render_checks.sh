@@ -214,7 +214,7 @@ render_checks() {
     n0=$(wc -c < "$v/out/versions/versions.json")
     OVH_VERSIONS=off vh render "$v" --gop 15 --workers 2 --out "$v/out/film.mp4" >/dev/null 2>&1
     if [ "$rc:$rc2" = 0:0 ] && printf '%s' "$a" | grep -q 'v2 to the Trash: not kept: 1.0 GB free on that disk' && [ -d "$t/trash/ver v2" ] \
-      && printf '%s' "$b" | grep -q 'was not made by bin/vh render or patch' && printf '%s' "$b" | grep -q 'v1 to the Trash: more than 1 earlier version' \
+      && printf '%s' "$b" | grep -q 'was not made by bin/vh render, patch or mux' && printf '%s' "$b" | grep -q 'v1 to the Trash: more than 1 earlier version' \
       && printf '%s' "$b" | grep -q 'v3 to the Trash: more than 1 earlier version' \
       && [ "$(wc -c < "$v/out/versions/versions.json")" = "$n0" ] && python3 "$ROOT/tools/ci/py/render_checks/versions_trash.py" "$v" </dev/null
     then ok "versions: a full disk and OVH_KEEP_VERSIONS send the replaced film to the Trash (said, recorded); a film made by hand is kept as found; OVH_VERSIONS=off records nothing; status lists them"
@@ -231,6 +231,10 @@ render_checks() {
       && vh versions "$v" | grep -q 'v5 .*in the Trash'
     then ok "clean: the earlier versions listed, then to the Trash but the newest --keep-versions N; their record says so"
     else bad "clean of versions (exit $rc:$rc2): $(printf '%s' "$a$b$c" | tail -c 700)"; fi
+    # a film with sound is a version too: what mux replaces is kept, and a patch in it is not lost without a word
+    if a=$(python3 "$ROOT/tools/ci/py/render_checks/mux_versions.py" "$t" 2>&1 </dev/null)
+    then ok "mux: its film is a version, the one replaced kept with its records; patch finds the picture's record; frames the picture lacks are named with the command that keeps them; a lost keep stops its own film only; a film changed after delivery is no longer delivered"
+    else bad "mux as a version: $(printf '%s' "$a" | tail -c 1200)"; fi
     # patch --shot / --chapter (tools/film/fixture/shots.html: S02 green from 1.4 to 2.2 s, under S03's 0.3 s dissolve to
     # 2.5 s): S02 turned yellow; --shot S02 draws 42–74 (through the dissolve) and passes, naming S02; the frames of S02's
     # own span alone are refused (the dissolve shows it); a chapter by its id, an unknown shot and a chapter outside the
@@ -342,6 +346,11 @@ render_checks() {
       && python3 "$ROOT/tools/ci/py/render_checks/proxy_thumbs.py" "$x" "$t/refreshed.mp4" "$e" </dev/null
     then ok "proxy and thumbs: a small short-GOP copy with its sound, a tile sheet, a picture a shot and the map; up to date when the film is; after a patch in place only its window is encoded again and its tiles taken"
     else bad "proxy and thumbs (exit $rc:$rc2:$rc3:$rc4:$rc5): $(printf '%s' "$a$b$c$d" | tail -c 900)"; fi
+    # two at once on one film (a client's, an agent's): the second waits and finds them made
+    rm -rf "$x/out/proxy"; vh thumbs "$x" --every 0.1 --json > "$t/two.a" 2>&1 & a=$!; vh thumbs "$x" --every 0.1 --json > "$t/two.b" 2>&1 & b=$!
+    wait "$a"; rc=$?; wait "$b"; rc2=$?; c=$(grep -h '"state"' "$t/two.a" "$t/two.b" | sort | tr -d ' ,\n')
+    if [ "$rc:$rc2" = 0:0 ] && [ "$c" = '"state":"full""state":"uptodate"' ]; then ok "thumbs: two at once on one film take turns: the second finds them made"
+    else bad "thumbs, two at once (exit $rc:$rc2): $c $(tail -qc 300 "$t/two.a" "$t/two.b")"; fi
     # the two patches above put the film's sound back as it was (tools/film/tracks.mjs), and bin/vh versions audit says so
     # of each against the film it came from, and of both at once: what was asked changed, what was drawn again only to
     # reach the keyframes is close, the rest is proven by its packets, the sound is the film's own packet for packet

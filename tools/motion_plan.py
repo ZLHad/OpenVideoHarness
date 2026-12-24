@@ -186,11 +186,24 @@ def compute_plan(project, *, land, duration, preset="push_land", from_duration=N
             "detail": f"move starts at {start_at:.2f} s, before selection start {min_s:.2f} s",
         })
 
+    # A move that lands after the film's last frame is never seen to land; a shorter one does not help
+    length = tl.get("duration")
+    after_end = (isinstance(length, (int, float)) and not isinstance(length, bool) and length > 0 and land_t > length + 1e-6
+                 and tl.get("duration_from") != "the last end")   # that is the last line or shot known, not the film's end
+    if after_end:
+        conflicts.append({
+            "kind": "after_end",
+            "limit": round(float(length), 3),
+            "overlap_s": round(land_t - float(length), 3),
+            "max_duration": 0.0,
+            "detail": f"move lands at {land_t:.2f} s, after the film ends at {length:.2f} s",
+        })
+
     # Check if move crosses a shot boundary where landing lives in a later shot
     for s in tl.get("shots") or []:
         sa, sb = s.get("start"), s.get("end")
         if isinstance(sa, (int, float)) and isinstance(sb, (int, float)) and sa - 1e-6 <= land_t <= sb + 1e-6:
-            if start_at < sa - 1e-3:
+            if start_at < sa - 1e-3 and sa > 1e-6:   # the first shot's start is the film's: before_zero says it
                 tightest_limit = max(tightest_limit, float(sa))
                 conflicts.append({
                     "kind": "shot_boundary",
@@ -252,7 +265,7 @@ def compute_plan(project, *, land, duration, preset="push_land", from_duration=N
                 })
 
     safe_fallback = None
-    if conflicts and not keep_covers_landing:
+    if conflicts and not keep_covers_landing and not after_end:
         safe_dur = round(max(0.0, land_t - tightest_limit), 3)
         if safe_dur >= 0.12 and safe_dur < dur - 1e-3:
             safe_fallback = {
@@ -359,6 +372,15 @@ def main(argv=None):
             print(f"motion plan ({res['preset']}, {res['curve']}): start {res['start_at']:.2f} s → peak {res['peak_velocity_at']:.2f} s → land {res['land_at']:.2f} s")
             if res["delta_start"] is not None:
                 print(f"  start shift: {res['delta_start']:+.2f} s (landing anchored at {res['land_at']:.2f} s)")
+            if a.snap_beat and res["snapped_to"]:
+                s = res["snapped_to"]
+                print(f"  snapped to the {'pinned beat' if s['kind'] == 'pin' else 'downbeat'} at {s['t']:.2f} s ({s['delta_s']:+.2f} s from the {a.land:.2f} s given)")
+            elif a.snap_beat:
+                near = res["nearest_beat"]
+                print("  not snapped, the landing is as given: " + (
+                    "the beat map is in free mode (bin/vh beats edit --snap-mode beats)" if res["snap_mode"] == "free" else
+                    f"no pinned beat or downbeat within {a.snap_window:g} s" + (f"; the nearest is at {near['t']:.2f} s (--snap-window)" if near else
+                    "; another beat can be pinned: bin/vh beats edit <beats.json> --pin SECONDS")))
             for c in res["conflicts"]:
                 print(f"  ! conflict ({c['kind']}): {c['detail']}")
             if res["safe_fallback"]:

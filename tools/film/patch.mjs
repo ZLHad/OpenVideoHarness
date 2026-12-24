@@ -19,8 +19,8 @@
 //                    (2 or c2, from 1); from the chapter's time to the next one's, and on through that cut's transition
 //                    Each of these takes a comma list, and they can be mixed: the frames are the union of all named.
 //                    Spans whose keyframe windows meet are drawn as one
-//   --sidecar f      how the film was rendered: default <film>.render.json. A film that bin/vh mux put sound on keeps the
-//                    render's video as it is, so the render's sidecar (out/film.mp4.render.json) describes it too
+//   --sidecar f      how the film was rendered: default <film>.render.json, or, for a film bin/vh mux put sound on, the
+//                    picture's record its <film>.mux.json kept (mux keeps the render's video as it is, packet for packet)
 //   --page f         the page to draw: default the sidecar's
 //   --out f          default <film>.patched.mp4 beside the film; --in-place replaces the film (and its sidecar) once every
 //                    check has passed. Inside a project the result is a version of its film (bin/vh versions): with
@@ -125,10 +125,20 @@ if (inPlace && project && (fs.realpathSync(film) + path.sep).startsWith(path.joi
   die(`${rel(film)} is a kept version: bin/vh versions use makes it the current film first, then patch that`);
 
 // ---- how the film was made, and does the film match it ----
+let side = null, sideDir = null;   // the record, and the folder its page is relative to
+const muxFile = film + ".mux.json";
+if (!sidecarFile && !fs.existsSync(film + ".render.json") && fs.existsSync(muxFile)) {   // a muxed film: the picture's record bin/vh mux kept
+  let m;
+  try { m = JSON.parse(fs.readFileSync(muxFile, "utf8")); } catch (e) { die(`${rel(muxFile)}: ${e.message}`); }
+  if (m && m.film && m.film.size !== fs.statSync(film).size) die(`${rel(muxFile)} is of another film (${m.film.size} bytes, this one ${fs.statSync(film).size}): name the picture's own record with --sidecar <the render>.render.json`);
+  if (m && m.render && typeof m.render === "object" && typeof m.video === "string") { side = m.render; sideDir = path.dirname(path.resolve(path.dirname(film), m.video)); sidecarFile = muxFile; }
+}
 sidecarFile = path.resolve(sidecarFile || film + ".render.json");
-if (!fs.existsSync(sidecarFile)) die(`no ${rel(sidecarFile)}: a patch needs to know how the film was rendered, which bin/vh render writes beside it. A film bin/vh mux made from a render: --sidecar <the render>.render.json`);
-let side;
-try { side = JSON.parse(fs.readFileSync(sidecarFile, "utf8")); } catch (e) { die(`${rel(sidecarFile)}: ${e.message}`); }
+if (!side) {
+  if (!fs.existsSync(sidecarFile)) die(`no ${rel(sidecarFile)}: a patch needs to know how the film was rendered, which bin/vh render writes beside it (and bin/vh mux carries on to the film with sound). Rendered by bin/vh render and moved since: --sidecar <the render>.render.json`);
+  try { side = JSON.parse(fs.readFileSync(sidecarFile, "utf8")); } catch (e) { die(`${rel(sidecarFile)}: ${e.message}`); }
+  sideDir = path.dirname(sidecarFile);
+}
 const enc = side.encoder || {};
 // a film rendered with --motion-blur: its frames drawn again with the same sub-frames (tools/film/blur.mjs)
 const mb = side.motion_blur;
@@ -160,8 +170,8 @@ const display = new Array(N); order.forEach(([, i], d) => { display[i] = d; });
 const keys = packets.map((p, i) => (p.key ? display[i] : -1)).filter((d) => d >= 0).sort((x, y) => x - y);
 if (keys[0] !== 0) die(`${rel(film)} does not start on a keyframe`);
 const gop = enc.gop, ff0 = side.first_frame;
-// the sidecar's page is relative to the sidecar's own folder (the render's video was beside it)
-const page = path.resolve(pageArg || (path.isAbsolute(side.page) ? side.page : path.join(path.dirname(sidecarFile), side.page)));
+// the sidecar's page is relative to the folder of the render's video (a sidecar is beside it)
+const page = path.resolve(pageArg || (path.isAbsolute(side.page) ? side.page : path.join(sideDir, side.page)));
 if (!fs.existsSync(page)) die(`no page at ${rel(page)} (the sidecar's; --page names another)`);
 // an edit list's film: the edit list as it is now, the same length as the one the film was made from
 const editRoot = side.kind === "edit" ? editProject(page) : null;
@@ -211,6 +221,7 @@ const nextAfter = (t) => (table || []).find((s) => Math.abs(s.start - t) < 1e-6)
 const toFrames = (s, e) => [frameFrom(s, fps) - ff0, frameFrom(e, fps) - 1 - ff0];   // page seconds → film frames
 const spans = [], sources = [];
 for (const f of frameLists) spans.push(f);
+for (const [s, e] of secondLists) if (frameFrom(s, fps) >= N) die(`--seconds ${s}-${e}: the film is ${(N / fps).toFixed(3)} s long`);
 for (const [s, e] of secondLists) spans.push([frameFrom(s, fps), Math.min(N, frameFrom(e, fps)) - 1]);   // seconds past the end: to the last frame
 for (const id of shotIds) {
   const s = table.find((x) => x.id === id);

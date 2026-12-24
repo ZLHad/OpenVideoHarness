@@ -121,7 +121,7 @@ class Doc:
         import proxy as P, versions as V
         try:
             film = P.current_film(self.project)[0]
-            side = V.load_json(str(film) + ".render.json") if film else None
+            side = V.picture_record(film) if film else None   # a film bin/vh mux put sound on: the one its .mux.json kept
         except (Exception, SystemExit) as e:
             self.lack("film", f"{type(e).__name__}: {e}")
             return None, None
@@ -252,7 +252,7 @@ class Doc:
                     r["at"] = s["at"] - off
                 return r
             rows = self.rows("shots", [r for r in map(row, raw) if r is not False], lambda r: r)
-            side_path = str(film) + ".render.json"
+            side_path = _side_path(film)
             self.source("shots", side_path)
             return rows, Path(os.path.relpath(side_path, self.project)).as_posix(), None, None, None, None, [], None
         pages = [n for n in ("film.html", "index.html", "studio.html") if (self.project / n).is_file()]
@@ -548,6 +548,14 @@ class Doc:
         return out
 
 
+RECORDS = (".render.json", ".mux.json")   # where a film's record of its picture is: beside a render, or kept by bin/vh mux
+
+
+def _side_path(film):
+    import versions as V
+    return str(V.picture_from(film))
+
+
 def _side_fps(side):
     """Parse numeric or rational fps from a .render.json sidecar → (float_fps, raw_rate_spec) or (None, None)."""
     if not isinstance(side, dict):
@@ -572,7 +580,7 @@ def _resolve_rate(fps, fps_from, side, doc):
         return False, None
     if fps_from == "edit.json":
         cand = (doc or {}).get("fps_rate") if isinstance(doc, dict) and (doc or {}).get("fps_rate") is not None else fps
-    elif fps_from.endswith(".render.json"):
+    elif fps_from.endswith(RECORDS):
         _, side_r = _side_fps(side)
         cand = side_r if side_r is not None else fps
     else:
@@ -593,7 +601,7 @@ def document(project, lang=None, words=False):
     if not fps and side:
         sfps, _ = _side_fps(side)
         if sfps and sfps > 0:
-            fps, fps_from = (int(sfps) if float(sfps).is_integer() else sfps), Path(os.path.relpath(str(film) + ".render.json", project)).as_posix()
+            fps, fps_from = (int(sfps) if float(sfps).is_integer() else sfps), Path(os.path.relpath(_side_path(film), project)).as_posix()
     if not fps:
         import edit
         fps = D.part("fps", (None, None), edit.brief_spec, project)[0]
@@ -614,7 +622,7 @@ def document(project, lang=None, words=False):
     events = D.part("events", [], D.events, side, fps_rate, cfr, rows)
     occurrences = D.part("occurrences", [], D.occurrences, rows, doc, fps_rate, cfr)
     duration_from = "edit.json" if duration is not None else None
-    whole_film = not (side and num(side.get("first_frame")) and shots_from and shots_from != "edit.json" and not shots_from.endswith(".render.json"))   # a part of a film, and a table of the whole: the table's times
+    whole_film = not (side and num(side.get("first_frame")) and shots_from and shots_from != "edit.json" and not shots_from.endswith(RECORDS))   # a part of a film, and a table of the whole: the table's times
     if duration is None and whole_film and side and num(side.get("frames")) and num(side.get("fps")) and side["fps"] > 0:
         frames, duration, duration_from = int(side["frames"]), round(side["frames"] / side["fps"], 6), fps_from if fps_from != "BRIEF.md" else "the film"
     if duration is None:

@@ -372,6 +372,19 @@ def unwritten(s):
     return bool(re.fullmatch(r"\s*\{[^{}]*\}\s*", s or ""))
 
 
+def _template_line(name, line):
+    """Is this line still the one templates/<name> came with (an example nobody wrote for this film)?"""
+    if name not in _TEMPLATES:
+        try:
+            _TEMPLATES[name] = {x.strip() for x in strip_comments((Path(__file__).resolve().parent.parent / "templates" / name).read_text(encoding="utf-8")).splitlines()}
+        except (OSError, ValueError):
+            _TEMPLATES[name] = set()
+    return line.strip() in _TEMPLATES[name]
+
+
+_TEMPLATES = {}
+
+
 def _said(cell):
     """A cell as words, or "" while it is still the template's placeholder."""
     v = plain(cell)
@@ -478,6 +491,8 @@ def _decisions(dec):
             continue
         if not line.startswith("- "):
             continue
+        if _template_line("DECISIONS.md", line) or re.match(r"- \{YYYY-MM-DD\}[^—]*\{[^{}]*\}", line):   # the template's examples: nobody decided them
+            continue
         text, gone, note = struck(line[2:])
         parts = [p.strip() for p in re.split(r"\s+—\s+", text)]
         m = re.match(r"(\{?\d{4}-\d{2}-\d{2}\}?)\s+(.+?)\s+·\s+(.+)$", parts[0])
@@ -502,13 +517,14 @@ def _history(review_md):
                 continue
             m = re.match(r"^- (?:原话|Verbatim)\s*(?:[（(]([^）)]*)[）)])?\s*[：:]\s*[\"“「](.+)[\"”」]\s*$", line)
             if m:
-                quotes.append({"label": m.group(1) or "", "text": m.group(2)})
+                if m.group(2).strip(" .…"):   # "……": the template's, nothing said yet
+                    quotes.append({"label": m.group(1) or "", "text": m.group(2)})
                 continue
             m = re.match(r"^- (定了|改了|Decided|Changed)\s*[：:][ \t]*(.*)$", line)
             if m:   # "- 定了：A　改了：B" (the template's one-line form) is two notes
                 parts = re.split(r"[ \t　]*(改了|Changed)\s*[：:]", m.group(2))
                 for k, v in [(m.group(1), parts[0])] + list(zip(parts[1::2], parts[2::2])):
-                    if v.strip(" \t　"):
+                    if v.strip(" \t　") and not unwritten(v):
                         notes.append({"k": k, "v": plain(v.strip(" \t　"))})
         if quotes or notes or desk:
             page = re.search(r"^- (?:页面|Page)\s*[：:].*?\b(\d{4}-\d{2}-\d{2})\b", body, re.M)   # the 页面 line's date (templates/REVIEW.md)
@@ -678,8 +694,9 @@ def _docs(project, warnings):
         p = project / name
         if not p.is_file():
             continue
-        parts = sections(strip_comments(_read(p, warnings)))
-        out.append({"file": name, "intro": render_md(parts[0][1]),
+        text = strip_comments(_read(p, warnings))
+        parts = sections(text)
+        out.append({"file": name, "blank": all(_template_line(name, x) for x in text.splitlines() if x.strip()), "intro": render_md(parts[0][1]),
                     "sections": [{"title": t, "html": render_md(b)} for t, b in parts[1:]]})
     return out
 

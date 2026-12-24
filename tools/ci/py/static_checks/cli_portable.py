@@ -409,6 +409,11 @@ def _check_regressions():
                 else:
                     os.environ[k] = v
         lines = (deep / ".ovh" / "activity.jsonl").read_text(encoding="utf-8").splitlines()
+        with patch.dict(os.environ, {"OVH_ACTIVITY": "0"}):   # a client's own previews: not logged
+            off = cli.ActivityRun()
+            off.begin(deep, "thumbs", [])
+            off.end(0)
+        assert (deep / ".ovh" / "activity.jsonl").read_text(encoding="utf-8").splitlines() == lines, "OVH_ACTIVITY=0 was logged"
         assert len(lines) == 2 and "\\xff" in lines[0] and "\\xfe" in lines[1], lines
 
     # 3. Playwright 1.60 upstream Chromium + --only-shell headless_shell layout

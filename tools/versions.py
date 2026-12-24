@@ -1,4 +1,4 @@
-"""bin/vh versions: every film bin/vh render and bin/vh patch made in a project, one version each, and the two things a
+"""bin/vh versions: every film bin/vh render, patch and mux made in a project, one version each, and the two things a
 client does with them: compare a moment of two, and make an earlier one the current film again.
 
 usage: bin/vh versions <project> [--json]
@@ -8,12 +8,13 @@ usage: bin/vh versions <project> [--json]
        bin/vh versions keep add|list|end <project> …   (bin/vh versions keep -h)
 <project> is a folder (or a file inside it), or a name under $OVH_PROJECTS / projects/ (the date prefix optional).
 
-The record is <project>/out/versions/versions.json. Each render or patch of a video inside a project adds a version: an id
-(v1, v2, …, never reused), when, the film's path (`film`) and where its bytes are now (`file`), its .render.json, how it
-was made (render, patch, or found: a film that was already at the path, made by another tool or before versions were
-recorded), the version it follows (`from`: the one it replaced at its path, or the one it was patched from), the spans
-it changed (a render: the whole film; a patch: its frames and seconds, the frames drawn again to the keyframes, and the
-shots and chapters they cross), an optional --note, and the check record of that file once there is one.
+The record is <project>/out/versions/versions.json. Each render, patch or mux of a video inside a project adds a version:
+an id (v1, v2, …, never reused), when, the film's path (`film`) and where its bytes are now (`file`), its .render.json,
+how it was made (render, patch, mux, or found: a film that was already at the path, made by another tool or before
+versions were recorded), the version it follows (`from`: the one it replaced at its path, the one it was patched from, or
+the one whose picture mux put the sound on), the spans it changed (a render: the whole film; a patch: its frames and
+seconds, the frames drawn again to the keyframes, and the shots and chapters they cross; a mux: its sound), an optional
+--note, and the check record of that file once there is one.
   list      the versions, oldest first; --json: {"version": 1, "project", "record", "keep", "current": {film: id},
             "kept_bytes", "stamp", "last_switch", "keeps": [...], "versions": [...], "events": [...]} (docs/project-format.md, 版本, has every field)
   compare   the frame shown at --t seconds in each of two versions (decoded from the encoded films, so both carry x264's
@@ -33,8 +34,8 @@ shots and chapters they cross), an optional --note, and the check record of that
             first, decoding only where they differ (tools/versions_audit.py; bin/vh versions audit -h)
   keep      what a person said must stay: a span of a film's picture, or its sound, as one version has it (.ovh/keeps.json):
             its version stays in the project, patch refuses frames in it, audit says whether B holds it (tools/keeps.py)
-Earlier films are kept by moving them (no copy, no time): when a render or a patch replaces a film, the one it replaces
-goes to out/versions/<id>/ with its .render.json and its check record. A disk-aware default: the replaced film is kept
+Earlier films are kept by moving them (no copy, no time): when a render, a patch or a mux replaces a film, the one it
+replaces goes to out/versions/<id>/ with its .render.json, its .mux.json and its check record. A disk-aware default: the replaced film is kept
 while the disk keeps at least twice its size and 5 GB free after it, and up to OVH_KEEP_VERSIONS (default 3) earlier
 versions of each film stay in the project; one beyond that, or one the disk cannot hold, goes to the Trash (said, in
 the command's output, its activity note and this record), never deleted. Nothing in out/versions is ever overwritten,
@@ -135,7 +136,7 @@ def iso(t):
 # ---- the record ----
 
 def empty():
-    return {"version": 1, "note": "bin/vh render and patch: every film made in this project, one version each (bin/vh versions)",
+    return {"version": 1, "note": "bin/vh render, patch and mux: every film made in this project, one version each (bin/vh versions)",
             "next": 1, "versions": [], "events": []}
 
 
@@ -267,12 +268,45 @@ def sidecar_of(p):
     return Path(str(p) + ".render.json")
 
 
+def mux_of(p):
+    return Path(str(p) + ".mux.json")
+
+
 def load_json(p):
     try:
         j = json.loads(Path(p).read_text(encoding="utf-8"))
         return j if isinstance(j, dict) else None
     except (OSError, ValueError):
         return None
+
+
+def picture_record(film):
+    """How the film's picture was rendered, its page relative to the film's own folder: its .render.json, else, for a film
+    bin/vh mux put sound on, the picture's record its .mux.json kept (only when that record is of this very film: its
+    size). None when neither says."""
+    side = load_json(sidecar_of(film))
+    if side:
+        return side
+    m = load_json(mux_of(film))
+    side, was = (m or {}).get("render"), (m or {}).get("film")
+    try:
+        if not isinstance(side, dict) or not isinstance(was, dict) or was.get("size") != os.stat(film).st_size:
+            return None
+    except OSError:
+        return None
+    if isinstance(side.get("page"), str) and not os.path.isabs(side["page"]) and isinstance(m.get("video"), str):
+        here = os.path.dirname(os.path.abspath(film))   # the record is relative to the picture's folder
+        page = os.path.normpath(os.path.join(here, os.path.dirname(m["video"]), side["page"]))
+        try:
+            side = dict(side, page=Path(os.path.relpath(page, here)).as_posix())
+        except ValueError:   # another drive on Windows
+            side = dict(side, page=page)
+    return side
+
+
+def picture_from(film):
+    """The file picture_record reads: the film's .render.json, else its .mux.json."""
+    return sidecar_of(film) if load_json(sidecar_of(film)) else mux_of(film)
 
 
 def num(x):
@@ -309,6 +343,61 @@ def move_sidecar(src, dst):
             except OSError:
                 pass
     os.rename(src, dst)
+
+
+def mux_from(m, src, dst):
+    """A .mux.json's record (m, read at src) as it reads from dst's folder: the files it names relative to that one."""
+    here, there = os.path.dirname(os.path.abspath(src)), os.path.dirname(os.path.abspath(dst))
+    m = dict(m)
+
+    def moved(p):
+        if not isinstance(p, str) or os.path.isabs(p):
+            return p
+        return Path(os.path.relpath(os.path.normpath(os.path.join(here, p)), there)).as_posix()
+    for k in ("video", "audio"):
+        if k in m:
+            m[k] = moved(m[k])
+    if isinstance(m.get("subtitles"), list):
+        m["subtitles"] = [moved(x) for x in m["subtitles"]]
+    return m
+
+
+def sound_record(film):
+    """The .mux.json of the film at this path, when it is of this very film (its size); else None."""
+    m = load_json(mux_of(film))
+    try:
+        return m if m and isinstance(m.get("film"), dict) and m["film"].get("size") == os.stat(film).st_size else None
+    except OSError:
+        return None
+
+
+def drawn_at(project, film):
+    """When the picture at this path was last drawn whole (epoch seconds): its version's render, back through the patches
+    and mixes made of it; else the file's own time, when it is a render as it came. None when nothing says."""
+    r = read(project) if project else {"versions": []}
+    e, by = current_at(project, r, rel(project, film), kept=True) if project else None, {x["id"]: x for x in r["versions"]}
+    if e:
+        for _ in by:
+            if e is None or e.get("made_by") == "render":
+                break
+            e = by.get(e.get("from"))
+        return num(e.get("t")) if e and e.get("made_by") == "render" else None
+    side = load_json(sidecar_of(film))
+    return os.stat(film).st_mtime if side and not side.get("patches") else None
+
+
+def move_mux(src, dst):
+    """Move a .mux.json, the files it names made relative to its new folder. A record that cannot be read moves as it is."""
+    m = load_json(src)
+    if m is None:
+        os.replace(src, dst)
+        return
+    m = mux_from(m, src, dst)
+    try:
+        Path(dst).write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        os.remove(src)
+    except OSError:
+        os.replace(src, dst)
 
 
 def check_fits(j, video):
@@ -362,7 +451,7 @@ def describe_file(project, e):
         e["size"], e["mtime"] = i
     s = sidecar_of(p)
     e["sidecar"] = rel(project, s) if s.is_file() else None
-    e.update(from_sidecar(load_json(s)))
+    e.update(from_sidecar(picture_record(p)))
 
 
 def adopt(project, r, film_rel, said):
@@ -370,11 +459,11 @@ def adopt(project, r, film_rel, said):
     film_rel = film_name(project, r, film_rel)
     for e in r["versions"]:   # an entry that says it is here, but the bytes here are others: those bytes are gone
         if e.get("file") == film_rel and state(project, e) == "changed":
-            e["state"], e["file"], e["gone"] = "gone", None, {"at": iso(time.time()), "why": "replaced outside bin/vh render and patch"}
+            e["state"], e["file"], e["gone"] = "gone", None, {"at": iso(time.time()), "why": "replaced outside bin/vh render, patch and mux"}
     e = new_entry(project, r, film_rel, "found", snapshot=None)
     describe_file(project, e)
     r["versions"].append(e)
-    said.append(f"{film_rel} was not made by bin/vh render or patch (or before versions were recorded): recorded as {e['id']} (found)")
+    said.append(f"{film_rel} was not made by bin/vh render, patch or mux (or before versions were recorded): recorded as {e['id']} (found)")
     return e
 
 
@@ -398,10 +487,11 @@ def trash(project, e, why, said):
         else:
             clean.to_trash(p)   # the film first: the record follows the film's bytes
             try:
-                if os.path.lexists(sidecar_of(p)):
-                    clean.to_trash(sidecar_of(p))
+                for f in (sidecar_of(p), mux_of(p)):
+                    if os.path.lexists(f):
+                        clean.to_trash(f)
             except OSError as x:
-                left = f"its .render.json stays at {rel(project, sidecar_of(p))} ({x})"
+                left = f"{f.name} stays at {rel(project, f)} ({x})"
     except OSError as x:
         said.append(f"  {e['id']} could not go to the Trash ({x}): kept in {rel(project, p.parent if p.parent == d else p)}")
         if p.parent != d and os.path.lexists(p):   # still at the film's path: keep it in the store after all, the new film takes the path
@@ -413,7 +503,7 @@ def trash(project, e, why, said):
 
 
 def keep(project, e, said, quiet=False, move_check=False):
-    """Move the version's film (and its .render.json and check record) from its path into out/versions/<id>/. Nothing
+    """Move the version's film (and its .render.json, .mux.json and check record) from its path into out/versions/<id>/. Nothing
     there is overwritten. The record follows the film the moment it moves; a sidecar or a check record that cannot follow
     (a full disk) is said. move_check (bin/vh versions use): the check record at the film's path goes with it (moved, not
     copied), so the film put there next is not taken for checked; one made before this film was is moved aside too."""
@@ -434,6 +524,11 @@ def keep(project, e, said, quiet=False, move_check=False):
     except OSError as x:
         said.append(f"  {e['id']}: its .render.json stays at {rel(project, sidecar_of(p))} ({x})")
     e["sidecar"] = rel(project, sidecar_of(q)) if sidecar_of(q).is_file() else None
+    try:
+        if mux_of(p).is_file():
+            move_mux(mux_of(p), mux_of(q))
+    except OSError as x:
+        said.append(f"  {e['id']}: its .mux.json stays at {rel(project, mux_of(p))} ({x})")
     try:
         if chk and move_check:
             os.rename(chk, d / chk.name)
@@ -620,17 +715,19 @@ def reconcile(project, r):
 
 
 def commit(job, moved=None):
-    """Put a new film in place (render and patch call this): the film at the path kept or sent to the Trash first, then
-    the new one moved in with its .render.json, and its version added. job: film, new, new_sidecar, made_by, source
-    (patch: the film it was made from), expect (patch: {size, mtime} of the film it cut; for --in-place the film at the
-    path must still be it, for a patch to another file it names the version it came from), changed, note, problems.
-    A link at the path is replaced, never written through: what it points to is left as it was. → {"id", "from",
-    "lines"}; Refused when the film at the path is not the one the patch cut, or the path is a kept version's.
+    """Put a new film in place (render, patch and mux call this): the film at the path kept or sent to the Trash first,
+    then the new one moved in with its .render.json (mux: its .mux.json, new_mux), and its version added. job: film, new,
+    new_sidecar, new_mux, made_by, source (patch: the film it was made from; mux: its picture), expect (patch, mux: {size,
+    mtime} of the film it read; for patch --in-place the film at the path must still be it, else it names the version it
+    came from), changed, note, problems. A link at the path is replaced, never written through: what it points to is left
+    as it was. → {"id", "from", "lines", "replaced": {"id", "file"} or None}; Refused when the film at the path is not the
+    one the patch cut, or the path is a kept version's.
     moved: a dict; moved["away"] is set once the film that was at the path has left it (kept or in the Trash)."""
     film, new = place(job["film"]), Path(job["new"])
     side = Path(job["new_sidecar"]) if job.get("new_sidecar") else None
+    mux = Path(job["new_mux"]) if job.get("new_mux") else None
     project = project_of(film.parent)
-    said, out = [], {"id": None, "from": None, "lines": []}
+    said, out = [], {"id": None, "from": None, "lines": [], "replaced": None}
     moved = moved if moved is not None else {}
     off = os.environ.get("OVH_VERSIONS", "").lower() in ("off", "0", "no", "false")
     link = os.path.islink(film)
@@ -645,7 +742,7 @@ def commit(job, moved=None):
     import keeps
     with Locked(project) if project and (not off or store(project).is_dir()) else contextlib.nullcontext():
         try:
-            pins = keeps.pinned(project) if project else {}
+            pins = keeps.pinned(project, film=rel(project, film)) if project else {}   # another film's lost keep does not stop this one
         except ValueError as e:
             raise Refused(str(e)) from e
         if off or project is None:
@@ -656,6 +753,9 @@ def commit(job, moved=None):
             os.replace(new, film)   # a link: the link itself
             if side:
                 os.replace(side, sidecar_of(film))
+            if mux:
+                os.replace(mux, mux_of(film))
+                sidecar_of(film).unlink(missing_ok=True)   # of the film that was here: it would pass for this one's
             out["lines"] = [linked] if linked else []
             return out
         r = load_or_reset(project, said)
@@ -663,8 +763,16 @@ def commit(job, moved=None):
         film_rel = rel(project, film)
         if job.get("made_by") == "patch" and job.get("expect") and not job.get("source") and not matches(film, job["expect"]):
             raise Refused(f"the film at {film_rel} is not the one the patch cut from (it changed while the patch ran: another render, patch or bin/vh versions use)")
-        src = patch_source(project, r, job["source"], job.get("expect"), said, pins) if job.get("source") else None
-        prev = None
+        if job.get("made_by") == "mux":   # its picture's version, when that is one of the record's; nothing is adopted for it
+            picture = Path(job["source"]).resolve()
+            src = current_at(project, r, rel(project, picture), kept=True) if matches(picture, job["expect"]) else None
+        else:
+            src = patch_source(project, r, job["source"], job.get("expect"), said, pins) if job.get("source") else None
+        prev = sound = None
+        if job.get("made_by") == "patch":   # a patch keeps the sound of the film it was made of: the new one says which mix that is
+            of = place(job["source"]) if job.get("source") else film
+            sound = sound_record(of)
+            sound = mux_from(sound, of, film) if sound else None
         if link:
             said.append(linked)
         elif os.path.lexists(film):
@@ -677,11 +785,22 @@ def commit(job, moved=None):
                 raise OSError(f"the film at {film_rel} could not be kept or moved to the Trash")
             moved["away"] = True
             write(project, r)   # persist prev's new location before moving the new film into place
+        for left in (sidecar_of(film), mux_of(film)):   # left by a film no longer here: it would pass for this one's
+            if os.path.lexists(left):
+                store(project).mkdir(parents=True, exist_ok=True)
+                os.replace(left, store(project) / f"{left.name}.before-v{r['next']}")
         os.replace(new, film)
         if side:
             os.replace(side, sidecar_of(film))
+        if mux:
+            os.replace(mux, mux_of(film))
+        elif sound:
+            sound["film"] = dict(sound["film"], size=os.stat(film).st_size)
+            mux_of(film).write_text(json.dumps(sound, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         e = new_entry(project, r, film_rel, job.get("made_by") or "render", note=job.get("note") or None, changed=job.get("changed"))
         e["from"] = (src or prev or {}).get("id")
+        if job.get("made_by") == "mux":
+            e["changed"] = dict(job.get("changed") or {}, sound=True, picture="same" if src else "unknown")
         if job.get("problems"):
             e["problems"] = job["problems"]
         describe_file(project, e)
@@ -697,7 +816,8 @@ def commit(job, moved=None):
         prune(project, r, film_rel, said, protect=(e["id"],))
         write(project, r)
     head = f"version {e['id']}: {film_rel}" + (f" (from {e['from']})" if e["from"] else "")
-    out.update(id=e["id"], **{"from": e["from"]}, lines=[head] + said)
+    out.update(id=e["id"], **{"from": e["from"]}, lines=[head] + said,
+               replaced={"id": prev["id"], "file": prev.get("file")} if prev else None)
     return out
 
 
@@ -809,6 +929,8 @@ def changed_words(v):
     ch = v.get("changed") or {}
     if v.get("made_by") == "found":
         return "found at its path"
+    if v.get("made_by") == "mux":
+        return "sound put on" + (f": {ch['audio']}" if ch.get("audio") else "")
     if ch.get("whole") or not ch:
         return "the whole film"
     fr = ", ".join(f"{a}–{b}" for a, b in ch.get("frames") or [])
@@ -821,7 +943,7 @@ def show(L):
     vs = L["versions"]
     print(f"versions · {Path(L['project']).name} · {len(vs)} version{'s' if len(vs) != 1 else ''} ({L['record']})")
     if not vs:
-        print("  none yet: bin/vh render and bin/vh patch add one each")
+        print("  none yet: bin/vh render, patch and mux add one each")
         return
     w = max(len(v["film"]) for v in vs)
     for v in vs:
@@ -1002,7 +1124,8 @@ def use(project, vid, *, mode="auto", expect_current=None, expect_stamp=None, wo
     with _shield_signals(), Locked(project):
         r = read(project)
         reconcile(project, r)
-        keeps.pinned(project, r)
+        asked = next((x["film"] for x in r["versions"] if x["id"] == vid), None)
+        keeps.pinned(project, r, film=asked)   # another film's lost keep does not stop this one
         cur_stamp = listing_stamp(project, r)
         if expect_stamp is not None and expect_stamp != cur_stamp:
             raise Refused(f"stale state: versions changed since stamp {expect_stamp} (now {cur_stamp})")
@@ -1106,6 +1229,11 @@ def use(project, vid, *, mode="auto", expect_current=None, expect_stamp=None, wo
             except OSError as x:
                 said.append(f"  {vid}: its .render.json stays at {rel(project, sidecar_of(src))} ({x})")
             try:
+                if mux_of(src).is_file():
+                    move_mux(mux_of(src), mux_of(film))
+            except OSError as x:
+                said.append(f"  {vid}: its .mux.json stays at {rel(project, mux_of(src))} ({x})")
+            try:
                 if e.get("check") and absolute(project, e["check"]).is_file():   # its own check record back where bin/vh check keeps it
                     rec.parent.mkdir(parents=True, exist_ok=True)
                     os.rename(absolute(project, e["check"]), rec)
@@ -1126,6 +1254,8 @@ def use(project, vid, *, mode="auto", expect_current=None, expect_stamp=None, wo
                         os.replace(dsrc, film)
                         if sidecar_of(dsrc).is_file():
                             move_sidecar(sidecar_of(dsrc), sidecar_of(film))
+                        if mux_of(dsrc).is_file():
+                            move_mux(mux_of(dsrc), mux_of(film))
                         if displaced.get("check") and absolute(project, displaced["check"]).is_file():
                             rec.parent.mkdir(parents=True, exist_ok=True)
                             os.rename(absolute(project, displaced["check"]), rec)

@@ -361,6 +361,8 @@ class ActivityRun:
         self.ended = False
 
     def begin(self, proj, cmd, args, *, t0=None):
+        if os.environ.get("OVH_ACTIVITY") == "0":   # not logged: a client making its own previews is nobody's work on the film
+            return
         try:
             proj = Path(proj).resolve()
             ovh_dir = proj / ".ovh"
@@ -1818,6 +1820,12 @@ def cmd_sheet(args, _act):
     tag = "sheet-gray" if gray else "sheet"
     env = {"VH_SHEET_GRAY": "1" if gray else ""}
     stamp = datetime.datetime.now().strftime("%H%M%S")
+    if (v / "BRIEF.md").is_file():   # a project: its newest film, as bin/vh check takes it
+        pr = _run([sys.executable, str(ROOT / "tools" / "proxy.py"), "film", str(v), "sheet"], capture=True, encoding="utf-8", errors="replace")
+        print((pr.stderr or "").strip(), file=sys.stderr)
+        if pr.returncode != 0:
+            return 2
+        v = Path(pr.stdout.strip())
     if v.is_dir():
         if not platform_env.which("uv"):
             print(f"{NO} bin/vh sheet: a folder of pictures needs uv (pillow)", file=sys.stderr)
@@ -1861,6 +1869,10 @@ def cmd_gif(args, _act):
     v = Path(args[0])
     w = args[1] if len(args) > 1 else "640"
     fps = args[2] if len(args) > 2 else "15"
+    if len(args) > 3 or not re.fullmatch(r"[1-9][0-9]*", w) or not re.fullmatch(r"(?=[^/]*[1-9])[0-9]+([.][0-9]+|/[0-9]+)?", fps):
+        print(f"{NO} bin/vh gif takes a video, then a width in pixels and a frame rate, both numbers: not {' '.join(args[1:])}", file=sys.stderr)
+        _usage("gif", sys.stderr)
+        return 2
     if not v.is_file():
         print(f"{NO} bin/vh gif: no such video: {v}", file=sys.stderr)
         return 2

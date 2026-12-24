@@ -22,15 +22,15 @@ thumbs  <name>.thumbs/: a tile every --every seconds (2), --width px wide (160),
         no browser is started for a film, so a film without them gets no shot pictures), and with no film, the page's.
         Frames come from a proxy made of this same film when there is one (fast), else the film, else the page.
         Run again after patches in place: only the tiles and shots in the frames drawn again are taken anew. They are made in a folder beside
-        it (.<name>.thumbs.new) that takes its place when they are all there: stopped, what was there is as it was
+        it (.<name>.thumbs.new) that takes its place when they are all there: stopped, what was there is as it was. Two runs at once take turns
 JSON (--json prints the record; "version": 1): docs/project-format.md, 拖动用的代理和缩略图, has the fields.
 Exit: 0 made or up to date · 1 ffmpeg or the page failed · 2 usage, no film (proxy) and nothing to draw (thumbs).
 """
-import concurrent.futures as cf, json, math, os, re, shutil, signal, subprocess, sys, tempfile, time
+import concurrent.futures as cf, contextlib, json, math, os, re, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-import activity, engine_cache, jsonerr, platform_env, versions as V   # noqa: E402,E401
+import activity, engine_cache, jsonerr, ovh_filelock, platform_env, versions as V   # noqa: E402,E401
 from timegrid import frame_at, frame_from   # noqa: E402  (seconds to frames, the one way)
 
 VIDEO = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
@@ -168,7 +168,7 @@ def pick(target):
     film = versioned_film(project)
     if film is None:
         vids = films_in(project)
-        film = next((f for f in vids if Path(str(f) + ".render.json").is_file()), vids[0] if vids else None)
+        film = next((f for f in vids if V.picture_record(f)), vids[0] if vids else None)
     page = next((Path(project) / n for n in ("edit.json", "film.html", "index.html", "studio.html") if (Path(project) / n).is_file()), None)
     return (film.resolve() if film else None), Path(project), page
 
@@ -363,7 +363,7 @@ def shot_table(project, film, side):
     if (side or {}).get("kind") == "edit" and isinstance(raw, list):   # an entry's at: its tile's moment, as the shot table gives it
         return [(str(s["id"]), float(s["start"]) - off, float(s["end"]) - off, float(s["at"]) - off if isinstance(s.get("at"), (int, float)) else None) for s in raw
                 if isinstance(s, dict) and isinstance(s.get("start"), (int, float)) and isinstance(s.get("end"), (int, float))], \
-            f"{rel(project, str(film) + '.render.json')} (the edit list's entries and the pages' shots)"
+            f"{rel(project, V.picture_from(film))} (the edit list's entries and the pages' shots)"
     try:
         shots, table = shot_source.parsed(project) if project else ([], None)
     except SystemExit as e:
@@ -374,7 +374,7 @@ def shot_table(project, film, side):
     if isinstance(raw, list) and raw:
         return [(str(s["id"]), float(s["start"]) - off, float(s["end"]) - off, None) for s in raw
                 if isinstance(s, dict) and isinstance(s.get("start"), (int, float)) and isinstance(s.get("end"), (int, float))], \
-            f"{rel(project, str(film) + '.render.json')} (window.film.shots)"
+            f"{rel(project, V.picture_from(film))} (window.film.shots)"
     return [], None
 
 
@@ -434,11 +434,16 @@ def swap_in(new, d):
 
 
 def cmd_thumbs(a):
+    with contextlib.ExitStack() as turn:
+        return _thumbs(a, turn)
+
+
+def _thumbs(a, turn):
     film, project, page = pick(a["target"])
     if film is None and page is None:
         raise Usage(f"nothing to take pictures of in {project}: no film and no page (film.html, index.html, studio.html)", "not_found")
     T0 = time.time()
-    side = V.load_json(str(film) + ".render.json") if film else None
+    side = V.picture_record(film) if film else None
     if film:
         info = probe(film)
         fps, dur, nfr = info["fps"], info["duration"], info["frames"]
@@ -465,6 +470,7 @@ def cmd_thumbs(a):
         raise RuntimeError("no length to take pictures of")
     d = out_dir(base, project, a["out"]) / f"{name}.thumbs"
     d.parent.mkdir(parents=True, exist_ok=True)
+    turn.enter_context(ovh_filelock.hold(d.parent / f".{d.name}.lock"))   # two at once (a client's, an agent's): the second waits, and finds them made
     recf = d / "thumbs.json"
     old = V.load_json(recf) if recf.is_file() else None
     every, W, SW = a["every"], a["width"], a["shot_width"]
@@ -615,16 +621,17 @@ def also_here(project, films):
     return ", ".join(V.rel(project, f) for f in films[:3]) + (" …" if len(films) > 3 else "")
 
 
-def main_film(project):
-    """bin/vh check <project>: the film's path on stdout, which one and why on stderr; none yet: says to render first, exit 2."""
+def main_film(project, cmd="check"):
+    """bin/vh check <project> (or sheet): the film's path on stdout, which one and why on stderr; none yet: says to render
+    first, exit 2."""
     import activity
     project = Path(project).resolve()
     film, also = film_of(project)
     if film is None:
-        print(f"bin/vh check: {activity._text(project.name)} has no film yet in out/, media/ or renders/: render one first (bin/vh status {activity._text(str(project))} says how)", file=sys.stderr)
+        print(f"bin/vh {cmd}: {activity._text(project.name)} has no film yet in out/, media/ or renders/: render one first (bin/vh status {activity._text(str(project))} says how)", file=sys.stderr)
         return 2
     which = f"the final in {activity._text(project.name)}; also here: {activity._text(also_here(project, also))}" if also else f"the newest film in {activity._text(project.name)}"
-    print(f"bin/vh check: {activity._text(V.rel(project, film))}, {which} (to check another, give its path)", file=sys.stderr)
+    print(f"bin/vh {cmd}: {activity._text(V.rel(project, film))}, {which} (to {'check' if cmd == 'check' else 'take'} another, give its path)", file=sys.stderr)
     sys.stdout.buffer.write(os.fsencode(str(film)) + b"\n")
     sys.stdout.buffer.flush()
     return 0
@@ -635,8 +642,8 @@ def stopped(*_):
 
 
 def main(argv):
-    if argv[:1] == ["film"] and len(argv) == 2:
-        return main_film(argv[1])
+    if argv[:1] == ["film"] and len(argv) in (2, 3):
+        return main_film(*argv[1:])
     if not argv or argv[0] not in ("proxy", "thumbs"):
         print(__doc__.strip(), file=sys.stderr)
         return 2

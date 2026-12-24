@@ -19,6 +19,9 @@ activity_checks() {
   a=$(python3 "$ROOT/tools/ci/py/activity_checks/activity_log_lines.py" "$p/.ovh/activity.jsonl" </dev/null)
   if [ $rc = 0 ] && [ $rc2 = 2 ] && [ -z "$a" ]; then ok "activity: a command on a project logs its start, its tool's note and its end with the exit status; effort, status and activity log nothing; keys, passwords, URL secrets, tokens and the environment never reach the log, option names and file names stay"
   else bad "activity: review exit $rc/$rc2: $a"; fi
+  # OVH_ACTIVITY=0 (a client's own previews): the command runs, the log and the last activity stay as they were
+  a=$(cksum < "$p/.ovh/activity.jsonl"); OVH_ACTIVITY=0 vh review "$p" 1 >/dev/null 2>&1; rc=$?; b=$(cksum < "$p/.ovh/activity.jsonl")
+  [ "$rc" = 0 ] && [ "$a" = "$b" ] && ok "activity: OVH_ACTIVITY=0 runs a command and leaves the log as it was" || bad "activity: OVH_ACTIVITY=0: exit $rc, the log $a / $b"
   # 16 at once: every line whole (one write each), also when the arguments would fill 2 KiB (3 bytes a character)
   rm -f "$p/.ovh/activity.jsonl"
   for _ in $(seq 16); do vh timeline "$p" >/dev/null 2>&1 & done; wait

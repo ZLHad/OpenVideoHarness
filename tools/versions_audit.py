@@ -208,6 +208,9 @@ def chain(record, a_id, b_id):
     while e and e.get("id") != a_id and e.get("id") not in seen:
         seen.add(e.get("id"))
         ch = e.get("changed") or {}
+        if e.get("made_by") == "mux" and ch.get("picture") == "same":   # the picture of the version it follows, packet for packet
+            e = by.get(e.get("from")) if isinstance(e.get("from"), str) else None
+            continue
         if e.get("made_by") == "render" or ch.get("whole"):
             return {"how": "render"}
         if e.get("made_by") != "patch" or not isinstance(ch.get("drawn"), list):
@@ -215,7 +218,7 @@ def chain(record, a_id, b_id):
         drawn += [s for s in ch["drawn"] if isinstance(s, list) and len(s) == 2]
         asked += [s for s in ch.get("frames") or [] if isinstance(s, list) and len(s) == 2]
         e = by.get(e.get("from")) if isinstance(e.get("from"), str) else None
-    return {"how": "patch", "drawn": drawn, "asked": asked} if e and e.get("id") == a_id else None
+    return {"how": "patch", "drawn": drawn, "asked": asked} if drawn and e and e.get("id") == a_id else None
 
 
 def inside(ranges, k):
