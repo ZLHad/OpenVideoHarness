@@ -346,6 +346,11 @@ render_checks() {
       && python3 "$ROOT/tools/ci/py/render_checks/proxy_thumbs.py" "$x" "$t/refreshed.mp4" "$e" </dev/null
     then ok "proxy and thumbs: a small short-GOP copy with its sound, a tile sheet, a picture a shot and the map; up to date when the film is; after a patch in place only its window is encoded again and its tiles taken"
     else bad "proxy and thumbs (exit $rc:$rc2:$rc3:$rc4:$rc5): $(printf '%s' "$a$b$c$d" | tail -c 900)"; fi
+    # two at once on one film (a client's, an agent's): the second waits and finds them made
+    rm -rf "$x/out/proxy"; vh thumbs "$x" --every 0.1 --json > "$t/two.a" 2>&1 & a=$!; vh thumbs "$x" --every 0.1 --json > "$t/two.b" 2>&1 & b=$!
+    wait "$a"; rc=$?; wait "$b"; rc2=$?; c=$(grep -h '"state"' "$t/two.a" "$t/two.b" | sort | tr -d ' ,\n')
+    if [ "$rc:$rc2" = 0:0 ] && [ "$c" = '"state":"full""state":"uptodate"' ]; then ok "thumbs: two at once on one film take turns: the second finds them made"
+    else bad "thumbs, two at once (exit $rc:$rc2): $c $(tail -qc 300 "$t/two.a" "$t/two.b")"; fi
     # the two patches above put the film's sound back as it was (tools/film/tracks.mjs), and bin/vh versions audit says so
     # of each against the film it came from, and of both at once: what was asked changed, what was drawn again only to
     # reach the keyframes is close, the rest is proven by its packets, the sound is the film's own packet for packet

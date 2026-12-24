@@ -22,15 +22,15 @@ thumbs  <name>.thumbs/: a tile every --every seconds (2), --width px wide (160),
         no browser is started for a film, so a film without them gets no shot pictures), and with no film, the page's.
         Frames come from a proxy made of this same film when there is one (fast), else the film, else the page.
         Run again after patches in place: only the tiles and shots in the frames drawn again are taken anew. They are made in a folder beside
-        it (.<name>.thumbs.new) that takes its place when they are all there: stopped, what was there is as it was
+        it (.<name>.thumbs.new) that takes its place when they are all there: stopped, what was there is as it was. Two runs at once take turns
 JSON (--json prints the record; "version": 1): docs/project-format.md, 拖动用的代理和缩略图, has the fields.
 Exit: 0 made or up to date · 1 ffmpeg or the page failed · 2 usage, no film (proxy) and nothing to draw (thumbs).
 """
-import concurrent.futures as cf, json, math, os, re, shutil, signal, subprocess, sys, tempfile, time
+import concurrent.futures as cf, contextlib, json, math, os, re, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-import activity, engine_cache, jsonerr, platform_env, versions as V   # noqa: E402,E401
+import activity, engine_cache, jsonerr, ovh_filelock, platform_env, versions as V   # noqa: E402,E401
 from timegrid import frame_at, frame_from   # noqa: E402  (seconds to frames, the one way)
 
 VIDEO = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
@@ -434,6 +434,11 @@ def swap_in(new, d):
 
 
 def cmd_thumbs(a):
+    with contextlib.ExitStack() as turn:
+        return _thumbs(a, turn)
+
+
+def _thumbs(a, turn):
     film, project, page = pick(a["target"])
     if film is None and page is None:
         raise Usage(f"nothing to take pictures of in {project}: no film and no page (film.html, index.html, studio.html)", "not_found")
@@ -465,6 +470,7 @@ def cmd_thumbs(a):
         raise RuntimeError("no length to take pictures of")
     d = out_dir(base, project, a["out"]) / f"{name}.thumbs"
     d.parent.mkdir(parents=True, exist_ok=True)
+    turn.enter_context(ovh_filelock.hold(d.parent / f".{d.name}.lock"))   # two at once (a client's, an agent's): the second waits, and finds them made
     recf = d / "thumbs.json"
     old = V.load_json(recf) if recf.is_file() else None
     every, W, SW = a["every"], a["width"], a["shot_width"]
