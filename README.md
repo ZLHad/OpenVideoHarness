@@ -30,7 +30,7 @@ Plenty of tools can turn a sentence or two into a video. The hard part is doing 
 
 <p align="center"><sub>Watch it before you start. A 5-minute 17-second walk-through, narrated and subtitled in Chinese: installing and opening v0.10.0, how a real 33-minute film was made step by step, and how it was reviewed in Studio. Click the poster to watch it on the website with sound, or download it in <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-1080p-3750c1a5.mp4">1080p</a> (164 MB) or <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-4k-1cf1059a.mp4">4K</a> (740 MB). It was made with the harness too.</sub></p>
 
-You need Git, Node.js 22+, Chrome, FFmpeg, Python 3.9+ with [uv](https://github.com/astral-sh/uv), and a signed-in Claude Code or Codex installation. [Requirements and limits](#requirements-cost-and-limits)
+You need Git, Node.js 22+, Chrome, FFmpeg, Python 3.9+ with [uv](https://github.com/astral-sh/uv), and a signed-in Claude Code or Codex installation (for OpenCode, see [how to connect it](#opencode)). [Requirements and limits](#requirements-cost-and-limits)
 
 **macOS or Linux**
 
@@ -477,6 +477,26 @@ Or `npx skills add https://github.com/ZLHad/OpenVideoHarness --skill open-video-
 - **Updates.** The plugin changes only when its version does, and that happens when the skills change. Claude Code takes a new one after `claude plugin marketplace update open-video-harness` and `claude plugin update open-video-harness@open-video-harness`. Codex takes it after `codex plugin marketplace upgrade`, then `codex plugin add open-video-harness@open-video-harness` again.
 - **The `npx skills add` copy stays as it was.** Once the workbench is installed, `bin/vh install-skill` writes stubs that follow the clone, and `bin/vh doctor` says the copy is there.
 - **With both the plugin and the installer's stubs**, an agent lists the skill twice (`open-video-harness` and `open-video-harness:open-video-harness`). Both reach the same workbench. To keep one, remove the plugin (`claude plugin uninstall open-video-harness@open-video-harness`, `codex plugin remove open-video-harness@open-video-harness`), or install with `--no-skill`.
+
+### OpenCode
+
+OpenCode reads the `AGENTS.md` of the folder it starts in and looks for skills in `~/.claude/skills` and `~/.agents/skills`, the two places the installer writes to. There is nothing more to register.
+
+1. Install the workbench as above, then [OpenCode](https://opencode.ai/docs/).
+2. Start `opencode`, run `/connect` and pick a model that can read images: the agent checks its work by looking at rendered frames.
+3. Start it in the workbench and send a request, for example the silent sample in [Quick start](#quick-start).
+
+```bash
+cd ~/OpenVideoHarness
+opencode
+```
+
+- **From another folder.** Start `opencode` there and ask for a video; the `open-video-harness` skill leads it to the workbench. If OpenCode was open while you installed, restart it.
+- **Going on with a film.** The brief, your replies and the decisions are kept in the film's own folder. In a new session, say “go on with `projects/<film>`”; the agent runs `bin/vh status` on it and picks up from there.
+- **Results and errors.** `bin/vh status <project>` says what is done and who acts next, `bin/vh check <project>` lists what a finished film fails on, and `bin/vh doctor` says what this machine lacks.
+- **One prompt, no interface.** `opencode run "<request>"` suits a quick draft. A standard film stops for your approval, which is easier in the interface.
+
+This follows OpenCode's own documentation; a whole film has not been made in it here yet. If something gets in the way, [open an issue](https://github.com/ZLHad/OpenVideoHarness/issues).
 
 ## Where things are
 
