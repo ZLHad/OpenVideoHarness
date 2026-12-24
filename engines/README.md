@@ -35,7 +35,7 @@ bin/vh doctor projects/<date>-<slug>              # 项目里的引擎副本和�
 - 适合旁白撑着的横屏长片：镜头、字幕、章节进度条的时间都写成挂在旁白字上的 cue（`"@b2:跟着走-0.3"`），重配、改词、插停顿以后自己跟着走。一个 cue 找不到它的句子或词，`ready` 立刻失败，写明镜头、cue 原文和这句现在的文字，不会等到超时。
 - 一页 `film.html` 加 `src/*.js`，不用构建。它按页面合约写了 `window.film`，`bin/vh frames` 取帧、`bin/vh textcheck` 查字直接能用；reads 和字幕（`texts`）、画面事件（`events`）、章节和 cue 表都在 `ready` 里算好。
 - 字号下限在画字的最底层兜住，故意要小的字写 `texture: true`；绕过它写下的小字，`ready` 时会被报出来。
-- 成片画面用 `bin/vh render <项目>`（4K 加 `--dpr 2`），再用 `bin/vh mux` 套上混音。出片后只改了一镜，用 `bin/vh patch <成片> --seconds <起>-<止>` 只重画那一段、在关键帧处接回去（套过混音的成片加 `--sidecar out/film.mp4.render.json`）。
+- 成片画面用 `bin/vh render <项目>`（4K 加 `--dpr 2`），再用 `bin/vh mux` 套上混音。出片后只改了一镜，用 `bin/vh patch <成片> --seconds <起>-<止>` 只重画那一段、在关键帧处接回去（`bin/vh mux` 套过混音的成片也一样）。
 - 要 3D 的镜头用可选的 Three.js 层（`--three`）：GLB 模型、骨骼动作按旁白的 cue 放，每帧用 `mixer.setTime(t)` 定位；模型放进来之前先 `bin/vh model3d check <文件>`。见 [`canvas-film/README.md`](canvas-film/README.md) 的"Three.js 层"。
 - 长片的 `bin/vh render`（也适用于别的写了 `window.film` 的页面）：
   - 片子按 GOP 切段，一个 GOP 一段；`--workers` 个浏览器谁画完谁取下一段，重的一章不会让别的 worker 干等。每段单独进一个 x264，所以成片和 `--workers` 是几无关，sidecar 照旧，`bin/vh patch` 照旧能用。

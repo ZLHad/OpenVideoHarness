@@ -1659,7 +1659,10 @@ def main():
     except (OSError, ValueError) as e: print(f"music: can't read the score {args[0]}: {e}", file=sys.stderr); sys.exit(2)
     shape(score, args[0])
     out = args[1]
-    if os.path.dirname(out): os.makedirs(os.path.dirname(out), exist_ok=True)   # a fresh project has no audio/ yet
+    try:
+        if os.path.dirname(out): os.makedirs(os.path.dirname(out), exist_ok=True)   # a fresh project has no audio/ yet
+        if not os.access(os.path.dirname(out) or ".", os.W_OK): raise PermissionError(f"{os.path.dirname(out) or '.'} is not writable")
+    except OSError as e: print(f"music: can't write {out}: {e}", file=sys.stderr); sys.exit(1)
     stems = notes = info = None
     if roll:
         from audio import roll as R   # pillow, only for the pictures

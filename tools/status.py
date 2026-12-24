@@ -800,6 +800,8 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
                    check + ([f"bin/vh sheet {p}/{film}"] if not is_final(film) else []), [R_PHONE] if quick else [])
     if fstate == "failed":
         return out("agent", busy + f"fix what bin/vh check failed on {film}" + (": " + "; ".join(fails) if fails else ""), check, [R_SILENT])
+    if s.get("again"):   # sent once, the film changed since and passes: the copy to upload is made anew
+        return out("agent", busy + f"{s['note']}; deliver it again before it goes up", [f"bin/vh deliver {p}/{s['again']}"], [R_SAID])
     if not is_final(film):
         left_t = template_left()
         if left_t:   # a draft made from the template (checked before this rule, or by hand): the film comes before the final
@@ -932,9 +934,13 @@ def collect(project, now=None, light=False):
         for rec in (base.rglob("*.deliver.json") if base.is_dir() else []):
             j = load(rec)
             if j and text(j.get("output")):
+                master = (rec.parent / j["master"]).resolve() if text(j.get("master")) else None
+                try:   # another film at the master's path since: by size (a copied project keeps the bytes, not the times)
+                    changed = isinstance(j.get("master_size"), int) and master is not None and master.stat().st_size != j["master_size"]
+                except OSError:   # moved away: nothing newer to send
+                    changed = False
                 deliveries.append({"record": rel(project, rec), "output": rel(project, rec.parent / j["output"]),
-                                   "master": rel(project, (rec.parent / j["master"]).resolve()) if text(j.get("master")) else None,
-                                   "time": text(j.get("time"))})
+                                   "master": rel(project, master) if master else None, "time": text(j.get("time")), "master_changed": changed})
     vids = renders(project)
     checks = check_records(project)
     by_video = {}
@@ -950,14 +956,17 @@ def collect(project, now=None, light=False):
     g3_through = g3 is not None and g3["state"] in ("done", "skipped")   # delivered: the person has seen the draft (or waived it)
     ended = None if (deliveries or final_ok or recorded) or not (g3_through or no_record) else legacy_end(project)   # a film from before the delivery record
     shipped = bool(deliveries or final_ok or recorded or ended)
+    sent = max(deliveries, key=lambda x: x["time"] or "", default=None)
+    again = sent if sent and sent["master_changed"] else None   # the film changed after its copy was made: that copy is the earlier film
     deliver = {"id": "deliver", "name": "交付" if proj["lang"] == "zh" else "Delivery", "kind": "deliver", "pages": [], "page": None,
                "current": False, "record": None, "feedback": None, "note": None,
-               "state": "done" if (shipped and g3_through) or ended else "no_record" if no_record else "in_progress" if gates_through else "not_started"}
+               "state": "done" if ((shipped and g3_through) or ended) and not again else "no_record" if no_record else "in_progress" if gates_through else "not_started"}
+    if again:
+        deliver["again"] = again["master"]
     if shipped:
         films = []
         if deliveries:
-            dl_sorted = sorted(deliveries, key=lambda x: x.get("time") or "")
-            what, when, films = f"bin/vh deliver: {dl_sorted[-1]['output']}", dl_sorted[-1]["time"], [dl_sorted[-1]["output"]]
+            what, when, films = f"bin/vh deliver: {sent['output']}", sent["time"], [sent["output"]]
         elif final_ok:
             best = max(passing, key=lambda c: ("silent" not in Path(c["video"]).stem.lower(), c.get("t") or 0))
             what, when, films = "the final film passed bin/vh check", text(best.get("at")), [best["video"]]
@@ -970,7 +979,8 @@ def collect(project, now=None, light=False):
             what = "LESSONS.md is written: the film ended (made before the delivery record" + (f"; finalised {when}" if when else "") + ")" \
                 + (f"; its final film ({', '.join(films)}) is not on this machine now" if films and not any((project / f).exists() for f in films) else "")
         deliver["delivered"] = {"date": (when or "")[:10] or None, "films": films}   # the day it went out and the film
-        deliver["note"] = what if deliver["state"] == "done" else f"{what} (no REVIEW.md says whether gate ③ was passed)" if no_record \
+        deliver["note"] = f"{again['master']} changed after bin/vh deliver made {again['output']} from it: that copy is the earlier film" if again and g3_through \
+            else what if deliver["state"] == "done" else f"{what} (no REVIEW.md says whether gate ③ was passed)" if no_record \
             else f"{what}, but gate ③ is not decided yet: the delivery counts once it is"
     st.append(deliver)
     # the activity log: what runs now (and who is only waiting), and the last runs

@@ -43,6 +43,10 @@ library is the user's, outside the repo (its files are other people's work); the
            or --beats a grid you made, or --no-beats to cut at --len itself), with 8 ms off at the cut so it does not
            click, and --fade seconds of fade-out before it; the beats file keeps the grid up to the cut. An outside
            track's beats are detected, not exact the way bin/vh music's are: check them before cutting hard to them
+  import   bgm only: a track of the person's own (a file on this machine) into audio/<as>.wav at 48 kHz, cut, faded and
+           with its beats as pick does, and into the project's assets/ledger.json: --origin user unless it says otherwise,
+           the licence class from --license's words, or --class. A track with bin/vh music's beat map beside it
+           (<name>.beats.json, of the same length) keeps that one; else the beats are detected
   add      register files already on disk (a pack: Sonniss, Kenney, Incompetech, a folder of your own) in the library,
            where they are: one record a sound file (WAV, FLAC, MP3, OGG, AIFF, M4A), its sha256, length and channels,
            tags from its folders and name. --license is classified (tools/assets/licenses.py: Kenney is CC0, Sonniss and
@@ -337,6 +341,17 @@ def project_record(project, dest, lib, r, kind, used_by, by, hit=None, replace=F
     return rec
 
 
+def own_grid(src, seconds):
+    """The beat map bin/vh music wrote beside its track (<stem>.beats.json, exact, not detected), when it is of a track
+    this long; else None."""
+    try:
+        g = json.loads(src.with_name(src.stem + ".beats.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    ok = isinstance(g, dict) and g.get("beats") and isinstance(g["beats"], list) and isinstance(g.get("duration"), (int, float))
+    return g if ok and "placement" not in g and abs(g["duration"] - seconds) < 0.1 else None
+
+
 def _slice_bgm(project, src, dest, *, name, a, source_id, source_title, source_file=None, tool_name="bin/vh bgm pick"):
     """Convert/slice src into audio/<name>.wav and write shifted/clipped audio/<name>.beats.json with placement metadata."""
     start_s = float(getattr(a, "start", None) or 0.0)
@@ -379,6 +394,8 @@ def _slice_bgm(project, src, dest, *, name, a, source_id, source_title, source_f
             if not isinstance(loaded, dict):
                 raise Usage(f"--beats {a.beats}: beat map must be a JSON object", code="invalid")
             grid, how = loaded, f"the grid in {a.beats}"
+        elif not a.no_beats and (own := own_grid(src, whole_d)):
+            grid, how = own, f"the grid beside it, {src.stem}.beats.json"
         elif not a.no_beats:
             uv = shutil.which("uv")
             if uv:
@@ -896,62 +913,62 @@ def parser():
     ap = argparse.ArgumentParser(prog="bin/vh sfx|bgm|sound", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog="\n\n".join(__doc__.split("\n\n")[1:]))
     top = ap.add_subparsers(dest="group")
+    lib = "the sound library's folder (default $OVH_SOUND_LIB, LOCAL.md's 声音库 line, ~/.ovh/sound)"
+    offline = "take the site's answers from DIR/responses.json instead of the network"
+
+    def placed(p):   # the options a track goes into the project with (bgm pick and import)
+        p.add_argument("--start", type=float, metavar="S", help="take the track from this second on (default 0)")
+        p.add_argument("--end", type=float, metavar="S", help="take it up to this second of the track, as given")
+        p.add_argument("--len", type=float, metavar="S", help="take at most this many seconds, cut at the last downbeat that fits")
+        p.add_argument("--fade-in", type=float, metavar="S", help="fade in over this many seconds")
+        p.add_argument("--fade", type=float, metavar="S", help="fade out over this many seconds before the end")
+        p.add_argument("--film-start", type=float, metavar="S", help="the film second the track starts at (default 0)")
+        p.add_argument("--mode", choices=("music_first", "picture_first"),
+                       help="music_first: the picture follows the beats (default); picture_first: the picture is locked, the music fits it")
+        p.add_argument("--beats", metavar="F", help="a beat map of the whole track (bin/vh music writes one), instead of detecting the beats")
+        p.add_argument("--no-beats", action="store_true", help="no beat map: --len cuts exactly there")
+        p.add_argument("--replace", action="store_true", help="write over audio/<as>.wav when it is there")
+
     for kind in ("sfx", "bgm"):
-        g = top.add_parser(kind, prog=f"bin/vh {kind}").add_subparsers(dest="cmd")
-        p = g.add_parser("search", prog=f"bin/vh {kind} search")
-        p.add_argument("query")
-        p.add_argument("--top", type=int, default=8)
-        p.add_argument("--where", choices=("all", "library", "openverse"), default="all")
-        p.add_argument("--project")
+        g = top.add_parser(kind, prog=f"bin/vh {kind}").add_subparsers(dest="cmd", metavar="search | pick" + (" | import" if kind == "bgm" else ""))
+        p = g.add_parser("search", prog=f"bin/vh {kind} search", help="the library first, then Openverse")
+        p.add_argument("query", help="words to look for, in English")
+        p.add_argument("--top", type=int, default=8, metavar="N", help="how many results (default 8)")
+        p.add_argument("--where", choices=("all", "library", "openverse"), default="all", help="where to look (default all)")
+        p.add_argument("--project", metavar="P", help="say whether this project's Assets policy takes each result (without one: strict)")
         if kind == "sfx":
-            p.add_argument("--dur")
-            p.add_argument("--source")
-            p.add_argument("--audition", action="store_true")
-            p.add_argument("--out")
+            p.add_argument("--dur", metavar="A-B", help="only sounds this long, in seconds (0.3-2)")
+            p.add_argument("--source", help="an Openverse source other than freesound")
+            p.add_argument("--audition", action="store_true", help="the top results one after another in one WAV, to listen to")
+            p.add_argument("--out", metavar="F", help="with --audition: that WAV (default ./sfx-search.wav)")
         else:
-            p.add_argument("--len", type=float)
-        p.add_argument("--lib")
-        p.add_argument("--offline")
-        p.add_argument("--json", action="store_true")
-        p = g.add_parser("pick", prog=f"bin/vh {kind} pick")
-        p.add_argument("project")
-        p.add_argument("ref")
-        p.add_argument("--as", dest="as_")
-        p.add_argument("--used-by")
+            p.add_argument("--len", type=float, metavar="S", help="only tracks at least this long, in seconds")
+        p.add_argument("--lib", metavar="DIR", help=lib)
+        p.add_argument("--offline", metavar="DIR", help=offline)
+        p.add_argument("--json", action="store_true", help="the results as JSON")
+        p = g.add_parser("pick", prog=f"bin/vh {kind} pick", help="one result into the project, with its licence on record")
+        p.add_argument("project", help="the film's folder, or its name")
+        p.add_argument("ref", help="what search printed: lib:<id>, or openverse:<id or its first 8 characters>")
+        p.add_argument("--as", dest="as_", metavar="NAME", help="its name in the project: audio/" + ("sfx/<NAME>.wav" if kind == "sfx" else "<NAME>.wav (default music)"))
+        p.add_argument("--used-by", metavar="WHERE", help="where the film uses it, for the record (S03)")
         if kind == "bgm":
-            p.add_argument("--start", type=float)
-            p.add_argument("--end", type=float)
-            p.add_argument("--len", type=float)
-            p.add_argument("--fade-in", type=float)
-            p.add_argument("--fade", type=float)
-            p.add_argument("--film-start", type=float)
-            p.add_argument("--mode", choices=("music_first", "picture_first"))
-            p.add_argument("--beats")
-            p.add_argument("--no-beats", action="store_true")
-            p.add_argument("--replace", action="store_true")
-        p.add_argument("--lib")
-        p.add_argument("--offline")
-        p.add_argument("--json", action="store_true")
+            placed(p)
+        p.add_argument("--lib", metavar="DIR", help=lib)
+        p.add_argument("--offline", metavar="DIR", help=offline)
+        p.add_argument("--json", action="store_true", help="what was done as JSON")
         if kind == "bgm":
-            p = g.add_parser("import", prog="bin/vh bgm import")
-            p.add_argument("project")
-            p.add_argument("file")
-            p.add_argument("--as", dest="as_")
-            p.add_argument("--start", type=float)
-            p.add_argument("--end", type=float)
-            p.add_argument("--len", type=float)
-            p.add_argument("--fade-in", type=float)
-            p.add_argument("--fade", type=float)
-            p.add_argument("--film-start", type=float)
-            p.add_argument("--mode", choices=("music_first", "picture_first"))
-            p.add_argument("--beats")
-            p.add_argument("--no-beats", action="store_true")
-            p.add_argument("--replace", action="store_true")
-            p.add_argument("--origin", choices=ledger.ORIGINS, default="user")
-            for flag in ("--license", "--license-url", "--author", "--attribution", "--title", "--used-by"):
-                p.add_argument(flag)
-            p.add_argument("--class", dest="license_class")
-            p.add_argument("--json", action="store_true")
+            p = g.add_parser("import", prog="bin/vh bgm import", help="a track of your own into the project, with its beats and its record")
+            p.add_argument("project", help="the film's folder, or its name")
+            p.add_argument("file", help="the track (" + ", ".join(AUDIO) + ")")
+            p.add_argument("--as", dest="as_", metavar="NAME", help="its name in the project: audio/<NAME>.wav (default music)")
+            placed(p)
+            p.add_argument("--origin", choices=ledger.ORIGINS, default="user", help="where it comes from (default user: the person gave it)")
+            for flag, say in (("--license", "the licence, in the source's words"), ("--license-url", "the licence's page"), ("--author", "who made it"),
+                              ("--attribution", "the credit line the licence asks for, word for word"), ("--title", "the track's title"),
+                              ("--used-by", "where the film uses it, for the record")):
+                p.add_argument(flag, help=say)
+            p.add_argument("--class", dest="license_class", help="the licence's class, when the words do not say it (own, cc0, cc-by …)")
+            p.add_argument("--json", action="store_true", help="what was done as JSON")
     g = top.add_parser("sound", prog="bin/vh sound").add_subparsers(dest="cmd")
     p = g.add_parser("add", prog="bin/vh sound add")
     p.add_argument("paths", nargs="+")

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "interface": 18,
+  "interface": 19,
   "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, gate --confirm, status.review.plan versioned plan rounds in artifacts read, and pace --listen. 11: new --samples lists built-in showcases and new --sample starts a project with editable shots. 12: versions audit compares two cuts and binds review copies to the verified source bytes. 13: versions keep records protected picture ranges or sound, and versions audit reports keeps. 14: timeline --resolved adds fps_rate, cfr, events and occurrences; feedback items support structured anchor and ref. 15: editable project snapshots in .ovh/snapshots/ bound to rendered versions, versions --json and status.versions report snapshot/editable/stamp/last_switch, and versions use adds --project, --video-only, --expect-current, --expect-stamp, --snapshot and --json. 16: versions --json and status.versions expose active open keeps (keeps, or null when .ovh/keeps.json cannot be read). 17: bgm import and phrase slicing (--start/--end/--fade-in/--film-start/--mode/--replace), beats energy sections and beats edit (half-beat/shift/phase/pin/snap-mode/mode), timeline --resolved music metadata, and motion presets/plan/audit. 18: sfx pin locks adopted built-in SFX variants in events.json (stdlib, --json) and mix honours placement.film_start.",
   "stages": [
     {
@@ -2470,14 +2470,14 @@
       "when": "looking at a whole draft at once; a batch of covers side by side (a topic's, an account's)",
       "stages": ["7", "1"],
       "reads": [
-        "<video>, or a folder of pictures and its captions.json"
+        "<video>, a project (its newest film), or a folder of pictures and its captions.json"
       ],
       "writes": [
         "<project>/out/check/<name>-sheet-<HHMMSS>.png (or [out])"
       ],
       "usage": [
         {
-          "synopsis": "sheet <video> [cols] [fps] [out] [--gray]",
+          "synopsis": "sheet <video | project> [cols] [fps] [out] [--gray]",
           "text": [
             "contact sheet (default: <project>/out/check/<name>-sheet-<HHMMSS>.png)",
             "--gray: every tile in luma only (<name>-sheet-gray-<HHMMSS>.png): do subject and ground part by light and dark alone? (TASTE_CHECKLIST #1)"
@@ -2607,7 +2607,7 @@
       "when": "a small fix in a long film",
       "stages": ["8"],
       "reads": [
-        "<film.mp4> and its .render.json",
+        "<film.mp4> and its .render.json, or the .mux.json bin/vh mux left beside it",
         "<project>/shots.json, or the page's shots and chapters (an edit list's film: edit.json, its entries and its pages' shots)",
         "<project>/.ovh/keeps.json (frames asked for in an open picture keep are refused)"
       ],
@@ -2623,7 +2623,7 @@
           "synopsis": "patch <film.mp4> (--frames a-b | --seconds s-e | --shot S04,S05 | --chapter c2)… [--sidecar f.render.json] [--out f | --in-place] [--workers 4] [--frame-timeout 120] [--verify seams|full] [--note text]",
           "text": [
             "draw frames a–b of a bin/vh render film again and put them back, the rest untouched: cut on its keyframes",
-            "(its .render.json says how it was made), joined, sound and subtitles kept; checks the frame count, that every",
+            "(its .render.json, or bin/vh mux's record, says how it was made), joined, sound and subtitles kept; checks the frame count, that every",
             "packet and pixel outside is the film's, decoding, and that the frames drawn again outside a–b came back the same",
             "(exit 1: the new film is kept as <film>.failed.mp4, or .failed-2.mp4 … when that is there, the film untouched);",
             "without --out: <film>.patched.mp4.",
@@ -2635,7 +2635,7 @@
     },
     {
       "name": "versions",
-      "summary": "Every film render and patch made in a project, one version each; compare two at a time t, audit what changed between two, keep what a person said must stay, or make an earlier one current again.",
+      "summary": "Every film render, patch and mux made in a project, one version each; compare two at a time t, audit what changed between two, keep what a person said must stay, or make an earlier one current again.",
       "when": "comparing a fix with the film before it, checking a fix changed only what was asked, keeping a part as it is, or going back",
       "stages": ["8", "7"],
       "reads": [
@@ -2654,7 +2654,7 @@
         {
           "synopsis": "versions <project> [--json] | versions compare <project> <vA> <vB> --t <s> [--wipe [0.5]] [--out f.png] [--json] | versions use <project> <vN> [--project | --video-only] [--expect-current <vM>] [--expect-stamp <stamp>] [--snapshot <pN>] [--json]",
           "text": [
-            "every film render and patch made there, one version each (out/versions/versions.json: when, the",
+            "every film render, patch and mux made there, one version each (out/versions/versions.json: when, the",
             "file, how it was made, what it follows, the spans and shots changed, its check, and whether an editable",
             "project snapshot in .ovh/snapshots/ was recorded); compare: the frame at --t of two versions side by",
             "side or as a wipe PNG, with the PSNR (from the encoded films); use: an earlier version is the current",
@@ -2865,7 +2865,9 @@
       ],
       "writes": [
         "<project>/out/final.mp4 (or --out: <project>/out/<name>.mp4)",
-        "<project>/out/final.mp4.mux.json (what it was muxed from: the picture's render record as it was)"
+        "<project>/out/final.mp4.mux.json (what it was muxed from: the picture's render record as it was)",
+        "<project>/out/versions/ (in a project: the film is a version, the one it replaces kept)",
+        "<project>/.ovh/snapshots/ (the editable project snapshot bound to the new version)"
       ],
       "usage": [
         {
@@ -2873,7 +2875,9 @@
           "text": [
             "audio track (+ soft zh/en subtitle tracks) onto a rendered video, moov first",
             "verifies tracked mix inputs/output; >0.1 s padding/trimming needs --allow-short/--allow-long",
-            "(--subs-off: no subtitle track starts switched on, for a picture with burned-in captions)"
+            "(--subs-off: no subtitle track starts switched on, for a picture with burned-in captions)",
+            "in a project the result is a version (bin/vh versions): the film it replaces is kept in out/versions/, and frames",
+            "patched in that one which the picture given does not have are named, with the command that keeps them"
           ]
         }
       ]

@@ -175,6 +175,10 @@ def main():
         if not shutil.which(tool):
             die(f"{tool} is not installed")
     master = Path(a.master).resolve()
+    if (master / "BRIEF.md").is_file():   # which film goes out is said, never picked here
+        import proxy
+        film = proxy.newest_film(master)
+        die(f"{a.master} is a project: name the film to send" + (f"; bin/vh check takes {proxy.rel(master, film)}" if film else " (it has none yet)"))
     if not master.is_file():
         die(f"no such file: {a.master}")
     plats = [p.strip().lower() for p in a.plat.split(",") if p.strip()]

@@ -615,16 +615,17 @@ def also_here(project, films):
     return ", ".join(V.rel(project, f) for f in films[:3]) + (" …" if len(films) > 3 else "")
 
 
-def main_film(project):
-    """bin/vh check <project>: the film's path on stdout, which one and why on stderr; none yet: says to render first, exit 2."""
+def main_film(project, cmd="check"):
+    """bin/vh check <project> (or sheet): the film's path on stdout, which one and why on stderr; none yet: says to render
+    first, exit 2."""
     import activity
     project = Path(project).resolve()
     film, also = film_of(project)
     if film is None:
-        print(f"bin/vh check: {activity._text(project.name)} has no film yet in out/, media/ or renders/: render one first (bin/vh status {activity._text(str(project))} says how)", file=sys.stderr)
+        print(f"bin/vh {cmd}: {activity._text(project.name)} has no film yet in out/, media/ or renders/: render one first (bin/vh status {activity._text(str(project))} says how)", file=sys.stderr)
         return 2
     which = f"the final in {activity._text(project.name)}; also here: {activity._text(also_here(project, also))}" if also else f"the newest film in {activity._text(project.name)}"
-    print(f"bin/vh check: {activity._text(V.rel(project, film))}, {which} (to check another, give its path)", file=sys.stderr)
+    print(f"bin/vh {cmd}: {activity._text(V.rel(project, film))}, {which} (to {'check' if cmd == 'check' else 'take'} another, give its path)", file=sys.stderr)
     sys.stdout.buffer.write(os.fsencode(str(film)) + b"\n")
     sys.stdout.buffer.flush()
     return 0
@@ -635,8 +636,8 @@ def stopped(*_):
 
 
 def main(argv):
-    if argv[:1] == ["film"] and len(argv) == 2:
-        return main_film(argv[1])
+    if argv[:1] == ["film"] and len(argv) in (2, 3):
+        return main_film(*argv[1:])
     if not argv or argv[0] not in ("proxy", "thumbs"):
         print(__doc__.strip(), file=sys.stderr)
         return 2

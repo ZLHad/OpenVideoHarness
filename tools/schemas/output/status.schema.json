@@ -213,12 +213,13 @@
    "type": "array",
    "items": {
     "type": "object",
-    "required": ["record", "output", "master", "time"],
+    "required": ["record", "output", "master", "time", "master_changed"],
     "properties": {
      "record": {"type": "string"},
      "output": {"type": "string"},
      "master": {"type": ["string", "null"]},
-     "time": {"type": ["string", "null"]}
+     "time": {"type": ["string", "null"]},
+     "master_changed": {"type": "boolean"}
     }
    }
   },

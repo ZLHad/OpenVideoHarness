@@ -167,9 +167,10 @@ def open_keeps(project, film=None):
     return [k for k in read(project)["keeps"] if is_open(k) and (film is None or k.get("film") == film)]
 
 
-def verify_links(project, ks, record=None, *, require_files=True):
+def verify_links(project, ks, record=None, *, require_files=True, film=None):
     """Each open keep needs exactly one recoverable version of its own film. A missing
-    index reads as empty; a damaged entry can disappear from it. Neither releases a keep."""
+    index reads as empty; a damaged entry can disappear from it. Neither releases a keep.
+    film (a path in the project): the version's file is asked for only of the keeps on that film."""
     if not ks:
         return
     import versions as V
@@ -179,8 +180,9 @@ def verify_links(project, ks, record=None, *, require_files=True):
         by.setdefault(v["id"], []).append(v)
     for k in ks:
         matches = by.get(k["version"], [])
+        its_file = require_files and (film is None or V.same_place(V.absolute(project, k["film"]), V.absolute(project, film)))
         if (len(matches) != 1 or matches[0]["film"] != k["film"]
-                or (require_files and V.entry_view(project, matches[0])["state"] not in ("current", "kept"))):
+                or (its_file and V.entry_view(project, matches[0])["state"] not in ("current", "kept"))):
             raise ValueError(
                 f"{k['id']} holds {k['version']} of {k['film']}, but that version cannot be verified; "
                 f"check the film and out/versions/versions.json before changing or clearing versions, "
@@ -188,10 +190,11 @@ def verify_links(project, ks, record=None, *, require_files=True):
             )
 
 
-def pinned(project, record=None):
-    """{version id: [keep ids]} for pruning. If a keep cannot be placed, move nothing."""
+def pinned(project, record=None, *, film=None):
+    """{version id: [keep ids]} for pruning. If a keep cannot be placed, move nothing. film: for a step that puts a film in
+    place at this path: a version of another film that is lost does not stop it (that keep still stops every pruning)."""
     ks = open_keeps(project)
-    verify_links(project, ks, record)
+    verify_links(project, ks, record, film=film)
     out = {}
     for k in ks:
         out.setdefault(k["version"], []).append(k["id"])

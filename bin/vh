@@ -965,6 +965,10 @@ cmd_sheet() {
   local v=$1 cols=${2:-6} fps=${3:-1} name base why="install uv" tag=sheet; name=$(basename "$v"); name=${name%.*}
   [ -z "$gray" ] || tag=sheet-gray
   export VH_SHEET_GRAY=$gray   # tools/sheet.py reads it
+  if [ -f "$v/BRIEF.md" ]; then   # a project: its newest film, as bin/vh check takes it
+    v=$(python3 "$ROOT/tools/proxy.py" film "$v" sheet) || exit 2
+    name=${v##*/}; name=${name%.*}
+  fi
   if [ -d "$v" ]; then   # a folder of pictures (covers): pillow draws it, there is no ffmpeg fallback
     command -v uv >/dev/null 2>&1 || { echo "$c_no bin/vh sheet: a folder of pictures needs uv (pillow)" >&2; exit 2; }
     base=$(project_of "$v"); [ -n "$base" ] || base="$(cd "$v" && pwd)"
@@ -1358,6 +1362,9 @@ cmd_clean() { [ $# -gt 0 ] || { cmd_usage clean >&2; exit 2; }; python3 "$ROOT/t
 cmd_gif() {
   [ $# -gt 0 ] || { cmd_usage gif >&2; exit 2; }
   local v=$1 w=${2:-640} fps=${3:-15} b out; b=${v##*/}; out="${v%"$b"}${b%.*}.gif"   # extension off the file name, not a dotted folder
+  if [ $# -gt 3 ] || ! [[ $w =~ ^[1-9][0-9]*$ && $fps =~ ^[1-9][0-9]*([.][0-9]+)?$ ]]; then
+    { echo "$c_no bin/vh gif takes a video, then a width in pixels and a frame rate, both numbers: not ${*:2}"; cmd_usage gif; } >&2; exit 2
+  fi
   [ -f "$v" ] || { echo "$c_no bin/vh gif: no such video: $v" >&2; exit 2; }
   ffmpeg -v error -y -i "$v" -vf "fps=$fps,scale=$w:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" "$out" && ls -lh "$out" | awk '{print $5, $9}'
 }
