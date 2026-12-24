@@ -1869,7 +1869,7 @@ def cmd_gif(args, _act):
     v = Path(args[0])
     w = args[1] if len(args) > 1 else "640"
     fps = args[2] if len(args) > 2 else "15"
-    if len(args) > 3 or not re.fullmatch(r"[1-9][0-9]*", w) or not re.fullmatch(r"[1-9][0-9]*([.][0-9]+)?", fps):
+    if len(args) > 3 or not re.fullmatch(r"[1-9][0-9]*", w) or not re.fullmatch(r"(?=[^/]*[1-9])[0-9]+([.][0-9]+|/[0-9]+)?", fps):
         print(f"{NO} bin/vh gif takes a video, then a width in pixels and a frame rate, both numbers: not {' '.join(args[1:])}", file=sys.stderr)
         _usage("gif", sys.stderr)
         return 2

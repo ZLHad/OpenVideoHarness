@@ -345,13 +345,10 @@ def move_sidecar(src, dst):
     os.rename(src, dst)
 
 
-def move_mux(src, dst):
-    """Move a .mux.json, the files it names made relative to its new folder. A record that cannot be read moves as it is."""
-    m = load_json(src)
-    if m is None:
-        os.replace(src, dst)
-        return
+def mux_from(m, src, dst):
+    """A .mux.json's record (m, read at src) as it reads from dst's folder: the files it names relative to that one."""
     here, there = os.path.dirname(os.path.abspath(src)), os.path.dirname(os.path.abspath(dst))
+    m = dict(m)
 
     def moved(p):
         if not isinstance(p, str) or os.path.isabs(p):
@@ -362,6 +359,40 @@ def move_mux(src, dst):
             m[k] = moved(m[k])
     if isinstance(m.get("subtitles"), list):
         m["subtitles"] = [moved(x) for x in m["subtitles"]]
+    return m
+
+
+def sound_record(film):
+    """The .mux.json of the film at this path, when it is of this very film (its size); else None."""
+    m = load_json(mux_of(film))
+    try:
+        return m if m and isinstance(m.get("film"), dict) and m["film"].get("size") == os.stat(film).st_size else None
+    except OSError:
+        return None
+
+
+def drawn_at(project, film):
+    """When the picture at this path was last drawn whole (epoch seconds): its version's render, back through the patches
+    and mixes made of it; else the file's own time, when it is a render as it came. None when nothing says."""
+    r = read(project) if project else {"versions": []}
+    e, by = current_at(project, r, rel(project, film), kept=True) if project else None, {x["id"]: x for x in r["versions"]}
+    if e:
+        for _ in by:
+            if e is None or e.get("made_by") == "render":
+                break
+            e = by.get(e.get("from"))
+        return num(e.get("t")) if e and e.get("made_by") == "render" else None
+    side = load_json(sidecar_of(film))
+    return os.stat(film).st_mtime if side and not side.get("patches") else None
+
+
+def move_mux(src, dst):
+    """Move a .mux.json, the files it names made relative to its new folder. A record that cannot be read moves as it is."""
+    m = load_json(src)
+    if m is None:
+        os.replace(src, dst)
+        return
+    m = mux_from(m, src, dst)
     try:
         Path(dst).write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         os.remove(src)
@@ -738,30 +769,33 @@ def commit(job, moved=None):
         else:
             src = patch_source(project, r, job["source"], job.get("expect"), said, pins) if job.get("source") else None
         prev = sound = None
+        if job.get("made_by") == "patch":   # a patch keeps the sound of the film it was made of: the new one says which mix that is
+            of = place(job["source"]) if job.get("source") else film
+            sound = sound_record(of)
+            sound = mux_from(sound, of, film) if sound else None
         if link:
             said.append(linked)
         elif os.path.lexists(film):
             prev = current_at(project, r, film_rel) or adopt(project, r, film_rel, said)
             film_rel = prev["film"]   # keep the recorded spelling, including after the original goes into the store
             film = absolute(project, film_rel)
-            if job.get("made_by") == "patch" and not mux:   # a patch keeps the film's sound: the new film keeps saying which mix it is
-                sound = load_json(mux_of(film))
             make_room(project, r, prev, said)
             if os.path.lexists(film):   # neither kept nor trashed (both failed): stop, the film as it was
                 write(project, r)
                 raise OSError(f"the film at {film_rel} could not be kept or moved to the Trash")
             moved["away"] = True
             write(project, r)   # persist prev's new location before moving the new film into place
+        for left in (sidecar_of(film), mux_of(film)):   # left by a film no longer here: it would pass for this one's
+            if os.path.lexists(left):
+                store(project).mkdir(parents=True, exist_ok=True)
+                os.replace(left, store(project) / f"{left.name}.before-v{r['next']}")
         os.replace(new, film)
         if side:
             os.replace(side, sidecar_of(film))
         if mux:
             os.replace(mux, mux_of(film))
-            if os.path.lexists(sidecar_of(film)):   # left by a film no longer here: it would pass for this one's
-                os.replace(sidecar_of(film), store(project) / f"{sidecar_of(film).name}.before-v{r['next']}")
         elif sound:
-            if isinstance(sound.get("film"), dict):
-                sound["film"]["size"] = os.stat(film).st_size
+            sound["film"] = dict(sound["film"], size=os.stat(film).st_size)
             mux_of(film).write_text(json.dumps(sound, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         e = new_entry(project, r, film_rel, job.get("made_by") or "render", note=job.get("note") or None, changed=job.get("changed"))
         e["from"] = (src or prev or {}).get("id")

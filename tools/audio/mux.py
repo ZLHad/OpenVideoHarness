@@ -71,21 +71,22 @@ def subtitles_off(path):
     path.write_bytes(b)
 
 
-def record(video, audio, subtitles, out, made=None):
+def record(video, audio, subtitles, out, made=None, side=False):
     """<out>.mux.json: what the film was muxed from, its picture's render record as it was then (bin/vh check and deliver
     read an edit list's film by it: the picture may be rendered again after the mux), and the film's own size and length
     (a record that does not match its film is not taken). Paths are relative to the film when possible. made: the new film
-    while it is still a temporary file beside out; its record is then <made>.mux.json, to be moved in with it."""
+    while it is still a temporary file beside out; its record is then <made>.mux.json, to be moved in with it. side: the
+    picture's render record, when it was read already (None: it has none, or it is not known to be of what was muxed)."""
     def rel(p):
         resolved = Path(p).resolve()
-        try:
-            return Path(os.path.relpath(resolved, out.resolve().parent)).as_posix()
+        try:   # from the folder the film is in: a link at out is replaced, not followed
+            return Path(os.path.relpath(resolved, out.parent.resolve())).as_posix()
         except ValueError:  # Windows paths on a different drive need to stay absolute.
             return resolved.as_posix()
     rec = {"version": 1, "tool": "bin/vh mux", "note": "what this film was muxed from; render: its picture's .render.json at the time",
            "video": rel(video), "audio": rel(audio), "subtitles": [rel(p) for p in subtitles],
            "film": {"size": (made or out).stat().st_size, "duration": round(duration(made or out, "v"), 6)}}
-    side = versions.picture_record(video)   # a picture that is itself a muxed film: the record its own .mux.json kept
+    side = versions.picture_record(video) if side is False else side   # a picture that is itself a muxed film: the record its own .mux.json kept
     if side:
         rec["render"] = side
     else:
@@ -101,34 +102,53 @@ def record(video, audio, subtitles, out, made=None):
 
 
 def lost_patches(video, out):
-    """The frames patched in the film at out (bin/vh patch, after the picture given was made) that this picture lacks."""
+    """The frames patched in the film at out (bin/vh patch) that this picture lacks: it does not list the patch, and it was
+    drawn before it, or nothing says when. → (frames, is it known to be older)"""
     had = [p for p in (versions.picture_record(out) or {}).get("patches") or [] if isinstance(p, dict)]
     has = [(p.get("frames"), p.get("at")) for p in (versions.picture_record(video) or {}).get("patches") or [] if isinstance(p, dict)]
-    made, lost = Path(video).stat().st_mtime, []
+    if not had:
+        return [], False
+    try:
+        made = versions.drawn_at(versions.project_of(Path(video).resolve().parent), Path(video).resolve())
+    except ValueError:   # a version record that cannot be read: commit says so
+        made = None
+    lost = []
     for p in had:
         try:
             at = datetime.fromisoformat(str(p.get("at")).replace("Z", "+00:00")).timestamp()
         except ValueError:
             continue
-        if (p.get("frames"), p.get("at")) not in has and made < at and isinstance(p.get("frames"), list) and p["frames"] not in lost:
+        if (p.get("frames"), p.get("at")) not in has and (made is None or made < at) and isinstance(p.get("frames"), list) and p["frames"] not in lost:
             lost.append(p["frames"])
-    return lost
+    return lost, made is not None
 
 
-def put(a, made, rec, expect, lost):
-    """The new film and its record in place, the film there kept as an earlier version (tools/versions.py). → lines to say."""
-    project = versions.project_of(a.out.resolve().parent)
+def put(a, made, rec, expect, lost, older):
+    """The new film and its record in place, the film there kept as an earlier version (tools/versions.py). → lines to say.
+    A version record that cannot be written (a full disk) never costs the film its place."""
+    project = versions.project_of(a.out.parent.resolve())
     sound = versions.rel(project, a.audio) if project else None
     with versions._shield_signals():
-        res = versions.commit({"film": str(a.out), "new": str(made), "new_mux": str(rec), "made_by": "mux", "source": str(a.video),
-                               "expect": expect, "changed": {"audio": sound}})
+        try:
+            res = versions.commit({"film": str(a.out), "new": str(made), "new_mux": str(rec), "made_by": "mux", "source": str(a.video),
+                                   "expect": expect, "changed": {"audio": sound}})
+        except OSError as e:
+            if made.exists():
+                if os.path.lexists(a.out):   # nothing was moved yet
+                    raise versions.Refused(str(e)) from e
+                os.replace(made, a.out)      # the film there is out of the way (kept, or in the Trash): this one takes the path
+            if rec.exists():
+                os.replace(rec, versions.mux_of(a.out))
+            res = {"lines": [f"the version record could not be written ({e}); the film is in place, and what it replaced is in out/versions or the Trash"]}
     lines = ["  " + x for x in res["lines"]]
     old = res.get("replaced")
     if lost:
         frames = ", ".join(f"{x[0]}–{x[1]}" for x in lost)
-        lines.append(f"  ! the film that was here had frames {frames} drawn again (bin/vh patch); {a.video} is older and does not have them. "
+        flags = "".join(f" {k}" for k, on in (("--subs-off", a.subs_off), ("--allow-short", a.allow_short), ("--allow-long", a.allow_long)) if on)
+        lines.append(f"  ! the film that was here had frames {frames} drawn again (bin/vh patch); "
+                     + (f"{a.video} is older and does not have them. " if older else f"nothing says that {a.video} has them. ")
                      + (f"To keep them, take the picture from {old['id']}: bin/vh mux {shlex.quote(str(project / old['file']))} "
-                        f"{shlex.quote(str(a.audio))} {shlex.quote(str(a.out))}{''.join(' ' + shlex.quote(str(s)) for s in a.subtitles)}"
+                        f"{shlex.quote(str(a.audio))} {shlex.quote(str(a.out))}{''.join(' ' + shlex.quote(str(s)) for s in a.subtitles)}{flags}"
                         if old and old.get("file") else "Patch the new film for the same frames to have them again"))
     return lines
 
@@ -154,7 +174,7 @@ def main():
             if missing := [str(p) for p in inputs if not p.is_file()]:   # exit 2; one ffprobe cannot read stays 1
                 ap.error("no such file: " + ", ".join(missing))
             vd, ad = duration(a.video, "v"), duration(a.audio, "a")
-            read = a.video.stat()
+            read, side = a.video.stat(), versions.picture_record(a.video)
             delta = ad - vd
             # a profile mix takes dur=: the music's tail (2.5 s by default) or a narration that ends early is fitted inside the mix
             fit = f"rebuild it at the picture's length (a profile mix: dur={vd:.3f} fade=0.5)"
@@ -187,9 +207,13 @@ def main():
                             *meta, *(["-disposition:s", "0"] if a.subs_off else []), "-movflags", "+faststart", str(temp)], check=True)
             if a.subs_off and a.subtitles:
                 subtitles_off(temp)
-        lost = lost_patches(a.video, a.out) if a.out.is_file() else []
-        rec = record(a.video, a.audio, a.subtitles, a.out, made=temp)
-        lines = put(a, temp, rec, {"size": read.st_size, "mtime": read.st_mtime}, lost)
+        lost, older = lost_patches(a.video, a.out) if a.out.is_file() else ([], False)
+        expect = {"size": read.st_size, "mtime": read.st_mtime}
+        if not versions.matches(a.video, expect):   # rendered again meanwhile: which of the two was muxed is not known
+            print(f"mux: {a.video} was made again while this ran: run bin/vh mux once more for the new picture", flush=True)
+            side = None
+        rec = record(a.video, a.audio, a.subtitles, a.out, made=temp, side=side)
+        lines = put(a, temp, rec, expect, lost, older)
     finally:
         for f in (temp, temp and versions.mux_of(temp)):
             if f is not None and f.exists():

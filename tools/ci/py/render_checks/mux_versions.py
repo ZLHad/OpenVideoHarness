@@ -112,6 +112,69 @@ expect(f"mux over the film whose keep is lost: refused, nothing left behind: {a}
 expect("another film goes on", "version v7: out/draft.mp4" in vh("render", P, "--gop", "15", "--workers", "2", "--out", draft))
 (P / "moved-away.mp4").rename(P / "out/versions/v3/film.mp4")
 
+# a patch says which mix its sound is only by the record of the film it was made of, never by the one it replaces
+other, saved = P / "out/other.mp4", P / "out/saved.mp4"
+vh("mux", draft, P / "audio/one.wav", saved)
+vh("mux", draft, P / "audio/two.wav", other)
+vh("patch", other, "--frames", "60-70", "--out", saved)
+m = json.loads((P / "out/saved.mp4.mux.json").read_text(encoding="utf-8"))
+expect(f"patch saved over another film: its own sound's record: {m['audio']}", m["audio"] == "../audio/two.wav" and m["film"]["size"] == saved.stat().st_size)
+vh("patch", draft, "--frames", "60-70", "--out", saved)
+expect("a silent film patched over one with sound: no record of a sound", not (P / "out/saved.mp4.mux.json").exists())
+(P / "out/saved.mp4.mux.json").write_text(json.dumps(dict(m, film={"size": 5, "duration": 3})), encoding="utf-8")
+vh("patch", saved, "--frames", "60-70", "--in-place")
+f = P / "out/saved.mp4.mux.json"
+expect("a sound record that was not this film's is not made to look like it", not f.exists() or json.loads(f.read_text(encoding="utf-8"))["film"]["size"] != saved.stat().st_size)
+
+# the picture's file is newer than the patch, its render is not: still said, with the flags that were given
+short = tone("short.wav", 500)
+subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=500:d=1", str(short)], check=True)
+vh("mux", draft, P / "audio/one.wav", other)
+vh("patch", other, "--frames", "60-70", "--in-place")
+vh("patch", draft, "--frames", "0-5", "--in-place")
+a = vh("mux", draft, short, other, "--allow-short", "--subs-off")
+expect(f"a picture patched elsewhere since still lacks these frames, and the command keeps the flags: {a}", "frames 60–70 drawn again" in a and "older and does not have them" in a
+       and "--subs-off --allow-short" in a)
+vh("render", P, "--gop", "15", "--workers", "2", "--out", draft)
+vh("versions", "use", P, next(v["id"] for v in reversed(versions().values()) if v["film"] == "out/other.mp4" and v["state"] == "kept" and v["made_by"] == "patch"), "--video-only")
+a = vh("mux", draft, P / "audio/one.wav", other)
+expect(f"a picture rendered after the patch has it: nothing to say: {a}", "drawn again" not in a)
+
+# the version record cannot be written (a full disk): the new film is in place all the same, and says so
+sys.path.insert(0, str(ROOT / "tools"))
+import contextlib, io   # noqa: E402,E401
+from audio import mux   # noqa: E402
+real, said = mux.versions.write, io.StringIO()
+
+
+def full(*_a):
+    raise OSError(28, "No space left on device")
+
+
+mux.versions.write, sys.argv = full, ["mux", str(draft), str(P / "audio/two.wav"), str(other)]
+try:
+    with contextlib.redirect_stdout(said):
+        mux.main()
+except SystemExit as e:
+    bad.append(f"mux, the record cannot be written: exit {e}")
+finally:
+    mux.versions.write = real
+m = json.loads((P / "out/other.mp4.mux.json").read_text(encoding="utf-8")) if other.is_file() else {}
+expect(f"mux, the record cannot be written: the film is there with its own record, and it is said: {said.getvalue()}", m.get("audio") == "../audio/two.wav"
+       and m["film"]["size"] == other.stat().st_size and "could not be written" in said.getvalue())
+vh("versions", P)
+
+# a muxed film outside the project: the page's folder, whose Chrome bin/vh patch takes, is found by the record mux kept
+away = P.parent / "away"
+away.mkdir()
+vh("mux", draft, P / "audio/one.wav", away / "film.mp4")
+import hf_browser   # noqa: E402
+expect(f"patch's Chrome: the page's folder: {hf_browser.patch_source([str(away / 'film.mp4'), '--frames', '1-2'])}",
+       Path(hf_browser.patch_source([str(away / "film.mp4"), "--frames", "1-2"])).resolve() == P)
+vh("gif", other, "120", "0.5")
+vh("gif", other, "120", "24000/1001")
+vh("gif", other, "120", "0", code=2)
+
 # outside a project: put in place as before, no record of another film left beside it
 out = P.parent / "loose"
 out.mkdir()

@@ -2436,7 +2436,7 @@
    "stages": ["8", "7"],
    "purpose": "绑定到成片版本的可编辑工程快照（manifests/ 清单、objects/ 按 sha256 存内容、.lock 与 .gitignore），用于切回旧版继续编辑和撤销切换",
    "made_by": "tool",
-   "writers": ["render", "patch", "versions"],
+   "writers": ["render", "patch", "mux", "versions"],
    "readers": ["versions", "status"],
    "required": null,
    "version_key": null,

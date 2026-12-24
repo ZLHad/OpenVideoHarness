@@ -2613,6 +2613,7 @@
       ],
       "writes": [
         "<project>/out/<name>.mp4 (or --out; in place) and <name>.mp4.render.json",
+        "<project>/out/<name>.mp4.mux.json (of a film bin/vh mux made: which mix its sound is, carried on)",
         "<film>.failed.mp4 when its checks fail",
         "<project>/out/versions/",
         "<project>/.ovh/snapshots/ (the editable project snapshot bound to the new version)",
