@@ -30,7 +30,7 @@
 
 <p align="center"><sub>动手前可以先看一遍。5 分 17 秒的介绍片，中文配音和字幕：v0.10.0 的安装和用法，一支 33 分钟的真片怎么一步步做出来，在 Studio 里怎么审。点图到官网带声音看，或下载 <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-1080p-3750c1a5.mp4">1080p</a>（164 MB）/ <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-4k-1cf1059a.mp4">4K</a>（740 MB）。这支片子也是用它做的。</sub></p>
 
-需要 Git、Node.js ≥ 22、Chrome、FFmpeg、Python 3.9 及以上版本和 [uv](https://github.com/astral-sh/uv)，以及已登录的 Claude Code 或 Codex（也可以用 [OpenCode](#opencode)）。[完整要求](#要求成本和限制)
+需要 Git、Node.js ≥ 22、Chrome、FFmpeg、Python 3.9 及以上版本和 [uv](https://github.com/astral-sh/uv)，以及已登录的 Claude Code 或 Codex（想用 OpenCode，见[接法](#opencode)）。[完整要求](#要求成本和限制)
 
 **macOS 或 Linux**
 

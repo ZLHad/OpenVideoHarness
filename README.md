@@ -30,7 +30,7 @@ Plenty of tools can turn a sentence or two into a video. The hard part is doing 
 
 <p align="center"><sub>Watch it before you start. A 5-minute 17-second walk-through, narrated and subtitled in Chinese: installing and opening v0.10.0, how a real 33-minute film was made step by step, and how it was reviewed in Studio. Click the poster to watch it on the website with sound, or download it in <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-1080p-3750c1a5.mp4">1080p</a> (164 MB) or <a href="https://github.com/ZLHad/OpenVideoHarness/releases/download/media/tour-film-4k-1cf1059a.mp4">4K</a> (740 MB). It was made with the harness too.</sub></p>
 
-You need Git, Node.js 22+, Chrome, FFmpeg, Python 3.9+ with [uv](https://github.com/astral-sh/uv), and a signed-in Claude Code or Codex installation ([OpenCode](#opencode) works too). [Requirements and limits](#requirements-cost-and-limits)
+You need Git, Node.js 22+, Chrome, FFmpeg, Python 3.9+ with [uv](https://github.com/astral-sh/uv), and a signed-in Claude Code or Codex installation (for OpenCode, see [how to connect it](#opencode)). [Requirements and limits](#requirements-cost-and-limits)
 
 **macOS or Linux**
 
