@@ -2,6 +2,38 @@
 
 What changed since the last release is in `changes/`, one file a change; `python3 tools/changes.py show` prints it.
 
+## v0.14.0 — 2026-12-25
+
+**合声音也算一版：重画过的画面和说好保留的版本不会再被悄悄盖掉**
+- Why: 成片局部重画过，之后换一次声音再 `bin/vh mux`，重画的那几帧会退回旧画面，也没人说；人说好要保留的那一版会被直接盖掉，接着整个项目都不能再渲染。合好声音的成片也不在版本记录里，客户端放的是没有声音的那支。
+- `bin/vh mux` 在项目里出的成片记成一版（`made_by: "mux"`），它替掉的那支连同 `.render.json`、`.mux.json` 先留进 `out/versions/`。旧成片里重画过、而这次给的画面没有的帧，会点名说出来，并给出能带上它们的命令。
+- 版本记录写不进去时（比如磁盘满了），新成片照样放到位，并说明旧的那支在哪。局部重画另存到别处时，声音的来源按被重画的那支片子记。
+- `bin/vh patch` 直接认合过声音的成片，不用再手动找 `--sidecar`。`--seconds` 超出片长时按秒说清楚。
+- 合过声音的成片照样有镜头表、帧率和每镜缩略图（`bin/vh timeline`、`thumbs`、`status` 从 `.mux.json` 里读画面的渲染记录）。
+- 说好保留的旧版文件丢了，只拦它那支片子，别的片子照常渲染。
+- 交付以后母版又改了，`bin/vh status` 不再说“已交付”，会说上传版还是旧的那支，要重新检查、重新交付。接口升到 19（`deliveries[].master_changed`）。
+
+**几条命令说得更清楚：配乐、运镜、GIF、联系表、交付**
+- Why: 从头到尾走了一遍，这几处会让人猜，或者直接抛出 ffmpeg 和 Python 的原文。
+- `bin/vh bgm`、`bin/vh sfx` 的每个参数都有一句说明。`bin/vh bgm import` 导入 `bin/vh music` 作的曲子时，直接用旁边那份准确的节拍表，不再重新检测。
+- `bin/vh motion plan`：落点超过片尾会提醒；`--snap-beat` 没有对上节拍时说明原因；开头的同一个冲突不再报两遍。
+- `bin/vh gif` 写错参数时给用法。`bin/vh sheet <项目>` 取这个项目最新的成片，`bin/vh deliver <项目>` 会说该点名哪一支。`bin/vh music` 写不进目标文件夹时说一句话。
+- 同一支片子同时跑两次 `bin/vh thumbs`，以前会互相删掉对方的图、两边都失败；现在排队，后一个直接用做好的。
+
+**没填的模板不再当成内容**
+- Why: 新建的片子还没写 `DECISIONS.md` 和 `REVIEW.md`，读出来却有三条“AI 定的事”和一句“……”的原话，都是模板里的示例。
+- `bin/vh artifacts read` 跳过模板的示例行；`docs[]` 多一个 `blank`，说明这份文档还是模板原样。
+- 环境变量 `OVH_ACTIVITY=0`：客户端为了显示自己跑的命令（缩略图、波形）不记进片子的活动记录，“最后一次活动”不会因为打开看了一眼就变。
+
+**`hono` 升到 4.13.28，CI 的 `setup-uv` 升到 v10.4.2**
+- Why: `hono` 4.13.28 修了几处安全问题；它是 HyperFrames 的依赖，不进成片；这里改的是 `styles/_swatch` 的锁文件。`setup-uv` v10.4.2 修正了镜像设置在版本清单上不生效的问题。
+- 改了 `styles/_swatch/package-lock.json` 和 `.github/workflows/ci.yml`，没有新增依赖或权限（#305、#293）。
+
+**README 写明怎么用 OpenCode 做片**
+- Why: 有人想用 OpenCode，找不到装好以后该怎么接（#275）。
+- 两份 README 的安装一节新增「OpenCode」：它读工作台的 `AGENTS.md`，也读安装脚本写 skill 的那两个目录，所以不用另外注册；写了怎么接模型、怎么开始、怎么接着做、去哪看结果和报错。
+- 按 OpenCode 官方文档写成，还没有用它完整做过一支片子。
+
 ## v0.13.0 — 2026-12-23
 
 A minor release: OpenVideoHarness adds frame-exact edit anchors, content-addressed editable project snapshots and undoable version restoration, audio-visual revision auditing and keep protections, music phrase slicing and beat calibration, landing-anchored motion planning with ROI verification, stable SFX variant pinning, and versioned plan review.
