@@ -205,8 +205,10 @@ smoke_checks() {
       && ok "bin/vh new --engine page: one film.html at the frame asked for (short 1080x1920, 1:1 1080x1080) and its card; status reads the card, not the type doc" \
       || bad "bin/vh new --engine page: film.html, its size, the BRIEF's Output and Engine lines or status's reads are wrong (reads: $a)"
   else bad "bin/vh new --engine page"; fi
-  vh new short pg3 --engine page --three --dir "$t" >/dev/null 2>&1; rc=$?
-  [ $rc = 2 ] && [ -z "$(ls -d "$t"/*-pg3 2>/dev/null)" ] && ok "bin/vh new refuses --three without --engine canvas-film" || bad "bin/vh new --engine page --three exited $rc"
+  vh new short pg3 --engine page --three --aspect 9:16 --dir "$t" >/dev/null 2>&1; rc=$?; dir=$(ls -d "$t"/*-pg3 2>/dev/null)
+  vh new short pg4 --three --no-install --dir "$t" >/dev/null 2>&1; rc2=$?
+  [ "$rc:$rc2" = 0:2 ] && [ -f "$dir/three/addons/postprocessing/OutputPass.js" ] && grep -q '^const W = 1080, H = 1920,' "$dir/film.html" && [ -z "$(ls -d "$t"/*-pg4 2>/dev/null)" ] \
+    && ok "bin/vh new --engine page --three: a 3D film.html at the frame asked for, with the pinned three.js; --three with another engine is refused" || bad "bin/vh new --three on a page and on HyperFrames exited $rc:$rc2"
   rm -rf "$t"
   # tts picks the uv dependencies from --provider too (a fake uv prints the command instead of running it; a script is there,
   # as with none tts writes the sample and fetches nothing)

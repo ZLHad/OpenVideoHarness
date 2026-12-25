@@ -1,6 +1,6 @@
 # BRIEF
 
-<!-- 由 agent 根据用户需求填写，花括号里的都要替换；standard / studio 在关卡 ① 给人看。工具读 Spec 里的 Effort、Director、Stops、Budget、Assets、Output、Watch on、Pace、Resolution、Review language 几行；必填的只有 Output 的画面尺寸和帧率、Resolution（bin/vh check 拿成片对这两行），其余的花括号写给人和 agent 看。 -->
+<!-- 由 agent 根据用户需求填写，花括号是提示，不是要填满的表：这支片子用得上的写，用不上的整行删掉；standard / studio 在关卡 ① 给人看。工具读 Spec 里的 Effort、Director、Stops、Budget、Assets、Output、Watch on、Pace、Resolution、Review language 几行；必填的只有 Output 的画面尺寸和帧率、Resolution（bin/vh check 拿成片对这两行），其余的花括号写给人和 agent 看。 -->
 
 ## Spec
 - Effort: standard  <!-- quick | standard | studio：做多认真，规则见 CLAUDE.md "努力程度"。用户在对话里说的优先 -->

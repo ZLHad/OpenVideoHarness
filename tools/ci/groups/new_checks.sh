@@ -26,7 +26,7 @@ new_checks() {   # bin/vh new: how a type may be written; a scaffold that fails 
   if [ "$rc:$rc2:$rc3:$c" = 0:0:2:0 ] && [ -f "$p/film.html" ] && [ -f "$q/film.html" ] && [ -f "$(ls -d "$t"/l/*-l3)/three/layer.js" ] && grep -q 'draws 16:9' "$t/l.err" \
     && grep -q '^- Output: 1920x1080,' "$p/BRIEF.md" && grep -q '^- Engine: canvas-film' "$p/BRIEF.md" && grep -q '^- Watch on: desktop' "$p/BRIEF.md" && grep -q '^- Pace: relaxed' "$p/BRIEF.md" \
     && grep -q '^- Type doc: `video-types/10-long-explainer.md`' "$p/BRIEF.md" && grep -q '^- Watch on: feed' "$q/BRIEF.md" && grep -q '^- Type doc: `video-types/11-photo-recap.md`' "$q/BRIEF.md" \
-    && vh status "$p" --json | python3 -c 'import json, sys; n = json.load(sys.stdin)["next_step"]; sys.exit(0 if "video-types/10-long-explainer.md" in n["read"] else 1)'
+    && vh status "$p" --json | python3 -c 'import json, sys; n = json.load(sys.stdin)["next_step"]; sys.exit(0 if any(x.split("#")[0] == "video-types/10-long-explainer.md" for x in n["read"]) else 1)'
   then ok "new long and new recap: canvas-film by default (--three works, long's --aspect 9:16 is refused), 1920x1080, their Watch on and Pace; status names the doc"
   else bad "new long, new recap ($rc/$rc2/$rc3/$c): $a | $b | $x | $(cat "$t/l.err")"; fi
   # a recap in another frame: its Output and Watch on, the one line about pages and edit.json, edit init takes the size, a vertical
@@ -107,15 +107,17 @@ new_checks() {   # bin/vh new: how a type may be written; a scaffold that fails 
     PATH="$t/hfs:$PATH" OVH_PROJECTS="$t/tp" vh new short tpa --engine page --effort quick >/dev/null 2>&1
     PATH="$t/hfs:$PATH" OVH_PROJECTS="$t/tp" vh new long tpb --effort quick >/dev/null 2>&1
     OVH_TEST_HF_SCAFFOLD="$t/hfs/scaffold.html" PATH="$t/hfs:$PATH" OVH_PROJECTS="$t/tp" vh new short tpc --effort quick >/dev/null 2>&1
+    OVH_PROJECTS="$t/tp" vh new creative tpd --three --effort quick >/dev/null 2>&1
     p=$(ls -d "$t"/tp/*-tpa 2>/dev/null); mkdir -p "$p/out/review"
     ffmpeg -nostdin -v error -y -f lavfi -i "testsrc2=s=1080x1920:r=30:d=2" -pix_fmt yuv420p "$p/out/review/sketch.mp4"
     vh check "$p/out/review/sketch.mp4" --json >"$t/tp.json" 2>/dev/null; c="$?:$(python3 "$q" record "$t/tp.json" </dev/null)"
+    x=$(tpl three "$(ls -d "$t"/tp/*-tpd 2>/dev/null)" 1920x1080)
     a=$(tpl page "$p" 1080x1920); b=$(tpl canvas "$(ls -d "$t"/tp/*-tpb 2>/dev/null)" 1920x1080); d=$(tpl hf "$(ls -d "$t"/tp/*-tpc 2>/dev/null)" 1080x1920)
     python3 "$q" brief "$p" </dev/null; vh check "$p/out/film.mp4" --json >"$t/tp.json" 2>/dev/null; e="$?:$(python3 "$q" record "$t/tp.json" </dev/null)"
-    if [ "$a" = "1:fail page film.html | 1:fail marker film.html | 0:pass - - | " ] && [ "$b" = "1:fail page src/50-shots.js | 1:fail marker src/50-shots.js | 0:pass - - | " ] \
+    if [ "$a" = "1:fail page film.html | 1:fail marker film.html | 0:pass - - | " ] && [ "$x" = "$a" ] && [ "$b" = "1:fail page src/50-shots.js | 1:fail marker src/50-shots.js | 0:pass - - | " ] \
       && [ "$d" = "1:fail page index.html | 1:fail marker index.html | 0:pass - - | " ] && [ "$c" = "0:pass - -" ] && [ "$e" = "1:fail brief BRIEF.md" ]
-    then ok "check fails a film still its engine's template (page, canvas-film, HyperFrames' scaffold): the example unchanged, then its marker left in, then a BRIEF size back to {…}, naming the file; a sample under out/review/ is not held to it; the written film passes"
-    else bad "check on a film still the template: page [$a] canvas [$b] hf [$d] sample [$c] brief [$e]"; fi
+    then ok "check fails a film still its engine's template (page, its 3D start, canvas-film, HyperFrames' scaffold): the example unchanged, then its marker left in, then a BRIEF size back to {…}, naming the file; a sample under out/review/ is not held to it; the written film passes"
+    else bad "check on a film still the template: page [$a] 3D [$x] canvas [$b] hf [$d] sample [$c] brief [$e]"; fi
   else skip "check on a film still the template" "no ffmpeg"; fi
   rm -rf "$t"
 }

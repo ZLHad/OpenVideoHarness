@@ -1,4 +1,4 @@
-"""New and resumed product films start from constraints, with examples available later."""
+"""What a new or resumed film starts from: its type's workflow and limits, with examples available later; a creative short's own page."""
 import json
 import os
 from pathlib import Path
@@ -52,6 +52,25 @@ with tempfile.TemporaryDirectory() as tmp:
     assert status["stations"][0]["state"] == "done", status["stations"][0]
     assert "strategy near" not in status["next_step"]["do"], status["next_step"]
 
+    # every built-in type starts from how it is made and what it must not do; the creative short's own doc is short and read whole
+    import video_types
+    for kind in video_types.core_types():
+        for quick in (True, False):
+            for section in video_types.opening_sections(kind["doc"], quick):
+                assert know.show(f"{kind['doc']}#{section}")[1], (kind["doc"], section)
+    short = "video-types/13-creative-short.md"
+    for command, name in ((cli, "shell"), (["bin/ovh"], "native")):
+        made = vh("new", "creative", name, "--three", "--dir", tmp, command=command)
+        film = next(Path(tmp).glob(f"*-{name}"))
+        assert "three.js : r186" in made and (film / "three/addons/postprocessing/EffectComposer.js").is_file(), made
+        assert not (film / "three/layer.js").exists() and "WebGLRenderer" in (film / "film.html").read_text(encoding="utf-8")
+        step = json.loads(vh("status", str(film), "--json"))["next_step"]
+        assert step["read"][:2] == [short, "engines/page/README.md"], step
+    again = vh("new", "creative", "again", "--from", str(film), "--dir", tmp)
+    assert "three.js : r186" in again, again   # the next one of a 3D film stays 3D
+    refused = subprocess.run([*cli, "new", "short", "no", "--three", "--no-install", "--dir", tmp], capture_output=True, encoding="utf-8", timeout=30)
+    assert refused.returncode == 2 and "--engine page" in refused.stderr, refused
+
 later = know.show(doc + "#常见做法")[1]["text"]
 assert all(word in later for word in ("Apple", "Linear", "logo 定版")), later
-print("new and status: product films defer examples, keep page routing, series style and the user's chosen direction")
+print("new and status: films start from their workflow and limits, a creative short gets its 3D page on both command paths, and examples, series style and the user's chosen direction keep their place")

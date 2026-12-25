@@ -4,8 +4,9 @@
 
 ## 什么时候走这条路
 
+- 放手做的创意短片：`bin/vh new creative <slug>` 默认就走这条路，另有一篇短文档（`video-types/13-creative-short.md`）。
 - 用户说"自由发挥""不用照模板""你自己定怎么做"，或者路由表里没有贴切的类型。
-- 任何类型、任何画幅都能用：`bin/vh new <type> <slug> --engine page`（可以加 `--aspect`、`--res 4k`、`--effort`）。不装任何依赖，只要 Chrome、Node 和 FFmpeg。
+- 任何类型、任何画幅都能用：`bin/vh new <type> <slug> --engine page`（可以加 `--three`、`--aspect`、`--res 4k`、`--effort`）。不装任何依赖，只要 Chrome、Node 和 FFmpeg。
 - 档位、关卡和底线照旧（CLAUDE.md）；`standard` 和 `studio` 开工前照 CLAUDE.md 第 2 步，再读 `playbook/01-pipeline.md` 的"总表"和"规格"。放开的只是"怎么做"：不按类型分配引擎，类型文档、playbook、配方、风格都不是开工前的必读。想参考时用 `bin/vh know <几个词>` 去查；类型文档的"禁止"和"自查重点"两节写着平台的规矩和这类片子常见的翻车，最值得翻。
 
 ## 合约
@@ -21,6 +22,30 @@
 | `shots` | 可选，镜头的起止：`[{id, start, end, reads}]`，分镜页按它每镜画一帧 |
 
 `events`、`chapters`、`covers`、`ui(t)` 这些扩展字段见合约原文，用得到再写。页面可以是 canvas、SVG、DOM、WebGL 或它们的组合，只要每一帧只由 t 决定。
+
+## 3D
+
+加 `--three`，`film.html` 换成一个打好光的小场景（一块地、一个方块、一盏带影子的主光、一圈环境光），`three/` 里是钉好版本的 three.js（r186）和这些附件，不联网：
+
+| 要什么 | 在 `three/addons/` 里 |
+|---|---|
+| 后期：泛光、景深、接触的暗、自己写的整屏着色器 | `postprocessing/` 的 `UnrealBloomPass`、`BokehPass`、`GTAOPass`、`ShaderPass`，插在 `OutputPass` 前面 |
+| 造型：圆角盒、参数曲面 | `geometries/RoundedBoxGeometry`、`ParametricGeometry` |
+| 噪声、在曲面上撒点 | `math/ImprovedNoise`、`SimplexNoise`、`MeshSurfaceSampler` |
+| 天空、镜面 | `objects/Sky`、`Reflector` |
+| 模型和环境光 | `loaders/GLTFLoader`、`HDRLoader`、`EXRLoader`（素材用 `bin/vh model3d`、`bin/vh hdri` 找和登记） |
+
+要别的附件，从同一个版本的包里拿（`three/NOTICE.md` 写了怎么拿、许可怎么带）。
+
+守住"每一帧只由 t 决定"，在 3D 里就是这几条：
+- 世界在 `ready` 里建好，`frame(t)` 只按 t 摆位置，不加、不删、不累加（写 `x = v * t`，不写 `x += v`）；
+- 带随机的附件要给种子：`let n = 0; const seeded = () => hash(n++);`，再 `new SimplexNoise({ random: seeded })`、`new MeshSurfaceSampler(mesh).setRandomGenerator(seeded)`，只在建世界时用；
+- 模型自带的动画用 `mixer.setTime(t)`，不用 `mixer.update(dt)`；
+- 布、水、碰撞这类要一步步算的，在 `ready` 里用固定步长算完存下来，`frame(t)` 按 t 取。
+
+场景轻的 3D 页面不另停分镜。一帧要渲好几秒的，在 BRIEF 的 Engine 写成 `page + three.js`，`bin/vh status` 的计划里就会多停一次分镜，先看过再渲整片。
+
+一帧太慢时先减这几样：阴影贴图的边长、后期的层数、透明物体的层数。canvas-film 的 `layer.js` 不在这里，那是它自己的 3D 层。
 
 ## 工具，和查得到的底线
 
@@ -61,10 +86,11 @@ CLAUDE.md"任何档位都不降的底线"里，有命令在查的这几样，以
 
 ## 先撑开，再收拢
 
-放开让模型自己做，最容易滑回它最熟的样子：暗底、发光、玻璃卡片、居中的大字。动手写整片之前，在人已定的范围内用三种明显不同的做法各画一帧，配色、构图、运动方式各至少换一样。用 `bin/vh frames` 出图，放进一个文件夹，`bin/vh sheet <文件夹>` 拼在一起比，挑一个，在 `DECISIONS.md` 记一行为什么。要停关卡 ① 时，从中挑适合立意卡的画面。三种画法不要求交三张卡。
+放开让模型自己做，最容易滑回它最熟的样子：暗底、发光、玻璃卡片、居中的大字。动手写整片之前，在人已定的范围内用三种明显不同的做法各画一帧，配色、构图、运动方式各至少换一样。用 `bin/vh frames` 出图，放进一个文件夹，`bin/vh sheet <文件夹>` 拼在一起比，挑一个，在 `DECISIONS.md` 记一行为什么。要停关卡 ① 时，从中挑适合立意卡的画面。三种画法不要求交三张卡。片子的样子已经在心里很清楚时，直接做最没把握的那几秒，不用为了凑三种再画两张。
 
 ## 交之前
 
+- 自己先改：挑最弱的一段换个做法重做，同一位置比，留更好的，直到换做法也赢不了（`playbook/02-verification.md` 的"自己先改到不再更好"；`quick` 改一处）。
 - 看整片：`bin/vh sheet <成片>` 拼一张联系表，再按目标屏缩一张，必读的字在手机上读不读得出（`playbook/02-verification.md` 的"手机测试"）；要进信息流的片子，再看前 2 秒的逐帧 strip，第 0 帧是不是就在动、有没有让人停下来的东西。
 - 跑一遍上面那张表里的检查，`bin/vh check <成片>` 必跑，它报失败就修到不报。模板 `frame()` 上方那行 `OVH:PLACEHOLDER` 写完片子就删掉：它还在，或者 `film.html` 还是原样的模板，`check` 判失败。
 - 交的时候说清：选了哪个立意、刻意没用的最典型做法（换掉了哪个默认样子）、自己最不满意的一两处，在 `DECISIONS.md` 各记一行。`quick` 档到这里就交；`standard` 和 `studio` 还有关卡和评审，`bin/vh status <项目>` 会说下一步。
@@ -72,7 +98,7 @@ CLAUDE.md"任何档位都不降的底线"里，有命令在查的这几样，以
 ## 想用现成的东西时
 
 - **组件和公共库**：`bin/vh components list` 看有哪些，`bin/vh components add <项目> <名字>` 复制进项目，它们和 `components/lib/`（随机、噪声、缓动、弹簧、颜色、安全框、文字排版）一起进来，模板的 `<script type="module">` 里直接 `import`。
-- **Three.js**：canvas-film 钉好版本的那一份在 `engines/canvas-film/three/`，复制进项目再 `import`（它的用法见 `engines/canvas-film/README.md` 的"Three.js 层"）。
+- **Three.js**：建项目时加 `--three`（上面"3D"一节）。已经建好的项目，把 `engines/canvas-film/three/` 复制成项目的 `three/`，照 `engines/page/template/film-three.html` 写。
 - **拼别的页面和素材**：剪辑表 `edit.json`（`engines/EDIT.md`）能把这一页和别的页面、图片、实拍素材、纯色排成一列，一起渲染。
 - **现成的手法**：镜头配方 `bin/vh recipes list`，风格预设 `bin/vh style list`，都是参考，不是规则。
 

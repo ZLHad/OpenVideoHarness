@@ -4,7 +4,7 @@ The ledger directory comes from --ledger DIR, then $OVH_STRATEGY, then ~/.ovh/st
 Each add appends one record to ledger.jsonl. The last record of an ID wins.
 
 With --json, each result includes version, tool and the ledger directory.
-Add returns record. Near returns query, against and matches.
+Add returns record and lessons, how many of the film's lessons were kept beside the ledger (tools/lessons.py). Near returns query, against and matches.
 List returns count, agreement and records.
 """
 import argparse
@@ -20,6 +20,7 @@ from textwrap import dedent
 import gatecheck
 import jsonerr
 import know
+import lessons
 import ovh_filelock
 import pack_roots
 import review as review_mod
@@ -391,7 +392,14 @@ def cmd_add(args, path):
             chosen_id = only_card(card_ids(chosen["card"], ids))
             if pick is not None and chosen_id == chosen["card"]:
                 critic["agreed"] = pick == chosen_id
+    try:   # the film's lessons beside the ledger, so they outlive its folder (bin/vh know --lessons), a strategy on record or not
+        kept, lost = lessons.keep(proj, path.parent), None
+    except OSError as exc:
+        kept, lost = 0, exc
+        print(f"{TOOL} add: the lessons were not kept: {exc}", file=sys.stderr)
     if not (any(rec["axes"].values()) or chosen["concept"] or chosen["card"] or cards):
+        if kept:
+            print(f"Kept its {kept} lessons in {lessons.store(path.parent).as_posix()}", file=sys.stderr)
         return jsonerr.fail("invalid", f"{TOOL} add: {proj.as_posix()} has no strategy axes, chosen concept or cards", rc=1)
     post = None
     if args.post_views is not None or args.post_notes is not None:
@@ -403,7 +411,11 @@ def cmd_add(args, path):
     if problems := schemalite.problems(schemalite.load(SCHEMA), rec):
         return jsonerr.fail("invalid", f"{TOOL} add: {', '.join(problems)}", rc=1)
     append(path, rec)
-    return emit(args, path, [f"Added strategy {rid} to {path.as_posix()}"], record=rec)
+    lines = [f"Added strategy {rid} to {path.as_posix()}"]
+    if not lost:
+        lines += [f"Kept its {kept} lessons in {lessons.store(path.parent).as_posix()}"] if kept else \
+            ["LESSONS.md has nothing written yet: what this film taught is what the next one starts from"]
+    return emit(args, path, lines, record=rec, lessons=kept)
 
 
 def query_of(args, proj):

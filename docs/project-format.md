@@ -450,6 +450,14 @@ JSON 的格式：
 
 客户端与 agent 可通过 `interface >= 18` 使用 `bin/vh sfx pin <events.json> [--from <sidecar|meta.json>] [--lib DIR] [--dry-run] [--json]`（纯标准库，原子写盘）：将事件表中尚未锁定 `variant` 的可变内置音效写入其当前派生或已采用的整数 `variant`，同时原样保留 `@a4>`、`@#id`、`{"$music": [bar, beat]}` 等动态时间引用与录音/提示音事件，避免局部增删一个音效时重摇全片既有声音。
 
+## 创意短片、3D 起步页和 AI 自己的改动（interface 20）
+
+- `bin/vh new creative <slug>` 建一支自写页面的创意短片（`video-types/13-creative-short.md`）。`--three` 除了 `canvas-film`，也能配 `--engine page`：`film.html` 是一个打好光的小场景，`three/` 里是钉好版本的 three.js。
+- 审阅页的 JSON 多两个可选字段：`self_edits`（给人看之前 AI 自己改过的地方，`id`、`t`、`t1`、`was`、`now`、`before`、`after`）和 `idea`（人没要的一个主意，`text`、`cost`、`path`）。`bin/vh artifacts read --json` 的 `rounds[].data` 里有它们时，前者是对象的列表，后者是一个对象；`bin/vh review --body` 的 HTML 用 `.g-edits`、`.g-pair`、`.g-idea` 三个类，样式在 `tools/review_ui/ui.css`。
+- 以往片子的经验（各支 `LESSONS.md` 的条目）能查了：`bin/vh know --lessons <project> --json` 按引擎、类型和 BRIEF 的用词挑几条，`bin/vh know <词> --kind lesson` 按词找。`bin/vh strategy add` 顺手把这支的 `LESSONS.md` 存一份在策略台账旁的 `lessons/`，输出多一个 `lessons`（存了几条）。这些只在本机。
+- `bin/vh pack init … --kind types --from <project>` 从做好的一支起草自己的片型（`docs/packs.md`）。
+- `bin/vh status`：成片交付以后，早就过去的页不再等人。只算两种：页比 `REVIEW.md` 的成片日期早（没有交付记录的旧片，比它文件里写的定稿日早），或者是关卡 ③ 之前的一站、页又比通过了的关卡 ③ 那一页早。站点记成 `done`（原先已有决定）或 `skipped`，`note` 写明是哪一页。成片只过了检查、只出了上传副本，等人的页照旧等着。
+
 ## 现在还没有的
 
 这些是故意没做的，不要指望它们：

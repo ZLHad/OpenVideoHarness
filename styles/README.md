@@ -34,7 +34,7 @@ https://github.com/user-attachments/assets/38e4c027-4a8d-4295-945b-a4f4e2b0195f
 ## 风格，按家族
 
 每个目录里有：
-- `STYLE.md`：学习对象、视觉语法、运动语法、声音语法、适合与不适合、禁止项（新写的叫"常见误用及原因"，见 `_TEMPLATE.md`）、prompt 块、引擎做法、自查重点；
+- `STYLE.md`：学习对象、视觉语法、运动语法、声音语法、适合与不适合、常见误用及原因、prompt 块、引擎做法、自查重点；
 - `tokens.json`：机器可读的数值，也是这个风格在库里的身份：家族（`family`）、适合的类型（`video_types`）、标签（`tags`）、样片规格（`swatch`）和下面表格里的文字（`card`）；
 - `swatch.js`（Blender 场景是 `swatch.py`）、`score.json`、`events.json`：样片的画面、配乐和拟音源码；
 - `media/`：封面 `poster.jpg`（竖版另有 `poster-portrait.jpg`）和 2 秒的 `preview.mp4` 在 git 里；完整样片 `swatch.mp4`（竖版 `swatch-portrait.mp4`）新规格的放在 Release，`tools/fetch_media.sh` 取回，2026-11 以前的 33 个 5 秒样片还在 git 里，下次重渲时一起挪走。

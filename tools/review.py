@@ -19,7 +19,10 @@ every field:
   summary, decisions[{id, question, options[{id, label, pro, con} | "id"], recommend, why, cost, reply, columns}],
   assets[{path, caption, for, t0, t1, poster}], least_sure[{id, note} | "note"], animatic,
   segments[{id, title, t0, t1, note, shots[{id, t0, t1, frame, see, vo, note}]}], appendix[{title, text, path}]
-  optional: version (1, as bin/vh gate --init writes it; not read), gate, title, lang (zh | en; default: the BRIEF's "Review
+  optional: self_edits[{id, t, t1, was, now, before, after} | "text"] (what the agent changed on its own before showing the film:
+  where, why it was weak, what it is now, and a picture or clip of each when there is something to compare), idea{text, cost, path} |
+  "text" (one thing nobody asked for, beside the film as asked, never over it),
+  version (1, as bin/vh gate --init writes it; not read), gate, title, lang (zh | en; default: the BRIEF's "Review
   language" line, else zh), decided[], delegated[], not_reviewed, critic{by, pick, summary, cautions[], questions[]},
   include (a JSON file, or a list of them, whose keys fill in
   what this file does not set: bin/vh storyboard writes out/check/storyboard/review.json for gate ②). The page can also show listening points, audio attachments and the draft video.
@@ -58,6 +61,8 @@ T = {
                rest="没写意见的就算通过；要改哪一镜，写“{shot} 改：……”。", rest_plain="没写意见的就算通过，只写要改的。",
                unanswered="不选就按推荐；", submit="发出去", live_note="不选就按推荐；没写意见就算通过。",
                changed="改了：{x}", least="AI 没把握的", listen="请你听这几处", decided="已经定了", delegated="AI 替你定了",
+               edits="AI 自己改过的", edit_was="原来", edit_now="现在", idea="AI 多给的一个主意", idea_note="没动你要的那版",
+               chat_edits="给你看之前，我自己改了 {n} 处，页面里写了改在哪、为什么。", chat_idea="另外有一个主意，没动你要的那版：{x}",
                critic="策略复核", critic_pick="倾向", critic_cautions="提醒", critic_questions="待确认",
                not_reviewed="<b>AI 没看、没听的</b> {x}", material="材料", appendix="附录", board="分镜", film="成片", pictures="画面",
                pro="好处", con="代价", titles="标题", cover="封面", seg="{i} / {n}", shots="{n} 镜", avg="平均一镜 {s} 秒", unsure="没把握", n_unsure="{n} 镜没把握",
@@ -79,6 +84,8 @@ T = {
                unanswered="If you don't pick, the recommended one goes. ", submit="Send",
                live_note="If you don't pick, the recommended one goes; no note means it passes.",
                changed="changed: {x}", least="Where the AI is unsure", listen="Please listen to these", decided="Already decided",
+               edits="What the AI changed on its own", edit_was="Before", edit_now="Now", idea="One more idea from the AI", idea_note="the film as you asked is not changed",
+               chat_edits="Before showing you this I changed {n} places on my own; the page says where and why.", chat_idea="One more idea, with the film as you asked left alone: {x}",
                critic="Strategy review", critic_pick="Favors", critic_cautions="Cautions", critic_questions="Open questions",
                delegated="Decided for you", not_reviewed="<b>What the AI didn't see or hear</b> {x}", material="Material", appendix="Appendix",
                board="Storyboard", film="The film", pictures="Pictures", pro="Pro", con="Cost", titles="Titles", cover="Cover", seg="{i} / {n}", shots="{n} shots",
@@ -454,6 +461,19 @@ class Page:
             least.append({"id": scalar(x.get("id"), f"least_sure[{i}].id").strip(),
                           "note": scalar(x.get("note"), f"least_sure[{i}].note").strip(), "t": t0, "t1": t1 if t1 and t0 is not None and t1 > t0 else None})
         d["least_sure"] = least
+        edits = []   # what the agent changed on its own before showing the film, each with a before and after when there is one
+        for i, x in enumerate(as_list(d.get("self_edits"), "self_edits")):
+            x = as_dict({"now": x} if isinstance(x, str) else x, f"self_edits[{i}]")
+            e = {k: scalar(x.get(k), f"self_edits[{i}].{k}").strip() for k in ("id", "was", "now", "before", "after")}
+            t0, t1 = seconds(x.get("t"), f"self_edits[{i}].t"), seconds(x.get("t1"), f"self_edits[{i}].t1")
+            if e["was"] or e["now"]:
+                edits.append(e | {"t": t0, "t1": t1 if t1 and t0 is not None and t1 > t0 else None})
+        d["self_edits"] = edits
+        idea = d.get("idea")
+        if idea is not None:
+            idea = as_dict({"text": idea} if isinstance(idea, str) else idea, "idea")
+            idea = {k: scalar(idea.get(k), f"idea.{k}").strip() for k in ("text", "cost", "path")}
+        d["idea"] = idea if idea and idea["text"] else None
         listen = []   # the review desk's "please listen to these" : [{t, note}]; a malformed one is left out
         for i, x in enumerate(d.get("listen") if isinstance(d.get("listen"), list) else []):
             try:
@@ -639,20 +659,17 @@ class Page:
         return result
 
     # ---- what goes on the ruler ------------------------------------------------------------------------------
+    def when(self, it):
+        """Where in the film an item is, (t, t1) or Nones: its own t, a time in its id ("12.4 s", "0–5 s"), or its shot's start."""
+        if it.get("t") is not None:
+            return it["t"], it.get("t1")
+        return time_of(it["id"]) or next(((sh["t0"], sh["t1"]) for sh in self.all_shots() if it["id"] and sh["id"] == it["id"]), (None, None))
+
     def marks(self):
-        """The places to look at or listen to, with their times when known: [{kind, t, t1, id, note, target}].
-        A least-sure item's time: its own t, a time in its id ("12.4 s", "0–5 s"), or its shot's start."""
-        starts = {sh["id"]: (sh["t0"], sh["t1"]) for sh in self.all_shots()}
+        """The places to look at or listen to, with their times when known: [{kind, t, t1, id, note, target}]."""
         out = []
         for i, it in enumerate(self.d["least_sure"]):
-            t = it.get("t")
-            t1 = it.get("t1")
-            if t is None:
-                tt = time_of(it["id"])
-                if tt:
-                    t, t1 = tt
-                elif it["id"] in starts:
-                    t, t1 = starts[it["id"]]
+            t, t1 = self.when(it)
             out.append({"kind": "least", "t": t, "t1": t1, "id": it["id"], "note": it["note"], "target": f"least:{it['id'] or i}"})
         for i, it in enumerate(self.d["listen"]):
             out.append({"kind": "listen", "t": it["t"], "t1": None, "id": "", "note": it["note"], "target": f"atime:{it['t']:g}" if it["t"] is not None else f"least:listen{i}"})
@@ -836,6 +853,33 @@ class Page:
                 items = "".join(f'<li>{self.text(x)}</li>' for x in c[k])
                 parts.append(f'<p class="g-critic-k">{t[f"critic_{k}"]}</p><ul class="g-critic-list">{items}</ul>')
         return f'<section class="g-critic">{"".join(parts)}</section>'
+
+    def edits_box(self, has_player):
+        """What the agent changed on its own: where, what it was, what it is now, and the two side by side when both are given."""
+        d, t = self.d["self_edits"], self.t
+        if not d:
+            return ""
+        out = []
+        for e in d:
+            (t0, t1), head = self.when(e), ""
+            if t0 is not None:
+                span = clock(t0) + (f"–{clock(t1)}" if t1 else "")
+                head = (f'<button type="button" class="at" data-seek="{t0:g}">{span}</button>' if has_player else f'<span class="at static">{span}</span>')
+            elif e["id"]:
+                head = f'<span class="at static">{esc(shot_label(e["id"]))}</span>'
+            said = "".join(f'<p class="{k}"><span class="k">{t[f"edit_{k}"]}</span>{self.text(e[k])}</p>' for k in ("was", "now") if e[k])
+            pair = "".join(self.figure({"path": e[k], "caption": t[f"edit_{w}"]}, f"self_edits {k}") for k, w in (("before", "was"), ("after", "now")) if e[k])
+            pair = f'<div class="g-pair">{pair}</div>' if pair else ""
+            out.append(f'<li>{head}<div>{said}{pair}</div></li>')
+        return f'<section class="g-edits"><h2 class="g-h">{t["edits"]}<span class="n">{len(d)}</span></h2><ul>{"".join(out)}</ul></section>'
+
+    def idea_box(self):
+        d, t = self.d["idea"], self.t
+        if not d:
+            return ""
+        cost = f'<span class="g-cost">{self.text(d["cost"])}</span>' if d["cost"] else ""
+        pic = self.figure({"path": d["path"], "caption": ""}, "idea") if d["path"] else ""
+        return f'<section class="g-idea"><h2 class="g-h">{t["idea"]}<span class="meta">{t["idea_note"]}</span></h2><p>{self.text(d["text"])}</p>{cost}{pic}</section>'
 
     def act(self):
         if self.versioned and self.settled:
@@ -1058,6 +1102,7 @@ class Page:
             main.append(f'<section><h2 class="g-h">{t["least"]}<span class="n">{len(least)}</span></h2>{self.marks_list(least, bool(film))}</section>')
         if listen:
             main.append(f'<section><h2 class="g-h">{t["listen"]}<span class="n">{len(listen)}</span></h2>{self.marks_list(listen, bool(film))}</section>')
+        main += [x for x in (self.edits_box(bool(film)), self.idea_box()) if x]
         for a in videos:
             main.append(f'<section>{self.player(a, film=False)}</section>')
         if imgs:
@@ -1133,6 +1178,10 @@ class Page:
             for it in self.d["least_sure"]:
                 both = t["colon"].join(x for x in (it["id"], plain(it["note"])) if x)
                 lines.append(f"   {both}")
+        if self.d["self_edits"]:
+            lines.append(t["chat_edits"].format(n=len(self.d["self_edits"])))
+        if self.d["idea"]:
+            lines.append(t["chat_idea"].format(x=re.sub(r"\s+", " ", plain(self.d["idea"]["text"])).strip()))
         c = self.d["critic"]
         if c and (c["pick"] or c["summary"]):
             one = lambda s: re.sub(r"\s+", " ", plain(s)).strip()

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "interface": 19,
+  "interface": 20,
   "note": "bin/vh's commands: the source of bin/vh -h, bin/vh <command> -h, bin/vh commands and CLAUDE.md's 命令行 line (tools/commands.py; bin/vh sync-agents writes that line). Stages: playbook/01-pipeline.md's 总表 (0–9), plus env and any. interface: one more each time a command, a subcommand, an option or a --json field a client may use is added, and never less (bin/vh version --json says it; a client asks for at least the one it needs); taking one out or changing what it means goes up the project format's version or this table's version instead. 1: the commands that read a film's data (artifacts read, status --light and --words, projects <project>, review --body, --stage and --words) and those that write this machine's settings and save or clear an API Key (settings set, settings mirror --no-chrome --json, settings keys, keys save and keys clear, settings --json's exports). 2: local content packs (pack list, add, remove and check), pack names and tiers in style and knowledge results, qualified knowledge paths and recipes show. 3: declarative video types in local packs, types --json, and status --json reports project.type_doc for pack types. 4: shared HyperFrames installs, new and hf-init --local-deps, hf-init --no-install, hf run, and status --json reports the HyperFrames resolution. 5: project pack and engine locks, pack verify [--json], and status --json reports a pack_lock_warning when the lock differs. 6: the bundled pack layer in listings and locks, recorded pack sounds in sfx place events, the per-event pack provenance and hit in its sidecar, and sfx lib --packs. 7: av-review, its JSON review, estimate and prices, and its saved audio-visual review record. 8: strategy ledger (strategy add, near, list) and wired domains content packs in pack and know. 9: pack init, flat recipe cards in packs, and the style tone tag and style list --tone. 10: gate --init --plan, gate --confirm, status.review.plan versioned plan rounds in artifacts read, and pace --listen. 11: new --samples lists built-in showcases and new --sample starts a project with editable shots. 12: versions audit compares two cuts and binds review copies to the verified source bytes. 13: versions keep records protected picture ranges or sound, and versions audit reports keeps. 14: timeline --resolved adds fps_rate, cfr, events and occurrences; feedback items support structured anchor and ref. 15: editable project snapshots in .ovh/snapshots/ bound to rendered versions, versions --json and status.versions report snapshot/editable/stamp/last_switch, and versions use adds --project, --video-only, --expect-current, --expect-stamp, --snapshot and --json. 16: versions --json and status.versions expose active open keeps (keeps, or null when .ovh/keeps.json cannot be read). 17: bgm import and phrase slicing (--start/--end/--fade-in/--film-start/--mode/--replace), beats energy sections and beats edit (half-beat/shift/phase/pin/snap-mode/mode), timeline --resolved music metadata, and motion presets/plan/audit. 18: sfx pin locks adopted built-in SFX variants in events.json (stdlib, --json) and mix honours placement.film_start. 19: a film bin/vh mux makes is a version (made_by \"mux\", changed.sound, changed.picture), status deliveries[].master_changed, artifacts read docs[].blank, and OVH_ACTIVITY=0 (a client's own previews are not logged).",
   "stages": [
     {
@@ -177,10 +177,11 @@
           "text": ["pack IDs, versions, tiers, layers (including bundled), directories, kinds, counts, overrides, conflicts and problems with packs or links.json"]
         },
         {
-          "synopsis": "pack init DIR --id @scope/name [--kind KIND[,KIND...]] [--name TITLE] [--license LICENSE] [--force] [--json]",
+          "synopsis": "pack init DIR --id @scope/name [--kind KIND[,KIND...]] [--from PROJECT] [--name TITLE] [--license LICENSE] [--force] [--json]",
           "text": [
             "write a draft manifest and starter files. Repeat --kind or use commas. Default: taste",
             "supported kinds: taste, domains, types, styles, components, recipes, sounds",
+            "--kind types --from <project>: the type starts from a film you made (its spec, outline skeleton, recipes, sound effects, looks and lessons) instead of an empty one. The film is only read",
             "default license: PRIVATE for taste, domains and types only, CC0-1.0 otherwise",
             "--force replaces starter files in a non-empty directory",
             "JSON reports dir, id, name, pack_version, tier, kinds, license, requires and pack-relative files"
@@ -445,14 +446,22 @@
       "stages": ["any"],
       "reads": [
         "recipes/ (frontmatter), components/ (frontmatter), styles/*/STYLE.md and tokens.json",
-        "the ## and ### sections of playbook/, video-types/, engines/*.md, cases/ and installed taste/domains packs (tools/readpath.py's outline)"
+        "the ## and ### sections of playbook/, video-types/, engines/*.md, cases/ and installed taste/domains packs (tools/readpath.py's outline)",
+        "LESSONS.md of the films under $OVH_PROJECTS or projects/, and the copies bin/vh strategy add kept (tools/lessons.py)"
       ],
       "writes": [],
       "usage": [
         {
-          "synopsis": "know <words…> [--kind recipe,component,style,doc,case] [-n N] [--json]",
+          "synopsis": "know <words…> [--kind recipe,component,style,doc,case,lesson] [-n N] [--json]",
           "text": [
-            "the best of each kind for these words, where each is (file:line) and what matched (bin/vh know -h: the scoring)"
+            "the best of each kind for these words, where each is (file:line) and what matched (bin/vh know -h: the scoring)",
+            "lesson: what the person's earlier films on this machine wrote in LESSONS.md"
+          ]
+        },
+        {
+          "synopsis": "know --lessons <project> [-n N] [--json]",
+          "text": [
+            "the few lessons of the person's other films closest to this one (same engine, same type, shared words; 8 unless -n, at most 3 a film), each with the film it comes from: read them once your own direction is written down"
           ]
         },
         {
@@ -635,7 +644,7 @@
       ],
       "usage": [
         {
-          "synopsis": "new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] [--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] [--engine canvas-film [--three] | --engine page] [--from <project>] [--dir <folder>] [--no-install] [--local-deps] [--json]",
+          "synopsis": "new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] [--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] [--engine canvas-film|page [--three]] [--from <project>] [--dir <folder>] [--no-install] [--local-deps] [--json]",
           "text": [
             "create projects/<date>-<slug> from the templates and the type's built-in engine scaffold;",
             "<type>: the short name, its number (02), its doc's name or path (02-knowledge-short), an alias (knowledge-short), or @ns/pack:<id>;",
@@ -645,7 +654,8 @@
             "--json: {\"version\": 1, \"project\", \"type\", \"doc\", \"effort\", \"lang\", \"frame\", \"watch\", \"resolution\", \"engine\", \"scaffold\": {\"ok\", \"finish\", \"skipped\"}, \"next\"} on stdout (next is bin/vh status's next_step), the lines a person reads on stderr;",
             "--engine canvas-film: the narration-driven canvas engine instead, any type, 16:9 (engines/canvas-film/README.md); long, recap and tutorial have it by default;",
             "--three with it: the Three.js layer in three/ and a pinned three.js, 3D drawn under the 2D (its README, Three.js 层);",
-            "--engine page: no engine, any type and any --aspect: one film.html of the agent's own that keeps the page contract, and its card as ENGINE_README.md (engines/page/README.md), nothing to install;",
+            "--engine page: no engine, any type and any --aspect: one film.html of the agent's own that keeps the page contract, and its card as ENGINE_README.md (engines/page/README.md), nothing to install; creative has it by default;",
+            "--three with it: film.html starts as a small lit 3D scene, with the pinned three.js in three/ (post-processing, depth of field, sky, model loaders);",
             "--aspect: short/promo/data/meme, and recap, whose film goes through edit.json while its pages stay 16:9 (4:5 is 1080x1350, 3:4 1080x1440, both 1080p only on HyperFrames); --lang: the review pages' language (default zh; set it from the user's first request);",
             "--dir (or $OVH_PROJECTS): make it in <folder>/<date>-<slug> outside the harness;",
             "--from <project>: the next episode of a series: that project's BRIEF spec, style and outline skeleton, STYLE.md,",
@@ -2972,14 +2982,15 @@
         "<ledger>/ledger.jsonl: --ledger DIR, else $OVH_STRATEGY, else ~/.ovh/strategy"
       ],
       "writes": [
-        "<ledger>/ledger.jsonl (add appends one strategy record and a later line of the same ID supersedes it)"
+        "<ledger>/ledger.jsonl (add appends one strategy record and a later line of the same ID supersedes it)",
+        "<ledger>/lessons/<project folder>.md (add keeps a copy of the film's LESSONS.md for bin/vh know --lessons)"
       ],
       "usage": [
         {
           "synopsis": "strategy add <project> [--id ID] [--request TEXT] [--chosen-card ID] [--rejected CARD:REASON ...] [--critic-pick TEXT] [--critic-agreed yes|no|unknown] [--gate3-changes TEXT] [--post-views N] [--post-notes TEXT] [--ledger DIR] [--json]",
           "text": [
             "read the project strategy and review decisions, apply any overrides, and append a record to the local ledger",
-            "with --json, emits version, tool, ledger and record"
+            "with --json, emits version, tool, ledger, record and lessons (how many of the film's lessons were kept)"
           ]
         },
         {

@@ -153,5 +153,6 @@ review_checks() {
   if a=$(python3 "$ROOT/tools/ci/py/review_checks/critic_block.py" "$VH_BASH" "$ROOT" "$t/critic" </dev/null 2>&1)
   then ok "strategy review: skeleton by effort, bilingual wide and text-only pages and chat, empty blocks omitted, invalid shapes refused, and effort notes"
   else bad "strategy review: $a"; fi
+  if a=$(python3 "$ROOT/tools/ci/py/review_checks/self_edits.py" </dev/null 2>&1); then ok "$a"; else bad "what the agent changed itself: $a"; fi
   rm -rf "$t"
 }

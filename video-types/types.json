@@ -283,6 +283,29 @@
       "payoff": null,
       "experimental": false,
       "recipe_borrows": ["promo"]
+    },
+    {
+      "id": "creative",
+      "num": "13",
+      "doc": "video-types/13-creative-short.md",
+      "aliases": ["creative-short"],
+      "label": "创意短片，放手让模型自己做：3D 世界、一镜到底、动画小故事、实验片（自写页面，3D 加 --three）",
+      "default_engine": "page",
+      "engine_label": "page (ENGINE_README.md)",
+      "scaffold": "page",
+      "default_aspect": "16:9",
+      "allowed_aspects": ["16:9", "9:16", "1:1", "4:5", "3:4"],
+      "default_resolution": "1080p",
+      "allowed_resolutions": ["1080p", "4k"],
+      "frame_size": "1920x1080",
+      "fps": 30,
+      "default_watch": "desktop",
+      "default_pace": "normal",
+      "concept_card_packaging": false,
+      "requires_gate2": false,
+      "payoff": null,
+      "experimental": false,
+      "recipe_borrows": ["promo", "mv"]
     }
   ]
 }

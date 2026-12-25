@@ -573,6 +573,10 @@ def _normalize_round(d):
         decs.append(x)
     d["decisions"] = decs
     d["least_sure"] = [x if isinstance(x, dict) else {"id": "", "note": str(x)} for x in d.get("least_sure") or []]
+    if d.get("self_edits") is not None:
+        d["self_edits"] = [x if isinstance(x, dict) else {"id": "", "now": str(x)} for x in d["self_edits"] or []]
+    if isinstance(d.get("idea"), str):
+        d["idea"] = {"text": d["idea"]}
     for k in ("decided", "delegated", "assets", "appendix", "listen"):
         d[k] = d[k] if isinstance(d.get(k), list) else []
     d["appendix"] = [dict(a, html=render_md(a["text"])) if isinstance(a, dict) and isinstance(a.get("text"), str) else a
