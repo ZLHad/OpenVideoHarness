@@ -407,13 +407,13 @@ def outlived(project, st, left):
 
 
 def went_out(recorded, ended):
-    """The time before which the film had not gone out, in epoch seconds: the start of the day a 成片 line in REVIEW.md names (that
-    day's pages may be later than it), or, for a film from before the delivery record, the end of the day its files give. 0 when
-    nothing says: a final that passed its check, or an upload copy bin/vh deliver made, has not gone anywhere yet."""
+    """The time before which the film had not gone out, in epoch seconds: the start of the day a 成片 line in REVIEW.md names, or, for a
+    film from before the delivery record, of the day its files give (that day's pages may be later than it: a note of today on the
+    finished film can be about the page out now). 0 when nothing says: a final that passed its check, or an upload copy bin/vh
+    deliver made, has not gone anywhere yet."""
     try:
-        if recorded:
-            return datetime.fromisoformat(recorded[-1][0]).timestamp()
-        return datetime.fromisoformat(ended["date"]).timestamp() + 86400 if ended and ended["date"] else 0
+        day = recorded[-1][0] if recorded else ended["date"] if ended else None
+        return datetime.fromisoformat(day).timestamp() if day else 0
     except (TypeError, ValueError):
         return 0
 

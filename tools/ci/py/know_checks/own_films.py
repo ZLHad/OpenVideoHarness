@@ -56,7 +56,7 @@ def kinds_of(text):
 
 
 def main(tmp):
-    for kind, heads in {"works": ("Things that work", "好用的做法", "M+ what worked after two failures", "M+ 没用配方也成立的做法", "M+ 好用的做法（别用在竖屏）", "特别用心、好用的做法"),
+    for kind, heads in {"works": ("Things that work", "好用的做法", "M+ what worked after two failures", "M+ 没用配方也成立的做法", "M+ 好用的做法（别用在竖屏）", "特别用心、好用的做法", "VLM-critic 好用的做法", "What worked: LLM-written captions"),
                         "pitfall": ("What didn't work", "What won't work", "What can't work", "不好用的做法", "不太好用的", "不是很有效的", "踩过的坑", "M− 好用但太慢"),
                         "note": ("其他",)}.items():
         for h in heads:
@@ -118,6 +118,16 @@ def main(tmp):
     twin = renamed
     assert len(list(kept.parent.glob("*.md"))) == 2, list(kept.parent.iterdir())
     assert json.loads(vh("know", "--lessons", new, "--json"))["items"] == 3, "the two films' copies are not told apart"
+    # a film begun as a copy of another's folder has that one's id: it keeps a copy of its own, and the first one's stays
+    begun = tmp / "elsewhere" / "2026-03-01-begun-from-old"
+    shutil.copytree(old, begun)
+    (begun / "BRIEF.md").write_text("# BRIEF: 从旧片抄来的新片\n", encoding="utf-8")
+    (begun / "LESSONS.md").write_text("# LESSONS\n\n- 只属于抄来那支的一条\n", encoding="utf-8")
+    was = kept.read_bytes()
+    vh("strategy", "add", begun, rc=1)
+    assert kept.read_bytes() == was and "只属于抄来那支的一条" in (kept.parent / "2026-03-01-begun-from-old.md").read_text(encoding="utf-8"), list(kept.parent.iterdir())
+    (kept.parent / "2026-03-01-begun-from-old.md").unlink()
+    shutil.rmtree(begun)
     shutil.rmtree(twin)
     (kept.parent / "2026-01-01-old-2.md").unlink()
     # a type from the film: its settings, its skeleton without its content, what it taught; a valid pack bin/vh new starts from

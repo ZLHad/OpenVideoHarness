@@ -79,6 +79,21 @@ def main(p):
         (p / f).unlink()
     st, on, _ = status()
     assert st["deliver"] != "done" and on != "nobody", (st, on)
+    # a film from before the activity log and the delivery record: its lessons are written, its notes say when it was finalised. A page
+    # from before that day waits for no one; one sent now still does, whatever a note of today says of the finished film
+    for f in p.rglob("*"):
+        if f.is_file() and f.name not in ("BRIEF.md", "REVIEW.md", "LESSONS.md"):
+            f.unlink()
+    put("REVIEW.md", review, now - 6 * DAY)
+    page("1", now - 8 * DAY), page("3", now - 7 * DAY), page("1b", now - 6 * DAY)
+    put("NOTES.md", f"# NOTES\n\n[定稿 · out/final.mp4]（{day}）\n", now - 3 * DAY)
+    st, on, d = status()
+    assert (st["1"], st["deliver"], on) == ("done", "done", "nobody"), (st, on, d["now"])
+    page("1z", now - 60)
+    put("out/review/.current", "1z", now - 60)
+    put("NOTES.md", f"# NOTES\n\n[定稿 · out/final.mp4]（{day}）\n\n- {time.strftime('%Y-%m-%d', time.localtime(now))} 用户说：上次定稿的开头想重做，先看 1z 那页\n", now)
+    st, on, d = status()
+    assert st["1"] == "waiting_person" and on == "person", (st, on, d["now"])
     # a BRIEF that names no type (or one whose pack is not here): the next step is still said
     (p / "REVIEW.md").unlink(), (p / "BRIEF.md").write_text("# BRIEF: {片名}\n\n## Spec\n- Output: {尺寸}\n", encoding="utf-8")
     d = status()[2]
@@ -88,4 +103,4 @@ def main(p):
 with tempfile.TemporaryDirectory(prefix="ovh-delivered-") as d:
     main(Path(d).resolve())
 print("status: a page nobody answered waits for no one once the film went out, or once gate ③, sent after it, was passed; a page made later still waits, "
-      "and so does one after gate ③ while the final only passed its check or only has an upload copy; a film with no type named has its next step")
+      "and so does one after gate ③ while the final only passed its check or only has an upload copy, and an older film's remake page whatever its notes of today say; a film with no type named has its next step")

@@ -13,7 +13,7 @@ import identity, projects, video_types
 from speccheck import spec_line
 
 HEAD = re.compile(r"\A<!-- ovh-lessons (\{.*?\}) -->\n")
-MARK = re.compile(r"M([+−–-])")   # the template's own marks decide first
+MARK = re.compile(r"(?<![A-Za-z])M([+−–-])")   # the template's own marks decide first (not the M- of LLM-written)
 NOT_GOOD = re.compile(r"\b(?:did|do|does|was|is|wo|ca)n['’]?t\b|\b(?:did|do|does|was|is|will|can) ?not\b|\bnot work|不(?:太|是很|怎么|大)?(?:好用|管用|有效)|没(?:有)?效|无效", re.I)
 GOOD = re.compile(r"好用|有效|works?\b|what worked", re.I)
 BAD = re.compile(r"坑|教训|pitfall|went wrong", re.I)
@@ -89,11 +89,14 @@ def mine(project):
 
 
 def same(info, f, film):
-    """Whether the kept copy f, whose first line says info, is of film (mine()): by the id when both have one, else by the folder's
-    name and the film's title."""
+    """Whether the kept copy f, whose first line says info, is of film (mine()). Both have an id: the same one, and the folder's name or
+    the title too (a film started as a copy of another's folder has its id; one renamed or retitled is still itself). Else the
+    folder's name and the title."""
+    folder = (info.get("folder") or Path(f).stem) == film["folder"]
+    title = info.get("film") in (None, "", film["film"].replace("--", "—"))
     if info.get("id") and film["id"]:
-        return info["id"] == film["id"]
-    return (info.get("folder") or Path(f).stem) == film["folder"] and info.get("film") in (None, "", film["film"].replace("--", "—"))
+        return info["id"] == film["id"] and (folder or title)
+    return folder and title
 
 
 def films(skip=None):
