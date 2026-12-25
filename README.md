@@ -20,7 +20,7 @@ Plenty of tools can turn a sentence or two into a video. The hard part is doing 
 
 <sub>All made with it. A dozen films in a month, about 100 minutes in all; the longest runs 33 minutes in 4K.</sub>
 
-**12 video types · 43 styles · 5 engines · voice, music, sound effects and captions included · runs on your own computer · MIT**
+**13 video types · 43 styles · 5 engines · voice, music, sound effects and captions included · runs on your own computer · MIT**
 
 </div>
 
@@ -248,7 +248,7 @@ Four layers, and an agent reads only what the film at hand needs:
 
 | Layer | What's in it |
 |---|---|
-| **The router** | [CLAUDE.md](CLAUDE.md): which of the 12 video types this is, how much review it gets, who decides what, and the rules that never bend |
+| **The router** | [CLAUDE.md](CLAUDE.md): what the agent decides, what you decide and the rules that never bend, then which of the 13 video types this is and how much review it gets |
 | **The craft** | Docs an agent follows: [video types](video-types/), the [playbook](playbook/), [styles](styles/README.md), [recipes](recipes/README.md), [components](components/README.md), [case studies](cases/README.md) |
 | **The tools** | One CLI, `bin/vh`: from topic research to the upload copy ([what's in the box](#whats-in-the-box)) |
 | **The engines** | HyperFrames, canvas + Three.js, p5.brush, Manim and Blender, which it tells the agent how to use ([engines](#engines)) |
@@ -259,8 +259,8 @@ A film then goes like this:
 2. **Gate ①: direction and outline.** Two or three concept cards, each with a frame and a hook. Picking one settles the idea, the look and the hook together, before any code is written.
 3. **Storyboard.** Every shot lists what the viewer must take in, in order and for how long, with one keyframe per shot. When the film runs past about 90 seconds, is a heavy 3D render or calls a paid service, the agent stops here for you (gate ②); a short film's storyboard comes to you with the first draft.
 4. **Sound first.** Voiceover or music comes first; every word and beat is timed, and the picture hangs on those times.
-5. **Code, then check.** After each scene the agent tiles frames into a contact sheet and fixes it against the checklist, and measures the sound. A reviewer with a fresh context then scores the whole draft.
-6. **Gate ③: first draft.** You see the draft, its contact sheet, the scores and what the agent likes least. If you can't say what's wrong, it makes two or three versions of one passage for you to pick from.
+5. **Code, then improve.** After each scene the agent tiles frames into a contact sheet, checks it against the checklist and measures the sound. With the whole film in hand it remakes the weakest passage another way, keeps the better of the two, and goes on until a new try no longer wins. Only then does a reviewer with a fresh context score the draft.
+6. **Gate ③: first draft.** You see the draft, its contact sheet, the scores, what the agent changed on its own and what it likes least. If you can't say what's wrong, it makes two or three versions of one passage for you to pick from.
 7. **Final.** The final render goes through `bin/vh check`, and what went wrong goes into the project's `LESSONS.md`.
 
 A few rules never relax: every frame depends only on t; when there is sound, it sets the timing; the storyboard comes before code; numbers, quotes and paper details are copied from the source, and anything uncertain stays out; API keys stay in environment variables or Studio's Keychain settings, never in files.
@@ -278,6 +278,7 @@ Say what the film is about, who it's for and where it will be shown; a long brie
 | Product tutorial | "A 2-minute walk-through of my CLI tool from install to first run: rebuild the terminal typing and UI steps in code instead of screen recording." |
 | Paper talk | "Turn the core method of `papers/main.tex` into a 3-minute explainer; copy the paper's details exactly, English narration with Chinese subtitles." |
 | Archive film | "A 40-second countdown film cut from public-domain NASA launch footage, with every clip's licence on record." |
+| Creative short | "A 40-second 3D short called 'The last train', one unbroken move. The picture is up to you." |
 | Quick try | "A quick 15-second draft to see whether a cyber-glitch look suits my game trailer; don't ask me anything." |
 | Hands-on | "A 90-second explainer on how satellites avoid collisions, at the studio level. I'll choose the hook, the main character, the theme tune, the title and the cover; you decide the rest." |
 
@@ -407,7 +408,8 @@ The level sets how closely the agent checks its own work and how many review rou
 |---|---|---|---|
 | For | one line in, a finished film out | real videos where you want to decide at the gates | launches and flagship pieces, polished over rounds |
 | Stops for you | none | the concept and the first draft; the storyboard too for a long, 3D-heavy or paid film | as standard, with a 10–20 s sketch for each concept, and a full-length animatic when it stops at the storyboard |
-| Fresh-context review | none | one round, up to the three most important problems fixed | three to ten rounds; the five craft scores at 7 or above |
+| Improves its own cut first | the weakest spot | until another way no longer wins | as standard, with one more way tried for the opening, the key picture and the ending |
+| Fresh-context review | none | one round | two to ten rounds; the five craft scores at 7 or above |
 | A 30-second film takes about | 10–30 min | 1–2 h | 3 h or more |
 
 At every level: no invented facts, no sudden silence in a film with sound, no rapid flashing, type no smaller than the floor for the target screen, licences on record, and no paid call without a budget.

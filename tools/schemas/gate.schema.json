@@ -41,6 +41,8 @@
   "decisions": {"type": ["array", "null"], "items": {"$ref": "#/$defs/decision"}},
   "assets": {"type": ["array", "null"], "items": {"$ref": "#/$defs/asset"}},
   "least_sure": {"type": ["array", "null"], "items": {"anyOf": [{"type": "object", "properties": {"id": {"$ref": "#/$defs/text"}, "note": {"$ref": "#/$defs/text"}}}, {"$ref": "#/$defs/text"}]}},
+  "self_edits": {"type": ["array", "null"], "items": {"anyOf": [{"type": "object", "properties": {"id": {"$ref": "#/$defs/text"}, "t": {"$ref": "#/$defs/seconds"}, "t1": {"$ref": "#/$defs/seconds"}, "was": {"$ref": "#/$defs/text"}, "now": {"$ref": "#/$defs/text"}, "before": {"$ref": "#/$defs/text"}, "after": {"$ref": "#/$defs/text"}}}, {"$ref": "#/$defs/text"}]}, "description": "What the agent changed on its own before showing the film."},
+  "idea": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/text"}, {"type": "object", "required": ["text"], "properties": {"text": {"$ref": "#/$defs/text"}, "cost": {"$ref": "#/$defs/text"}, "path": {"$ref": "#/$defs/text"}}}], "description": "One thing nobody asked for, shown beside the film as asked."},
   "segments": {"type": ["array", "null"], "items": {"$ref": "#/$defs/segment"}},
   "appendix": {"type": ["array", "null"], "items": {"type": "object", "properties": {"title": {"$ref": "#/$defs/text"}, "text": {"$ref": "#/$defs/text"}, "path": {"$ref": "#/$defs/text"}}}},
   "listen": {"type": "array", "items": {"type": "object", "required": ["t"]}},

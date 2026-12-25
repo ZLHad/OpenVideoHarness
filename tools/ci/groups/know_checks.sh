@@ -10,7 +10,7 @@ know_checks() {   # bin/vh know: the index of recipes, styles and the sections r
   # a component from its slots.json (lib/ and LICENSES/ are not components) and a section by its own tags, in a small tree
   # of their own (main has no components/ yet); then the sections tagged in the playbook, found by their tags
   mkdir -p "$t/tree/tools/schemas" "$t/tree/styles" "$t/tree/playbook" "$t/tree/video-types" "$t/tree/components/page-turn" "$t/tree/components/lib" "$t/tree/components/LICENSES"
-  cp tools/know.py tools/readpath.py tools/video_types.py tools/pack_roots.py tools/ovh_filelock.py tools/platform_env.py tools/schemalite.py "$t/tree/tools/"
+  cp tools/know.py tools/readpath.py tools/lessons.py tools/projects.py tools/activity.py tools/procutil.py tools/identity.py tools/jsonerr.py tools/speccheck.py tools/video_types.py tools/pack_roots.py tools/ovh_filelock.py tools/platform_env.py tools/schemalite.py "$t/tree/tools/"
   cp tools/schemas/pack.schema.json tools/schemas/types.schema.json "$t/tree/tools/schemas/"
   cp video-types/types.json "$t/tree/video-types/"
   for x in video-types/*.md; do : > "$t/tree/$x"; done
@@ -85,5 +85,6 @@ know_checks() {   # bin/vh know: the index of recipes, styles and the sections r
   if python3 "$ROOT/tools/ci/py/know_checks/know_shot_card.py" "$a" "$b" </dev/null && grep -q "shot card" <<<"$c"
   then ok "know: 镜头卡 finds playbook/05's shot card, 光晕 色散 收尾 finds playbook/08's finishing pass and film-finish; image gen -h names the shot card"
   else bad "know, the film-craft sections: $(printf '%s' "$a" | head -c 300) | $(printf '%s' "$b" | head -c 300)"; fi
+  if a=$(python3 "$ROOT/tools/ci/py/know_checks/own_films.py" "$VH_BASH" 2>&1 </dev/null); then ok "$a"; else bad "what the person's own films give the next one: $a"; fi
   rm -rf "$t"
 }

@@ -2,7 +2,7 @@
 written over its example, the BRIEF's size put back to a blank, and what the check's record says.
 
 usage: template_film.py scaffold <file>                            the shape hyperframes init 0.8.202 writes: one heading "Title"
-       template_film.py write <project> <page|canvas|hf> [--keep-marker]   the example changed; the marker line gone unless kept
+       template_film.py write <project> <page|three|canvas|hf> [--keep-marker]   the example changed; the marker line gone unless kept
        template_film.py brief <project>                            the BRIEF's Output size back to {W}x{H}
        template_film.py record <check.json>                        "<verdict> <what,…> <file,…>" of its check.template findings
 """
@@ -38,6 +38,7 @@ SCAFFOLD = """<!doctype html>
 """
 CHANGE = {   # the file of the film, and one change that makes it the film's own
     "page": ("film.html", 'ctx.fillStyle = "#7f7f7f"', 'ctx.fillStyle = "#335577"'),
+    "three": ("film.html", 'color: "#b8b8b8"', 'color: "#aa3322"'),
     "canvas": ("src/50-shots.js", 'title: "挂在字上"', 'title: "第一章"'),
     "hf": ("index.html", ">Title</h1>", ">第一句</h1>"),
 }

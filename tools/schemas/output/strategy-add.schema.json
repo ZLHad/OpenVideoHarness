@@ -9,6 +9,7 @@
   "version": {"enum": [1]},
   "tool": {"enum": ["bin/vh strategy"]},
   "ledger": {"type": "string", "description": "Absolute directory containing ledger.jsonl."},
+  "lessons": {"type": "integer", "description": "How many of the film's lessons (LESSONS.md) were kept in <ledger>/lessons/ (interface 20)."},
   "record": {
    "type": "object",
    "required": ["v", "id", "added_at", "axes"],

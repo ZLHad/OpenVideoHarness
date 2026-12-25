@@ -46,6 +46,7 @@
 |---|---|
 | `ovh pack list [--kind KIND] [--project DIR]` | 查看各包的来源、内容数量、覆盖关系、同层冲突和问题。 |
 | `ovh pack init DIR --id @scope/name` | 生成草稿清单和各类别的起步文件。 |
+| `ovh pack init DIR --id @scope/name --kind types --from <project>` | 从一支做好的片子起草一个自己的片型。 |
 | `ovh pack check DIR` | 验证清单、许可、文件大小和内容。 |
 | `ovh pack add DIR [--link] [--force]` | 检查后安装一份本地拷贝，或用 `--link` 登记原文件夹。覆盖相同版本或已有链接时加 `--force`。 |
 | `ovh pack remove ID` | 有链接则撤销登记，并报告是否还有已安装的副本。无链接时卸载该 ID 的所有安装版本。随 Core 分发的包是只读的。 |
@@ -129,6 +130,20 @@ ovh pack add ./field-notes --link
 用 `ovh pack add DIR --link` 登记后，`ovh types` 会列出带包名的类型，`ovh new demo-explainer sample` 或 `ovh new @example/field-notes:demo-explainer sample` 都可建项目。BRIEF 引用 `@example/field-notes:types/demo-explainer/TYPE.md`，`ovh status --json` 在 `project.type_doc` 中报告该引用。可用 `ovh know --show` 读取引用指向的文档。项目级的包在该项目的上下文中解析。
 
 `ovh types --json` 列出类型定义、来源层 `layer`、包 ID `pack`、全名 `full_name`、文档引用 `reference`、文档路径 `path` 和被盖过的来源 `overrides`。短名和别名按五层规则解析，内置编号和 BRIEF 中已有的内置文档引用仍指向 Core。
+
+### 把做好的一支变成片型
+
+同一类片子要接着做，就让做好的那一支起草：
+
+```bash
+ovh pack init ./my-types --id @me/night-story --kind types --name "夜晚小故事" --from <project>
+ovh pack check ./my-types
+ovh pack add ./my-types --link
+```
+
+`type.json` 取那支片子的画幅、帧率、分辨率、在哪看、节奏、引擎和要不要单独审分镜。`TYPE.md` 写进大纲的骨架（段落作用和占比，不带内容）、用过的配方、组件和音效、风格、`LESSONS.md` 里好用的做法和踩过的坑、验收条目，以及原来那份类型文档的引用。原片只读。
+
+生成的是草稿。把只属于那一支的删掉，剩下的写短，再登记。以后 `ovh new night-story <slug>` 就从它开工，用不用、改哪里照旧由当时的片子决定。
 
 ## 录音音效
 

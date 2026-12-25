@@ -9,7 +9,7 @@ exit status: 0 nothing of the template left (or nothing to look at), 1 something
 
 Three things count, each a finding of its own:
   page    a file of the film is the engine's example, byte for byte (the frame size bin/vh new writes aside, and the marker
-          line below): engines/page/template/film.html, canvas-film's src/50-shots.js, ClaudeAnimationBase's
+          line below): engines/page/template/film.html or film-three.html, canvas-film's src/50-shots.js, ClaudeAnimationBase's
           src/scenes/demo.js while the page loads it; for HyperFrames, the scaffold's composition, its one heading "Title"
   marker  a file of the film still carries OVH:PLACEHOLDER, the one marker every engine's example puts in the part to
           replace (bin/vh hf-init writes it into HyperFrames' scaffold): deleting that line is part of replacing the example
@@ -32,6 +32,7 @@ MARKER = "OVH:PLACEHOLDER"
 # each engine's example of a film: what a project gets from bin/vh new until it is replaced
 EXAMPLES = {
     "page": ROOT / "engines/page/template/film.html",
+    "page, 3D": ROOT / "engines/page/template/film-three.html",
     "canvas-film": ROOT / "engines/canvas-film/template/src/50-shots.js",
     "ClaudeAnimationBase": ROOT / "engines/ClaudeAnimationBase/src/scenes/demo.js",
 }

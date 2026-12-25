@@ -61,7 +61,7 @@ def aliases():
 def project_checks(cli, tmp, pack_dir):
     run(cli, "pack", "add", pack_dir, "--link", "--force")
     listing = json.loads(run(cli, "types", "--json"))
-    assert len(listing) == 13 and QUALIFIED in run(cli, "types"), listing
+    assert len(listing) == 14 and QUALIFIED in run(cli, "types"), listing
     item = next(t for t in listing if t["full_name"] == QUALIFIED)
     assert item["reference"] == REFERENCE and item["path"] == (pack_dir / "types" / NAME / "TYPE.md").as_posix(), item
     result = json.loads(run(cli, "new", NAME, "sample", "--effort", "quick", "--dir", tmp, "--json"))
@@ -104,14 +104,14 @@ def main():
             kind = json.loads((ROOT / "tools/schemas/fixtures/types.good-pack.json").read_text(encoding="utf-8"))
             kind["label"] = "A pack's label with $(false) and `false`"
             kind["brief_intro"] = ["The pack's own note."]
-            kind["num"] = "13"
+            kind["num"] = "98"
             type_file = pack(linked, kind)
             project_checks(native, tmp / "native", linked)
             if os.name != "nt":
                 bash = [os.environ.get("VH_BASH", "bash"), str(ROOT / "bin/vh")]
                 project_checks(bash, tmp / "bash", linked)
             entry = json.loads(run(loader, "get", QUALIFIED, "--json"))
-            for word in (NAME, "13", "demo", QUALIFIED, REFERENCE):
+            for word in (NAME, "98", "demo", QUALIFIED, REFERENCE):
                 assert video_types.resolve(word) == entry, word
             assert video_types.resolve("short") == core and video_types.resolve("02") == core
             assert [r for r in video_types.visible() if r["layer"] == "builtin"] == [dict(t, overrides=[]) for t in video_types.core_types()]

@@ -210,6 +210,23 @@ code,kbd,samp,pre,.kbd,.cmd,.hint{text-transform:none;letter-spacing:normal}   /
 .g-marks .id{color:var(--ink);margin-right:6px;font-family:var(--mono);font-size:var(--fs-label)}
 .g-marks li.on{color:var(--ink)}
 
+/* what the agent changed on its own (was → now, the two side by side when both are given), and its one unasked idea */
+.g-edits ul{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.g-edits li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--rule);font-size:var(--fs-small);align-items:baseline}
+.g-edits li:first-child{border-top:0}
+.g-edits li>div:only-child{grid-column:1/-1}
+.g-edits .at{font:var(--fs-label) var(--mono);color:var(--agent);text-align:left;border:0;background:none;padding:0;cursor:pointer;white-space:nowrap}
+.g-edits .at.static{cursor:default}
+.g-edits p{margin:0 0 2px;line-height:1.55}
+.g-edits .was{color:var(--ink-3)}.g-edits .now{color:var(--ink)}
+.g-edits .k{color:var(--ink-3);margin-right:8px;font-size:var(--fs-label)}
+.g-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
+.g-idea{border:1px dashed var(--rule-2);border-radius:var(--r-card);padding:12px 14px;display:grid;gap:8px}
+.g-idea .g-h{margin:0;flex-wrap:wrap;gap:4px 10px}
+.g-idea .g-h .meta{color:var(--ink-3);font-weight:400;text-transform:none;letter-spacing:normal}
+.g-idea p{margin:0;font-size:var(--fs-small);line-height:1.55;color:var(--ink)}
+.g-idea figure,.g-idea .player{max-width:min(100%,460px)}   /* a thing to consider, never bigger than the film it comes with */
+
 /* the static page's player: the picture, a bar under it (never over the picture), the ruler as its progress bar */
 .player{display:grid;gap:0}
 .player .well{cursor:pointer;aspect-ratio:var(--ar,16/9);max-height:max(260px,calc(100vh - 360px))}

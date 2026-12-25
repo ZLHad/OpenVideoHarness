@@ -22,7 +22,8 @@ plan and why (--json: stops). Each has a state:
                   bin/vh render and check do: a decision and the person's words in a gate ① section (record.concept is
                   what its 定了 line says; DECISIONS.md's concept row is not asked for, an older project's is read)
   skipped         Effort quick (no page of its own, and the Director line does not ask for this stop, by stop= or x=own), or
-                  waived in the user's own words in REVIEW.md
+                  waived in the user's own words in REVIEW.md; or its page was still unanswered when the
+                  film went out or gate ③, after it, was passed (outlived)
   waiting_person  its page is out (bin/vh gate made it: a gate JSON not sent yet is not, nor a page whose last run bin/vh gate
                   refused, exit 1, for it sent nothing), it is this round (out/review/.current), and nothing has come back for it yet
   waiting_agent   the person submitted on the desk and no agent has it yet, or an agent has it and REVIEW.md has no
@@ -66,11 +67,13 @@ line: the BRIEF's Stops line or null, costly: why gate ② is in it, kept: gates
 (with --json, the error's shape: tools/jsonerr.py).
 """
 import glob, json, os, platform, re, shlex, sys, time
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 import activity, checkrec as C, engine_cache, gatecheck as G, hf_browser, identity, jsonerr, proxy as P, review as R, versions as V   # noqa: E402,E401
 import project_reader as reader, review_feedback as F, standing, video_types   # noqa: E402,E401
+from lessons import any_from_others   # noqa: E402
 from speccheck import output_blanks, spec_line   # noqa: E402
 
 ORDER = ["1", "E0", "E1", "2", "E2", "E3", "E4", "3", "E5"]
@@ -88,7 +91,7 @@ R_STOPS, R_READS = "playbook/01-pipeline.md#每处交什么", "playbook/01-pipel
 R_RECORD = "templates/REVIEW.md"   # how a stop goes on record
 R_SAID = "playbook/01-pipeline.md#交付前"   # before the delivery: what the person said, line by line against the film
 R_IDEAS, R_CARDS = "playbook/12-ideation.md#3.", "playbook/12-ideation.md#7."
-R_FRAMES, R_PHONE, R_SILENT, R_BUDGET = (f"playbook/02-verification.md#{x}" for x in ("各引擎的取帧命令", "手机测试", "静默失败", "预算"))
+R_FRAMES, R_PHONE, R_SILENT, R_BUDGET, R_BETTER = (f"playbook/02-verification.md#{x}" for x in ("各引擎的取帧命令", "手机测试", "静默失败", "预算", "自己先改到不再更好"))
 R_PURE, R_COLOUR, R_AUDIO_QA, R_FACTS, R_PITFALLS = (f"playbook/02-verification.md#{x}" for x in ("确定性", "色彩标签", "音频 QA", "事实核查", "已知的坑"))
 R_SCORES, R_LAYERS, R_QUICK = "templates/TASTE_CHECKLIST.md#打分层", "playbook/02-verification.md#七层检查", "playbook/quick.md"
 R_NARRATIVE, R_SOUND, R_HF, R_MANIM = "playbook/09-narrative.md#5. 长片", "playbook/04-audio.md#常用命令", "engines/README.md#HyperFrames", "engines/README.md#Manim CE"
@@ -98,7 +101,7 @@ R_4K = "engines/README.md#出 4K"   # read only for a film delivered in 4K (the 
 R_TYPE = "playbook/03-motion-design.md#4."   # the text-size floors by Watch on (a floor at every effort), read where the BRIEF is filled
 ENGINE_KEYS = {"hyperframes": "hf", "manim": "manim", "claude-animation": "p5", "canvas-film": "canvas", "page": "page"}
 OWN_STOP = G.OWN_STOP   # what a Director line can keep for the person (x=own), and its stop (tools/gatecheck.py)
-READS = (R_PAGE, R_STOPS, R_READS, R_RECORD, R_SAID, R_DIRECTOR, R_ANIMATIC, R_LONG, R_LOOKDEV, R_ROLES, R_IDEAS, R_CARDS, R_FRAMES, R_PHONE, R_SILENT, R_BUDGET, R_PURE, R_COLOUR, R_AUDIO_QA, R_FACTS,
+READS = (R_PAGE, R_STOPS, R_READS, R_RECORD, R_SAID, R_DIRECTOR, R_ANIMATIC, R_LONG, R_LOOKDEV, R_ROLES, R_IDEAS, R_CARDS, R_FRAMES, R_PHONE, R_SILENT, R_BUDGET, R_BETTER, R_PURE, R_COLOUR, R_AUDIO_QA, R_FACTS,
          R_PITFALLS, R_SCORES, R_LAYERS, R_QUICK, R_NARRATIVE, R_SOUND, R_HF, R_MANIM, R_CANVAS, R_OWN_PAGE, R_HANDDRAWN, R_EDIT, R_EDITING, R_4K, R_TYPE)
 
 
@@ -386,6 +389,35 @@ def legacy_end(project):
     return {"date": max(dates) if dates else None, "films": films}
 
 
+def outlived(project, st, left):
+    """The stops whose page still asks though the film is past it: an earlier round nobody answered waits for no one then. Past
+    it for certain: the page is older than the day the film went out (left: went_out's time), or it is a stop before gate ③ and
+    older than the page of gate ③ the person passed. Settled in place, with the reason in the note; a page made later (a
+    remake) keeps waiting."""
+    g3 = next((s for s in st if s["id"] == "3" and s["state"] == "done" and s["page"]), None)
+    passed = (project / g3["page"]).stat().st_mtime if g3 and (project / g3["page"]).is_file() else 0
+    for s in st:
+        page = project / s["page"] if s["page"] else None
+        if s["state"] != "waiting_person" or page is None or not page.is_file():
+            continue
+        before_3 = s["id"] in ORDER and ORDER.index(s["id"]) < ORDER.index("3")
+        if page.stat().st_mtime < max(left, passed if before_3 else 0):
+            s["state"] = "done" if (s["record"] or {}).get("decided") else "skipped"
+            s["note"] = f"page {s['pages'][-1] if s['pages'] else s['id']} was not answered before the film went out"
+
+
+def went_out(recorded, ended):
+    """The time before which the film had not gone out, in epoch seconds: the start of the day a 成片 line in REVIEW.md names (that
+    day's pages may be later than it), or, for a film from before the delivery record, the end of the day its files give. 0 when
+    nothing says: a final that passed its check, or an upload copy bin/vh deliver made, has not gone anywhere yet."""
+    try:
+        if recorded:
+            return datetime.fromisoformat(recorded[-1][0]).timestamp()
+        return datetime.fromisoformat(ended["date"]).timestamp() + 86400 if ended and ended["date"] else 0
+    except (TypeError, ValueError):
+        return 0
+
+
 def film_changed(r, st):
     """Is the film (st: its os.stat) other than the one the check record r was made of? By the size and mtime_ns the record
     kept (a film put back with an old modification time differs in one of them); a record from before those: the film is
@@ -630,6 +662,7 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
     doc = kind.get("reference")
     opening = video_types.opening_sections(doc, quick)
     type_reads = [f"{doc}#{section}" for section in opening] if doc and opening else [doc]
+    page_doc = doc if kind.get("default_engine") == "page" else None   # a type made for a page of its own: its doc goes with the page's card
     long_film = kind.get("long_form", False)
     m = re.search(r"(\d+)\s*s\b", proj["spec"].get("Output") or "")
     if m and int(m.group(1)) > 180:
@@ -712,7 +745,7 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
         """what, with the {…} the files it names still have in front of it; for the BRIEF, the blanks of its Output line, which
         bin/vh check holds the film to."""
         blank = output_blanks(proj["spec"].get("Output"))
-        return ", ".join(f"fill {n} ({left[n]} {{…}} left" + (f"; its Output line's {', '.join(blank)} too: bin/vh check holds the film to that line" if n == "BRIEF.md" and blank else "") + ")"
+        return ", ".join(f"fill {n} ({left[n]} {{…}} left: fill what this film uses, delete the lines it does not" + (f"; its Output line's {', '.join(blank)} too: bin/vh check holds the film to that line" if n == "BRIEF.md" and blank else "") + ")"
                          for n in what if n in left)
 
     def first_scenes():
@@ -721,6 +754,8 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
         if kind.get("scaffold") == "edit-list" and not (project / "edit.json").is_file():
             return ("write the cut as edit.json" if footage_edit(proj) else "write the photos and clips in their order as edit.json") + " (engines/EDIT.md), look at its frames, then render a draft" + chrome
         return "write the scenes, look at their frames, then render a draft" + chrome
+
+    taught = [f"bin/vh know --lessons {p}"] if any_from_others(project) else []   # what the person's earlier films found, once the direction is set
 
     two_stop = not quick and not any(x["id"] == "2" for x in st)   # no storyboard stop: show it on gate ③'s page
 
@@ -759,7 +794,7 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
                                                          "the user's own words already settle the concept: no cards, "
                                                          "their words and 定了 under 关卡 ① in REVIEW.md, one message that says what you will make and where it stops, and carry on); "
                                                          "bin/vh gate's message tells the person where this film stops", say) if x),
-                   cmds, ([R_OWN_PAGE, R_TYPE, None if quick else R_CARDS] if own_page else
+                   cmds, ([page_doc, R_OWN_PAGE, R_TYPE, None if quick else R_CARDS] if own_page else
                           [R_QUICK if quick else None, *type_reads, R_TYPE, R_IDEAS, R_CARDS])
                    + [None if quick else R_STOPS, None if quick else R_DIRECTOR, R_PAGE, None if own_page else R_FRAMES])
     if key == "2":
@@ -770,7 +805,7 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
         if fstate == "none":
             plan_first = "the shots and their reads in STORYBOARD.md or shots.json before the scenes (no stop for it: the person sees it on gate ③'s page)" if two_stop else ""
             return out("agent", busy + "; ".join(x for x in (fill(["BRIEF.md"]) if quick else fill(["STYLE.md", "STORYBOARD.md"]) if two_stop else "", plan_first, first_scenes()) if x),
-                       [engine_setup(project, proj), frame_cmd(project, proj), render_cmd(project, proj, False)],
+                       [*taught, engine_setup(project, proj), frame_cmd(project, proj), render_cmd(project, proj, False)],
                        [*engine_docs(project, proj), R_READS if two_stop else None, None if own_page else R_FRAMES, *writing, R_LONG if long_film else None])
         if fstate in ("unchecked", "stale"):
             return out("agent", busy + f"check {named} and look at its contact sheet", check + [f"bin/vh sheet {p}/{film}"], [R_BUDGET, R_FRAMES, R_PHONE, R_SILENT])
@@ -780,8 +815,8 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
         if quick:   # no reviewer here: only what the person kept
             return out("agent", busy + f"put {mine or 'what they asked to see'} to the person beside {film}; {say}", cmds, [R_PAGE])
         board = "; the storyboard goes on this page too, each shot passed unless the person says otherwise (bin/vh storyboard draws a frame a shot, and the page includes it)" if two_stop else ""
-        return out("agent", busy + f"a fresh reviewer scores {film}, fix the worst of it (at most 3 places), write down what you like least{board}; {say}",
-                   ([f"bin/vh storyboard {p}"] if two_stop else []) + cmds, [R_SCORES, R_LAYERS, R_STOPS, R_PAGE])
+        return out("agent", busy + f"look at {film} as its audience: remake the weakest passage another way, keep the better one, and again until a new try no longer wins; then a fresh reviewer scores it and you fix what is worth fixing; on the page, what you changed yourself and what you like least{board}; {say}",
+                   ([f"bin/vh storyboard {p}"] if two_stop else []) + cmds, [R_BETTER, R_SCORES, R_LAYERS, R_STOPS, R_PAGE])
     if s["kind"] != "deliver":
         say, cmds = page()
         return out("agent", busy + f"prepare {s['name']}{f' for {mine}' if mine else ''}, a stop the director mode asks for; {say}", cmds, [R_DIRECTOR, R_LOOKDEV if key == "E0" else None, R_PAGE])
@@ -793,7 +828,7 @@ def next_step(project, proj, st, paused, no_record, working, by_video, unread=()
         return out("agent", busy + "; ".join(x for x in (fill(["BRIEF.md"]), f"{ideas}; a short storyboard table, then {first_scenes()}" if quick else final, unset) if x),
                    [effort if quick else None, engine_setup(project, proj) or later, frame_cmd(project, proj) if left_t and not quick else None,
                     render_cmd(project, proj, not quick and not left_t)],
-                   ([*engine_docs(project, proj), R_TYPE, R_PHONE] if own_page else [R_QUICK, *type_reads, R_TYPE, *engine_docs(project, proj), R_PHONE]) if quick
+                   ([page_doc, *engine_docs(project, proj), R_TYPE, R_PHONE] if own_page else [R_QUICK, *type_reads, R_TYPE, *engine_docs(project, proj), R_PHONE]) if quick
                    else [*engine_docs(project, proj), None if own_page else R_FRAMES, *writing])
     if fstate in ("unchecked", "stale"):
         return out("agent", busy + f"check {named}" + (" and look at its contact sheet" if not is_final(film) else ""),
@@ -982,6 +1017,8 @@ def collect(project, now=None, light=False):
         deliver["note"] = f"{again['master']} changed after bin/vh deliver made {again['output']} from it: that copy is the earlier film" if again and g3_through \
             else what if deliver["state"] == "done" else f"{what} (no REVIEW.md says whether gate ③ was passed)" if no_record \
             else f"{what}, but gate ③ is not decided yet: the delivery counts once it is"
+        if deliver["state"] == "done" and not (proposal and proposal["state"] == "waiting"):
+            outlived(project, st, went_out(recorded, ended))
     st.append(deliver)
     # the activity log: what runs now (and who is only waiting), and the last runs
     runs, _ = activity.runs(activity.read(project), now)

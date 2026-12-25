@@ -1,0 +1,125 @@
+<!doctype html>
+<!-- A 3D film with no engine: this page is the whole film, drawn with the three.js beside it (three/, r186, pinned). The
+     one thing it keeps is the page contract, window.film (engines/CONTRACT.md). The world, its materials, its light and the
+     camera are yours; engines/page/README.md (ENGINE_README.md in a project) says what the harness gives a page like this. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>film</title>
+<style>
+  html, body { margin: 0; overflow: hidden; background: #000; }
+  canvas { position: absolute; inset: 0; display: block; width: 100vw; height: 100vh; }
+</style>
+<script type="importmap">{ "imports": { "three": "./three/build/three.module.js", "three/addons/": "./three/addons/" } }</script>
+</head>
+<body>
+<canvas id="world"></canvas>
+<canvas id="ink"></canvas>
+<script type="module">
+import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+// Also in three/addons/: postprocessing/ UnrealBloomPass, BokehPass (depth of field), GTAOPass (contact shade), ShaderPass ·
+// geometries/ RoundedBoxGeometry, ParametricGeometry · math/ ImprovedNoise, SimplexNoise, MeshSurfaceSampler ·
+// objects/ Sky, Reflector · loaders/ GLTFLoader, HDRLoader, EXRLoader. Any other addon: the same version's (three/NOTICE.md).
+
+// ── the frame: bin/vh new writes W and H from the BRIEF's Output line; 4K is this same page rendered at --dpr 2 ──
+const W = 1920, H = 1080, FPS = 30, DURATION = 10;
+const DPR = window.devicePixelRatio || 1;
+const PX = [Math.round(W * DPR), Math.round(H * DPR)];
+const inkCanvas = document.getElementById("ink");
+[inkCanvas.width, inkCanvas.height] = PX;
+const ink = inkCanvas.getContext("2d");   // type over the world, sharp at any size; type can stand in the world too
+
+// ── a few pure helpers; components/lib/core.js has many more (bin/vh components add <project> <name> copies it in) ──
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, u) => a + (b - a) * u;
+const seg = (t, a, b) => clamp((t - a) / (b - a));   // 0 until a, 1 from b on
+const easeInOut = (u) => { u = clamp(u); return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2; };
+const hash = (i) => {   // a number in [0, 1) that only i decides: the randomness a frame may use (never Math.random)
+  let x = Math.imul((i | 0) ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+};
+
+// ── time as data: with narration, bin/vh tts writes audio/timeline.<lang>.json, every line and word in seconds.
+// Load it in ready() below; then at("a2", "看不到") is when those words start, at("a2", "看不到", "end") when they end.
+// Picture that follows the voice takes its times from here, never from seconds typed by hand (hard rule 2).
+let TL = null;
+const letters = (s) => String(s).normalize("NFKC").replace(/[\s\p{P}\p{S}]/gu, "").toLowerCase();
+function at(lineId, text, edge = "start") {
+  const line = TL && TL.segments.find((s) => s.id === lineId);
+  if (!line) throw new Error(`at(): no line "${lineId}" in the narration timeline (load it in ready)`);
+  const L = [];   // every letter of the line, with the word it belongs to
+  for (const w of line.words) for (const ch of letters(w.w)) L.push({ ch, w });
+  const want = letters(text), k = want ? L.map((x) => x.ch).join("").indexOf(want) : -1;
+  if (k < 0) throw new Error(`at(): "${text}" is not in line ${lineId} (${line.text})`);
+  return edge === "end" ? L[k + want.length - 1].w.end : L[k].w.start;
+}
+
+// ── the world: built once, here and in ready(). A frame may move what is here; it never adds, removes or remembers. ──
+const canvas = document.getElementById("world");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(1);
+renderer.setSize(PX[0], PX[1], false);
+renderer.toneMapping = THREE.AgXToneMapping;   // OutputPass applies it, with the exposure below
+renderer.toneMappingExposure = 1;
+renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, W / H, 0.05, 500);   // metres
+const target = new THREE.WebGLRenderTarget(PX[0], PX[1], { type: THREE.HalfFloatType, samples: 4 });   // HDR, 4× edges
+const composer = new EffectComposer(renderer, target);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new OutputPass());   // stays last: effects go before it, in linear light
+
+// a neutral studio, so the first thing built already sits in light: replace it with the film's own
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.background = new THREE.Color("#7f7f7f");
+scene.environmentIntensity = 0.5;
+const key = new THREE.DirectionalLight("#ffffff", 3);
+key.position.set(-4, 5, 2); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 6;
+key.shadow.normalBias = 0.02;
+scene.add(key);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: "#8a8a8a", roughness: 0.9 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+const thing = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshPhysicalMaterial({ color: "#b8b8b8", roughness: 0.45 }));
+thing.castShadow = true;
+scene.add(floor, thing);
+
+// ── the film: one pure function of t. Everything in here is a placeholder to replace. ──
+// Set each thing that moves from t, every frame: thing.rotation.y = t * 0.4, never += . Crowds, particles, cloth and
+// water too: a position worked out from hash(i) and t, or a simulation run once in ready() and read back by frame.
+// OVH:PLACEHOLDER: bin/vh check fails the film while this line is here; delete it once frame() draws the film
+function frame(t) {
+  const a = 0.5 + t * 0.12;
+  camera.position.set(Math.sin(a) * 6, 2.1, Math.cos(a) * 6);
+  camera.lookAt(0, 0.6, 0);
+  thing.position.set(0, 0.5, 0);
+  thing.rotation.set(0, t * 0.4, 0);
+  composer.render(0);
+
+  ink.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ink.clearRect(0, 0, W, H);
+  ink.font = `${Math.round(H / 24)}px sans-serif`; ink.textAlign = "center"; ink.textBaseline = "middle";
+  ink.fillStyle = "#1f1f1f";
+  ink.fillText(`film.html · three.js r${THREE.REVISION} · t = ${t.toFixed(2)} s`, W / 2, H * 0.92);
+}
+
+window.film = {
+  frame, duration: DURATION, width: W, height: H, fps: FPS,
+  ready: async () => {
+    // Load fonts, pictures, models and data here; the host draws only after this resolves. A web font: each face by
+    // name, document.fonts.load("700 80px Name"). A model: await new GLTFLoader().loadAsync("assets/x.glb").
+    // Narration, when the film has it: TL = await (await fetch("audio/timeline.zh.json")).json();
+    await renderer.compileAsync(scene, camera);
+    frame(0);   // everything three.js builds the first time it draws (shadow maps, effect targets) is built here
+  },
+  texts: [],   // [{text, start, end}]: each text a viewer must read, from fully shown to gone (bin/vh readcheck, textcheck)
+  shots: [],   // [{id, start, end, reads}]: optional, the shots in seconds (bin/vh storyboard draws one frame a shot)
+};
+</script>
+</body>
+</html>

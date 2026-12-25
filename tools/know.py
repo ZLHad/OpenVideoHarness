@@ -2,7 +2,8 @@
 before: a few recipes (and components), a style, a section of the playbook (or a type doc, an engine doc), a case.
 It answers "what do we have for this" without reading the documents first; the must-read list is not changed by it.
 
-usage: bin/vh know <words…> [--kind recipe,component,style,doc,case] [-n N] [--json]
+usage: bin/vh know <words…> [--kind recipe,component,style,doc,case,lesson] [-n N] [--json]
+       bin/vh know --lessons <project> [-n N] [--json]
        bin/vh know --index [--json]
        bin/vh know --show "<file.md>#<section>" [--json]  (packs: "@namespace/pack:taste/file.md#<section>" or
                                                                "@namespace/pack:domains/file.md#<section>")
@@ -17,19 +18,23 @@ usage: bin/vh know <words…> [--kind recipe,component,style,doc,case] [-n N] [-
               and cases/*.md, plus taste and domains pack documents, cut where tools/readpath.py cuts them
               (readpath.outline). A section, a recipe or a card can carry tags of its own in a comment, for the words
               a seeker uses that its text lacks: <!-- know: 翻页,
-              纸面 -->
+              纸面 -->. And the person's own lessons: each top-level bullet of the LESSONS.md of their earlier films
+              (tools/lessons.py), which stay on this machine
   matching    the words as they are written: Latin words in lower case, Chinese as pairs of characters (章节进度条:
               章节 节进 进度 度条), scored BM25 over each unit's title and tags (×3), its one-line summary (×2) and its
               text (×1), weighed by how many of the words it has, with a bonus for a word found whole in the title or
               tags. No vectors, no model
-  answer      by kind, best first: up to 3 recipes, 2 components, 1 style, 1 doc section, 1 case (-n N: N of each;
+  answer      by kind, best first: up to 3 recipes, 2 components, 1 style, 1 doc section, 1 case, 2 lessons (-n N: N of each;
               --kind: only these kinds, 5 of each unless -n), each with half the words or more; a kind that has none
-              shows its best one, marked partial. Each: where (file:line), its title, its summary, the words that
+              shows its best one, marked partial (not lessons). Each: where (file:line), its title, its summary, the words that
               matched. --index: the index itself, the metadata of every unit, without its text
   strong      a hit that has three quarters of the words or more, and either half of them in its title, tags or summary,
               or a score of 10 or more. A Chinese word written without spaces counts here as pairs that do not overlap (婚礼回顾:
               婚礼 and 回顾, not the 礼回 across them). When no hit is strong the answer says so first: what follows is the nearest
               there is, and the repo may have nothing on this; for one word, it has no section of its own and that word comes up here
+  --lessons   the few lessons (8, or -n N; at most 3 from one film) closest to a film: made in the same engine, of the same
+              type, or sharing its BRIEF's words. Read them once your own direction is written down, before the scenes. They
+              are what one film found, not rules: each says which film it comes from
   --show      one section of a markdown file, to read it without the whole file ("<file>#..<section>": from the file's start
               through that section): its text, a ## section with the ### under
               it. <section> is the heading, or the start of it, or a part of it (审阅页, 4., 长片); when more than one fits at the
@@ -39,7 +44,8 @@ usage: bin/vh know <words…> [--kind recipe,component,style,doc,case] [-n N] [-
 --json: {"version": 1, "query", "terms", "strong", "hits": [{"kind", "id", "title", "file", "line", "summary", "tags",
 "pack", "tier", "score", "matched", "partial", "strong"}], "units": n, "by_kind": {kind: n}}; --index --json: {"version": 1, "units": [{"kind",
 "id", "title", "file", "line", "summary", "tags", "pack", "tier", "chars"}], "by_kind"}; --show --json: {"version": 1, "file", "section", "level",
-"line", "chars", "text"}, with no #section {"version": 1, "file", "sections": [{"section", "level", "line", "chars"}]}. Exit: 0 ·
+"line", "chars", "text"}, with no #section {"version": 1, "file", "sections": [{"section", "level", "line", "chars"}]}; --lessons --json: {"version": 1, "project", "films": n, "items": n, "lessons": [{"film", "type",
+"engine", "kind": works | pitfall | note, "title", "text", "file", "line", "why": [engine | type | words]}]}. Exit: 0 ·
 1 nothing matched, no such file or section · 2 usage.
 """
 import argparse, json, math, re, sys
@@ -48,10 +54,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 import pack_roots, video_types   # noqa: E402,E401
-import readpath   # noqa: E402
+import lessons, readpath   # noqa: E402,E401
 
-KINDS = ("recipe", "component", "style", "doc", "case")
-QUOTA = {"recipe": 3, "component": 2, "style": 1, "doc": 1, "case": 1}
+KINDS = ("recipe", "component", "style", "doc", "case", "lesson")
+QUOTA = {"recipe": 3, "component": 2, "style": 1, "doc": 1, "case": 1, "lesson": 2}
 RECIPE_TAGS = ("family", "role", "intent", "needs", "types", "engines", "pitfalls", "grammar", "code")   # grammar, code: a shot-grammar card's
 WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*|[㐀-鿿豈-﫿]+")
 OWN_TAGS = re.compile(r"<!--\s*know:\s*(.*?)-->", re.S)
@@ -223,6 +229,9 @@ def build():
                 units.extend(doc_units(item.path, item.reference, "doc", item, below))
             except (OSError, UnicodeDecodeError):
                 continue
+    for x in lessons.all_items():   # the person's own, on this machine: not a pack's, not the repo's
+        units.append(dict(unit("lesson", f"{x['folder']}#{x['line']}", x["title"], x["file"], x["line"], x["text"], [], x["text"]),
+                          pack=None, tier=None, film=x["film"]))
     return units
 
 
@@ -280,12 +289,64 @@ def search(units, query, kinds, n):
             out.append(h)
             seen[h["kind"]] += 1
     for k in KINDS:
-        if not seen[k]:
+        if not seen[k] and k != "lesson":   # a film's lesson on something else is no answer
             best = next((h for h in hits if h["kind"] == k), None)
             if best is not None:
                 out.append(best)
     order = {k: i for i, k in enumerate(KINDS)}
     return sorted(out, key=lambda h: (order[h["kind"]], -h["score"])), q
+
+
+def for_film(project, n=8):
+    """The lessons of the person's other films closest to this one, best first: (the picks, films, items). The engine a lesson
+    was learnt in says most, then the type, then the words the two share."""
+    info = lessons.about(project)
+    try:
+        brief = re.sub(r"<!--.*?-->|\{[^{}\n]*\}", " ", (Path(project) / "BRIEF.md").read_text(encoding="utf-8", errors="replace"), flags=re.S)
+    except OSError:
+        brief = ""
+    lines = [m.group(1) for m in re.finditer(r"(?m)^- (?:Concept|Takeaway|Core question|Recurring motif|Motion|Refs|Style refs)[^:：]*[:：](.*)$", brief)]
+    q = set(wanted(" ".join([info["film"], *lines])))
+    pool = lessons.all_items(skip=project)
+    bags = [set(terms(x["text"])) for x in pool]
+    df = Counter(t for bag in bags for t in bag & q)
+    engine, scored = set(info["engine"].split()), []
+    for x, bag in zip(pool, bags):
+        why = [w for w, same in (("engine", engine & set(x["engine"].split())), ("type", info["type"] and x["type"] == info["type"])) if same]
+        words = sum(math.log(1 + len(pool) / df[t]) for t in bag & q) / math.sqrt(max(20, len(bag)))
+        score = 1.5 * len(engine & set(x["engine"].split())) / max(1, len(engine)) + 1.0 * ("type" in why) + words + 0.2 * (x["kind"] != "note")
+        if why or words > 1:
+            scored.append((-score, x["file"], x["line"], dict(x, why=why + (["words"] if words > 1 else []))))
+    out, of = [], Counter()
+    for *_, x in sorted(scored, key=lambda s: s[:3]):
+        if of[x["file"]] < 3 and len(out) < n:
+            of[x["file"]] += 1
+            out.append(x)
+    return out, len({x["file"] for x in pool}), len(pool)
+
+
+def main_lessons(arg, n, as_json):
+    from projects import Usage, project_dir
+    try:
+        project = project_dir(arg)
+    except Usage as e:
+        print(f"bin/vh know: {e}", file=sys.stderr)
+        return 2
+    picks, films, total = for_film(project, n or 8)
+    if as_json:
+        keys = ("film", "type", "engine", "kind", "title", "text", "file", "line", "why")
+        print(json.dumps({"version": 1, "project": Path(project).as_posix(), "films": films, "items": total,
+                          "lessons": [{k: x[k] for k in keys} for x in picks]}, ensure_ascii=False, indent=1))
+        return 0
+    if not picks:
+        print("lessons: nothing from earlier films yet (each film's LESSONS.md; bin/vh strategy add keeps a copy at delivery)" if not total
+              else f"lessons: {total} from {films} earlier film(s), none close to this one; bin/vh know <words> --kind lesson looks among them")
+        return 0
+    print(f"lessons · {len(picks)} of {total} from {films} earlier film(s), the closest to this one · what one film found, not a rule")
+    for x in picks:
+        print(f"  {dict(works='+', pitfall='−').get(x['kind'], '·')} {readpath_cut(x['text'], 260)}")
+        print(f"      《{x['film']}》 · {x['file']}:{x['line']}")
+    return 0
 
 
 def show(target):
@@ -369,6 +430,7 @@ def main(argv):
     ap.add_argument("--kind", help=f"only these kinds, comma-separated ({', '.join(KINDS)})")
     ap.add_argument("-n", type=int, default=0, help="this many of each kind")
     ap.add_argument("--index", action="store_true", help="the index itself, without the texts")
+    ap.add_argument("--lessons", metavar="PROJECT", help="the lessons of your earlier films closest to this one")
     ap.add_argument("--show", metavar="FILE#SECTION", help="one section of a markdown file (no #section: the file's sections)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
@@ -377,10 +439,15 @@ def main(argv):
         print(f"bin/vh know: --kind takes {', '.join(KINDS)}; -n is 0 or more", file=sys.stderr)
         return 2
     if a.show is not None:
-        if a.words or a.index or a.kind or a.n:
+        if a.words or a.index or a.kind or a.n or a.lessons is not None:
             print("bin/vh know: --show takes one \"<file.md>#<section>\" and nothing else but --json", file=sys.stderr)
             return 2
         return main_show(a.show, a.json)
+    if a.lessons is not None:
+        if a.words or a.index or a.kind:
+            print("bin/vh know: --lessons takes one project and nothing else but -n and --json", file=sys.stderr)
+            return 2
+        return main_lessons(a.lessons, a.n, a.json)
     units = build()
     by_kind = dict(Counter(u["kind"] for u in units))
     if a.index:
@@ -410,7 +477,7 @@ def main(argv):
         if h["kind"] != kind:
             kind = h["kind"]
             print(f"{kind}", file=out)
-        where = f"{h['file']}:{h['line']}" if h["kind"] in ("doc", "case") else h["file"]
+        where = f"{h['file']}:{h['line']}" if h["kind"] in ("doc", "case", "lesson") else h["file"]
         print(f"  {readpath_cut(h['title'], 56)}  ·  {where}", file=out)
         if h["summary"]:
             print(f"      {readpath_cut(h['summary'], 100)}", file=out)

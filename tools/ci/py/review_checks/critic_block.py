@@ -36,8 +36,8 @@ def project_for(name, effort, lang):
 def check_skeleton(project, effort, lang):
     vh("gate", project, "1", "--init")
     data = load(project / "out/review/gate-1.json")
-    if effort == "quick":
-        assert "critic" not in data, f"{lang}: quick skeleton has a critic"
+    if effort != "studio":   # a studio film's first page asks for the review; another writes the block when one was run
+        assert "critic" not in data, f"{lang}: {effort} skeleton has a critic"
         return
     c = data["critic"]
     assert set(c) == {"by", "pick", "summary", "cautions", "questions"}, c

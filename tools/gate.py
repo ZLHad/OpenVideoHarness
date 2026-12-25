@@ -33,10 +33,11 @@ CHECKPOINT_WHAT = {  # what a checkpoint puts in front of the person (playbook/0
     "E5": ("锁画面：bin/vh qa 的结果和请听的几处", "the picture lock: bin/vh qa's result and the places to listen to")}
 
 
-def skeleton(gate, lang, plan=None, packaging=False):
+def skeleton(gate, lang, plan=None, packaging=False, effort="standard"):
     """A gate JSON to fill in, for this stop. Each {填：…} says what goes there; bin/vh gate takes it once none is left.
     plan: the film's stops (gatecheck.plan_of); with no gate ② in it, gate ③'s page carries the storyboard.
-    packaging: each concept card carries two draft titles and a cover layout (playbook/10 §5, §6)."""
+    packaging: each concept card carries two draft titles and a cover layout (playbook/10 §5, §6).
+    effort: a studio film's first page has the strategy review's block (playbook/12 §5.1); at standard it is written when one was run."""
     zh = lang != "en"
 
     def f(a, b):
@@ -63,7 +64,7 @@ def skeleton(gate, lang, plan=None, packaging=False):
                            "options": [card("A"), card("B")], "recommend": f("A 或 B", "A or B"),
                            "columns": ["这张卡讲什么", "风险或代价"] if zh else ["what the card is", "its risk or cost"],
                            "why": f("推荐它的一句理由", "why, in one line"), "cost": "现在改：低 · 分镜后改：很高" if zh else "now: low · after the storyboard: very high"}]
-        if not (plan and plan.get("quick")):
+        if effort == "studio":
             d["critic"] = {
                 "by": f("谁做的策略复核，例如独立新会话。跳过复核时删掉这一块", "who reviewed the strategy, e.g. a fresh session. Delete this block if skipped"),
                 "pick": f("倾向哪张立意卡，例如 A / B，或先补问题再选", "which concept card it favors, e.g. A / B, or clarify first"),
@@ -97,6 +98,12 @@ def skeleton(gate, lang, plan=None, packaging=False):
         d["least_sure"] = [{"id": f("镜头号（S04）或片子里的时间（12.4 s、0–5 s）：有时间的落在标尺上", "a shot id (S04) or a time in the film (12.4 s, 0–5 s): a time lands on the ruler"),
                             "note": f("自己最不满意的一处和默认的修法，一句；有几处写几处。用片子里的时间和画面说是哪儿（「1:23 月亮出来那一下可能太快，默认放慢一半」），不写镜头号和文件名",
                                        "a place you like least and the fix it gets by default, a sentence; as many entries as there are such places. Say where by the film's time and picture, not by shot ids or file names")}]
+        d["self_edits"] = [{"id": f("镜头号或片子里的时间", "a shot id or a time in the film"),
+                            "was": f("给人看之前自己改过的一处：原来弱在哪，一句。没有自己改过就删掉 self_edits；想让人比较，再加 before、after 两个图或小样的路径",
+                                     "a place you changed on your own before showing it: what was weak, a sentence. Delete self_edits if there is none; to let the person compare, add before and after, the paths of two pictures or clips"),
+                            "now": f("换成了什么，一句", "what it became, a sentence")}]
+        d["idea"] = {"text": f("人没要、你觉得值得的一个主意，一句，最多这一个；没有就删掉 idea。渲了小样就加 path", "one thing nobody asked for that you think is worth it, a sentence, no more than this one; delete idea if there is none. With a sample of it, add path"),
+                     "cost": f("要多花什么", "what it would take")}
         d["appendix"] = [{"title": "评审打的分" if zh else "The reviewer's scores", "text": f("8 项分数和没修好的几处", "the 8 scores and what is still not fixed")}]
         if plan and not plan["quick"] and "2" not in plan["gates"]:   # no storyboard stop: the storyboard is shown here, each shot passed unless the person says otherwise
             d["include"] = "out/check/storyboard/review.json"   # bin/vh storyboard writes it, from the draft's own frames
@@ -118,7 +125,7 @@ def init_page(project, gate_arg, shown, as_json=False, *, confirm=False):
     path = project / "out" / "review" / f"gate-{g}.json"
     lang = review.review_lang(project) or "zh"
     kind = video_types.from_brief(project, legacy_mention=True)
-    page = skeleton(g, lang, gatecheck.plan_of(project), bool(kind and kind["concept_card_packaging"]))
+    page = skeleton(g, lang, gatecheck.plan_of(project), bool(kind and kind["concept_card_packaging"]), effort_of(project)[0])
     if confirm:
         if stop_of(g) != "1" or effort_of(project)[0] == "quick":
             return jsonerr.fail("usage", "--plan is for gate 1 (1b, …) of a standard or studio film")

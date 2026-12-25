@@ -7,11 +7,11 @@ an agent actually opened. Every level counts the same base: CLAUDE.md, §4 of pl
 every level), templates/TASTE_CHECKLIST.md (hard rule 4) and the engine docs (below). On top of it:
   quick     playbook/quick.md and what its steps name: the type doc's 工作流, 禁止 and Prompt 增量块 sections,
             playbook/12 §3 and §7, playbook/02's 手机测试 section, and what bin/vh effort quick prints
-  start     what a standard film reads to get started: the type doc (03: opening sections only), playbook/01's 总表 and
+  start     what a standard film reads to get started: the type doc's 引擎, 工作流 and 禁止 (13: all of it, it is short; a pack's: all of it), playbook/01's 总表 and
             规格 (its start up to 努力程度), what bin/vh effort standard prints (its column of 01's effort table, the review
             caps and the floors), and playbook/12. The rest, playbook/02 included, comes at the stop that needs it
             (bin/vh status, next:). Not playbook/04-audio.md: a film with sound reads that before it starts too (+sound counts it)
-  standard  all of that, the rest of 03, and each section of playbook/01 and 02 a stop can name (tools/status.py's READS, each
+  standard  all of that, the rest of the type doc, and each section of playbook/01 and 02 a stop can name (tools/status.py's READS, each
             once): what is read by the first draft, as an upper bound, since some of those are read only by a long film or
             a studio one. Sections no stop names are not counted: 01's effort table as a whole (bin/vh effort prints the
             one column), its project layout, 人工关卡's lead, the unattended mode (read only when the user waives the stops)
@@ -25,7 +25,7 @@ engine    the engine docs counted at every level: the section of engines/README.
           04 and 06 show one engine though their type docs allow two (04: HyperFrames for type-led videos; 06: Manim
           and HyperFrames mixed). A film that spans two types reads both type docs.
 type doc  without its 来源 section (CLAUDE.md step 1: a list of sources, looked up when checking a fact), at every level.
-page      the last row: no engine (bin/vh new … --engine page, any type), the way CLAUDE.md routes it: the same base, then
+page      13 and the last row: no engine (bin/vh new … --engine page, any type), the way CLAUDE.md routes it: the same base, then
           engines/page/README.md in place of the type doc, the engine docs, playbook/quick.md and playbook/12 (on demand
           there); quick adds what bin/vh effort quick prints and playbook/02's 手机测试 section, start what bin/vh effort
           standard prints and playbook/01 up to 努力程度 (CLAUDE.md step 2); standard, +sound and max add the same stops'
@@ -168,13 +168,15 @@ def table():
             engine += len(text(GUIDE[engine_id]))
         if kind["scaffold"] == "edit-list":
             engine += len(text("engines/EDIT.md" if video_types.canvas_edit(kind) else "engines/editing.md"))
+        own_page = engine_id == "page"   # its doc and the page's card; the quick card and playbook/12 on demand, as the page row
+        first = video_types.opening_sections(rel, True)
         quick = base + engine + len(effort("quick")) + sum(len(x) for x in (
-            text("playbook/quick.md"), sections(rel, *video_types.opening_sections(rel, True), "Prompt 增量块", required=core),
-            sections("playbook/12-ideation.md", "3.", "7."), sections("playbook/02-verification.md", "手机测试")))
+            sections(rel, *first, "Prompt 增量块", required=core) if first else body(rel), sections("playbook/02-verification.md", "手机测试"),
+            *(() if own_page else (text("playbook/quick.md"), sections("playbook/12-ideation.md", "3.", "7.")))))
         opening = video_types.opening_sections(rel, False)
         full = body(rel)
         first = sections(rel, *opening) if opening else full
-        start = base + engine + len(first) + len(text("playbook/12-ideation.md")) + len(upto("playbook/01-pipeline.md", "## 努力程度")) + std_effort
+        start = base + engine + len(first) + (0 if own_page else len(text("playbook/12-ideation.md"))) + len(upto("playbook/01-pipeline.md", "## 努力程度")) + std_effort
         standard = start + (len(full) - len(first)) + later
         sound = standard + len(text("playbook/04-audio.md"))
         top = sound + sum(len(text(f"playbook/{f}")) for f in ("09-narrative.md", "10-hooks-and-packaging.md", "11-composition.md"))

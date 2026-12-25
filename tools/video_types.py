@@ -107,13 +107,18 @@ def _core():
     return items
 
 
+# what to read of a built-in type's doc before one's own direction is written down: how it is made and what it must not do.
+# Its looks, its usual beats, its cases come after. A doc not named here has the three; a pack's doc is read whole.
+OPENING = {"video-types/04-lyric-music-video.md": ("两条路线", "工作流", "禁止"), "video-types/13-creative-short.md": ()}
+
+
 def opening_sections(doc, quick):
-    """Type sections for the first pass, or an empty tuple for the usual full document."""
+    """Type sections for the first pass, or an empty tuple for the whole document."""
+    if not doc or OPENING.get(doc) == ():   # (no type named, or its pack is not here now: nothing to point at)
+        return ()
     if quick:
         return ("工作流", "禁止")
-    if doc == "video-types/03-product-promo.md":
-        return ("引擎", "工作流", "禁止")
-    return ()
+    return OPENING.get(doc, ("引擎", "工作流", "禁止")) if doc.startswith("video-types/") else ()
 
 
 def opening_hint(doc, quick):

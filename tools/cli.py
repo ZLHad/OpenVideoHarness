@@ -866,7 +866,7 @@ def cmd_new(args, act):
     usage_str = (
         "usage: bin/vh new <type> <slug> [--style <preset[,preset]>] [--effort quick|standard|studio] "
         "[--aspect 16:9|9:16|1:1|4:5|3:4] [--watch phone|feed|desktop] [--res 1080p|4k] [--lang zh|en] "
-        "[--engine canvas-film [--three] | --engine page] [--from <project>] [--dir <folder>] [--no-install] [--local-deps] [--json]"
+        "[--engine canvas-film|page [--three]] [--from <project>] [--dir <folder>] [--no-install] [--local-deps] [--json]"
     )
     if len(args) < 2:
         print(usage_str, file=sys.stderr)
@@ -976,8 +976,11 @@ def cmd_new(args, act):
         return _fail("usage", f"unknown --engine: {engine} (canvas-film | page; leave it out for the type's own engine)")
     if fromdir and engine == "canvas-film" and (fromdir / "three" / "layer.js").is_file():
         three = True
-    if three and engine != "canvas-film":
-        return _fail("usage", "--three is canvas-film's Three.js layer: add --engine canvas-film (engines/canvas-film/README.md, Three.js 层)")
+    if fromdir and engine == "page" and (fromdir / "three" / "build" / "three.module.js").is_file():
+        three = True
+    if three and engine not in ("canvas-film", "page"):
+        return _fail("usage", "--three goes with --engine page (a 3D page of your own, engines/page/README.md) or --engine canvas-film "
+                     "(its Three.js layer, engines/canvas-film/README.md)")
     styles = []
     if style:
         try:
@@ -1023,7 +1026,9 @@ def cmd_new(args, act):
             if three:
                 _copy_tree(ROOT / "engines" / "canvas-film" / "three", proj / "three")
         elif engine == "page":
-            shutil.copy2(ROOT / "engines" / "page" / "template" / "film.html", proj / "film.html")
+            shutil.copy2(ROOT / "engines" / "page" / "template" / ("film-three.html" if three else "film.html"), proj / "film.html")
+            if three:   # the pinned three.js and its addons; layer.js is canvas-film's
+                _copy_tree(ROOT / "engines" / "canvas-film" / "three", proj / "three", exclude=("layer.js",))
             shutil.copy2(ROOT / "engines" / "page" / "README.md", proj / "ENGINE_README.md")
         elif scaffold == "claude-animation":
             _copy_tree(ROOT / "engines" / "ClaudeAnimationBase", proj, exclude=("node_modules", "out"))
@@ -1063,6 +1068,8 @@ def cmd_new(args, act):
                     "> 取帧 `bin/vh frames <项目> --at …`，查每一帧是不是 t 的函数 `bin/vh determinism <项目>`，成片画面 `bin/vh render <项目>`。\n\n")
             btxt = btxt.replace("# BRIEF\n", "# BRIEF\n\n" + note, 1)
             print(f"   engine   : page (ENGINE_README.md) · no engine: film.html is the film, an empty page to replace; bin/vh frames {_rel(proj)} --at 1,5,9 draws it", file=out)
+            if three:
+                print("   three.js : r186 in three/, and film.html is a small lit scene to replace (camera, light, HDR output, type over it): build the world there (ENGINE_README.md, 3D)", file=out)
         elif scaffold == "hyperframes":
             flags = ["--local-deps"] if local_deps else []
             if noinst or cmd_hf_init([str(proj), hf_frame, *flags], act, out=out) != 0:
