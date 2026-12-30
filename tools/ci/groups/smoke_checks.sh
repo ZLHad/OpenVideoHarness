@@ -367,7 +367,7 @@ smoke_checks() {
   # with no python3 at all (bin/vh's bare doctor) it is not ready either (exit 1)
   a=$(python3 "$ROOT/tools/ci/py/smoke_checks/doctor_readiness.py" </dev/null 2>&1)
   ft=$(mktemp -d "${TMPDIR:-/tmp}/vh-nopy.XXXXXX"); mkdir -p "$ft/bin"
-  for f in /usr/bin/* /bin/*; do n=$(basename "$f"); case "$n" in python*|pydoc*) continue ;; esac; [ -e "$ft/bin/$n" ] || ln -s "$f" "$ft/bin/$n"; done
+  for f in /usr/bin/* /bin/*; do n=$(basename "$f"); case "$n" in python*|pydoc*) continue ;; esac; [ -e "$ft/bin/$n" ] || [ -L "$ft/bin/$n" ] || ln -s "$f" "$ft/bin/$n"; done
   for n in node ffmpeg git; do command -v "$n" >/dev/null && ln -sf "$(command -v "$n")" "$ft/bin/$n"; done
   b=$(PATH="$ft/bin" "$VH_BASH" "$ROOT/bin/vh" doctor --first 2>&1); rb=$?; rm -rf "$ft"
   if case "$a" in "ready not not ready not unchecked not"*) true ;; *) false ;; esac \

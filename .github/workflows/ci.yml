@@ -14,7 +14,7 @@ name: ci
 on:
   pull_request:
   schedule:
-    - cron: "17 18 * * *"   # 18:17 UTC (02:17 in Beijing); off the hour, when GitHub's scheduled runs crowd and start late
+    - cron: "23 7 * * *"    # 07:23 UTC (15:23 in Beijing); off-peak for macOS arm64 runners and away from UTC midnight
   workflow_dispatch:
 
 permissions:
@@ -28,7 +28,7 @@ jobs:
   ubuntu:
     name: checks (ubuntu-latest)
     runs-on: ubuntu-latest
-    timeout-minutes: 45   # about 15 min (2026-10-29)
+    timeout-minutes: 55   # about 35-36 min (2026-12-30)
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -73,8 +73,8 @@ jobs:
   macos:
     name: macos shard ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: macos-latest
-    # a shard's checks take 13-16 min (2026-10-29); the whole suite in one job took 21-42 min and was cut off at 30 twice
-    timeout-minutes: 35
+    # a balanced shard takes ~27 min (2026-12-30); 45 min leaves headroom past runner variance
+    timeout-minutes: 45
     strategy:
       fail-fast: false   # every shard runs to its end, so one run names every failure
       matrix:
