@@ -2,6 +2,7 @@
 same day too) does, and so does a stop after gate ③ while the final only passed its check or only an upload copy was made; a film
 whose type is not named still has its next step."""
 import json, os, subprocess, sys, tempfile, time
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -23,7 +24,9 @@ def main(p):
         assert r.returncode == 0, r.stderr[-400:]
         d = json.loads(r.stdout)
         return {s["id"]: s["state"] for s in d["stations"]}, d["waiting_on"], d
-    now = time.time()
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    day_start = datetime.fromisoformat(yesterday).timestamp()
+    now = day_start + 12 * 3600   # yesterday midday: in the past, DST-safe, and now - 60 never crosses midnight
     page = lambda pid, at: (put(f"out/review/gate-{pid}.json", json.dumps({"title": pid}), at), put(f"out/review/gate-{pid}.html", "<p>x</p>", at))
     day = time.strftime("%Y-%m-%d", time.localtime(now - 3 * DAY))
     review = "# REVIEW\n\n## 关卡 ① 立意和大纲\n- 原话：可以\n- 定了：A\n\n## 关卡 ③ 初版\n- 页面：out/review/gate-3.html\n- 原话：可以\n- 定了：就这样\n"
@@ -65,7 +68,7 @@ def main(p):
     e5_waits("the final passed its check")
     copy = put("out/final.upload.mp4", "x", now)
     put("out/final.upload.mp4.deliver.json", json.dumps({"version": 1, "tool": "bin/vh deliver", "output": copy.name, "master": "final.mp4", "master_size": 1,
-                                                         "time": time.strftime("%Y-%m-%dT%H:%M:%S+0800")}), now)
+                                                         "time": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now))}), now)
     e5_waits("an upload copy was made")
     for ext in ("json", "html"):
         (p / f"out/review/gate-E5.{ext}").unlink()
@@ -94,6 +97,14 @@ def main(p):
     put("NOTES.md", f"# NOTES\n\n[定稿 · out/final.mp4]（{day}）\n\n- {time.strftime('%Y-%m-%d', time.localtime(now))} 用户说：上次定稿的开头想重做，先看 1z 那页\n", now)
     st, on, d = status()
     assert st["1"] == "waiting_person" and on == "person", (st, on, d["now"])
+    page("1z", day_start)   # exact start of that day still waits (outlived uses strict <)
+    put("out/review/.current", "1z", day_start)
+    st, on, d = status()
+    assert st["1"] == "waiting_person" and on == "person", (st, on, d["now"])
+    page("1z", day_start - 1)   # one second before that day is older than the delivery day
+    put("out/review/.current", "1z", day_start - 1)
+    st, on, d = status()
+    assert st["1"] == "done" and on == "nobody", (st, on, d["now"])
     # a BRIEF that names no type (or one whose pack is not here): the next step is still said
     (p / "REVIEW.md").unlink(), (p / "BRIEF.md").write_text("# BRIEF: {片名}\n\n## Spec\n- Output: {尺寸}\n", encoding="utf-8")
     d = status()[2]

@@ -6,7 +6,7 @@
 # checks (macos-latest) is the job that waits for them and passes only when all of them passed.
 # When: on pull requests, and not again on main. The ruleset merges a PR only when both checks passed on a branch up to
 # date with main, and the squash lands that tested tree as it is, so a run on the push to main tested the same tree twice.
-# Main runs once a night instead: that keeps the caches a pull request can restore (its own and main's, no other
+# Main runs once a day instead: that keeps the caches a pull request can restore (its own and main's, no other
 # branch's) and catches what changes under the checks (the runner image, its Chrome, brew's ffmpeg). By hand: Actions,
 # ci, Run workflow, or gh workflow run ci.yml --ref <branch>.
 name: ci
@@ -14,7 +14,7 @@ name: ci
 on:
   pull_request:
   schedule:
-    - cron: "17 18 * * *"   # 18:17 UTC (02:17 in Beijing); off the hour, when GitHub's scheduled runs crowd and start late
+    - cron: "23 7 * * *"    # 07:23 UTC (15:23 in Beijing); off-peak for macOS arm64 runners and away from UTC midnight
   workflow_dispatch:
 
 permissions:
@@ -28,7 +28,7 @@ jobs:
   ubuntu:
     name: checks (ubuntu-latest)
     runs-on: ubuntu-latest
-    timeout-minutes: 45   # about 15 min (2026-10-29)
+    timeout-minutes: 55   # about 35-36 min (2026-12-30)
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -73,8 +73,8 @@ jobs:
   macos:
     name: macos shard ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: macos-latest
-    # a shard's checks take 13-16 min (2026-10-29); the whole suite in one job took 21-42 min and was cut off at 30 twice
-    timeout-minutes: 35
+    # a balanced shard takes ~27 min (2026-12-30); 45 min leaves headroom past runner variance
+    timeout-minutes: 45
     strategy:
       fail-fast: false   # every shard runs to its end, so one run names every failure
       matrix:
